@@ -81,4 +81,6 @@ internal data class SessionRecord(
     val phase: SessionPhase,
     /** "1280x720" once the desktop exists. */
     val desktop: String? = null,
+    /** Latest [FramePacingTracker] summary line; the app process logs it once the session has ended. */
+    val pacing: String? = null,
 )

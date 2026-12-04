@@ -104,6 +104,7 @@ class SessionControllerTest {
                                 lastSeen = 16_000L,
                                 phase = SessionPhase.Running,
                                 desktop = "1280x720",
+                                pacing = PACING_LINE,
                             ),
                         )
                     },
@@ -140,6 +141,12 @@ class SessionControllerTest {
             assertEquals(1_000L, updated.lastPlayedAt)
             val idle = env.controller.state.first { it is SessionState.Idle && it.last != null } as SessionState.Idle
             assertNull(idle.last!!.problem)
+            // The session process's last pacing snapshot becomes exactly one log line after the end marker.
+            val log = File(started.single().logFile).readLines()
+            val ended = log.indexOfFirst { it.startsWith("amphora: session ended after 15s") }
+            assertTrue("end marker logged", ended >= 0)
+            assertEquals("amphora: $PACING_LINE", log[ended + 1])
+            assertEquals(1, log.count { it.startsWith("amphora: pacing ") })
         }
 
     @Test
@@ -411,6 +418,9 @@ class SessionControllerTest {
 
     private companion object {
         const val RUNTIME_NAME = "amphora-wine-11.0-session-test"
+        const val PACING_LINE =
+            "pacing frames=1500 windowS=25.0 avgFps=60.0 low1Fps=52.1 p50Ms=16.67 p95Ms=17.10 p99Ms=19.20 " +
+                "jitterP95Ms=0.80 avgWatts=na powerSamples=0 onAc=true tempStartC=33.0 tempEndC=35.5"
         val PAYLOAD =
             linkedMapOf(
                 "lib/wine/aarch64-unix/wine" to "loader",

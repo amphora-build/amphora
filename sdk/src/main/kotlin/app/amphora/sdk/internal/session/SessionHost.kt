@@ -213,6 +213,12 @@ internal object SessionHost : WindowTree.Events {
     private var activityStarted = false
     private val presentDrainBuf = LongArray(128)
 
+    // Steady-state 3D pacing and battery telemetry, snapshotted into the record for the app's end-of-session log line.
+    private val pacing = FramePacingTracker()
+    private var pacingJob: Job? = null
+    private var pacingVersion = -1L
+    private var pacingLine: String? = null
+
     val active: Boolean get() = spec != null
 
     /** The view keys and the soft keyboard go to. */
@@ -238,10 +244,50 @@ internal object SessionHost : WindowTree.Events {
 
     @MainThread
     fun presentMetrics(): PresentMetrics {
-        val host = surface ?: return PresentMetrics.Idle
+        drainPresents()
+        return surface?.presentMetrics() ?: PresentMetrics.Idle
+    }
+
+    /** Moves queued native 3D present timestamps into the pacing tracker and, if [toHud], the HUD's tracker. */
+    @MainThread
+    private fun drainPresents(toHud: Boolean = true) {
         val drained = WineDriver.drainPresents(presentDrainBuf)
+        if (drained == 0) return
+        pacing.recordPresents(presentDrainBuf, drained)
+        val host = surface?.takeIf { toHud } ?: return
         for (i in 0 until drained) host.recordPresent(presentDrainBuf[i])
-        return host.presentMetrics()
+    }
+
+    /**
+     * Drains presents often enough that the driver's 128-entry ring never overflows (up to 256 FPS),
+     * HUD or not, and samples the battery while 3D frames are flowing.
+     */
+    private fun startPacing(context: Context) {
+        if (!WineDriver.supportsNativePresents()) return
+        pacingJob =
+            scope.launch {
+                var lastBatteryNs = 0L
+                while (isActive) {
+                    delay(PACING_DRAIN_MS)
+                    drainPresents()
+                    val now = System.nanoTime()
+                    val lastPresent = pacing.lastPresentNs
+                    if (lastPresent == 0L || now - lastPresent > PACING_ACTIVE_NS) continue
+                    if (now - lastBatteryNs < PACING_BATTERY_NS) continue
+                    lastBatteryNs = now
+                    val battery = withContext(Dispatchers.IO) { readBatteryTelemetry(context) }
+                    pacing.recordBattery(System.nanoTime(), battery.powerWatts, battery.tempC, battery.onAc)
+                }
+            }
+    }
+
+    @MainThread
+    private fun pacingSummaryLine(): String? {
+        if (pacing.version != pacingVersion) {
+            pacingVersion = pacing.version
+            pacingLine = pacing.summary(FramePacingTracker.MIN_SUMMARY_FRAMES)?.toLogLine()
+        }
+        return pacingLine
     }
 
     @MainThread
@@ -379,6 +425,7 @@ internal object SessionHost : WindowTree.Events {
                     }
                 }
             WineDriver.start(tree)
+            startPacing(app)
             gamepad =
                 SessionGamepad(
                     context = app,
@@ -535,7 +582,8 @@ internal object SessionHost : WindowTree.Events {
     }
 
     override fun onPresentMetricsReset() {
-        WineDriver.drainPresents(presentDrainBuf)
+        drainPresents(toHud = false)
+        pacing.breakContinuity()
         surface?.resetPresentMetrics()
     }
 
@@ -737,6 +785,7 @@ internal object SessionHost : WindowTree.Events {
         val veil = CompletableDeferred<Unit>().also { endVeil = it }
         stage(Stage.Ending)
         phase = SessionPhase.Ending
+        drainPresents()
         val recordJob = writeRecord()
         log?.line("end requested in the session")
         scope.launch {
@@ -791,6 +840,8 @@ internal object SessionHost : WindowTree.Events {
         contentSettleJob = null
         heartbeat?.cancel()
         heartbeat = null
+        pacingJob?.cancel()
+        pacingJob = null
         gamepad?.stop()
         gamepad = null
         network?.stop()
@@ -819,6 +870,8 @@ internal object SessionHost : WindowTree.Events {
         contentSettleJob = null
         heartbeat?.cancel()
         heartbeat = null
+        pacingJob?.cancel()
+        pacingJob = null
         gamepad?.stop()
         gamepad = null
         network?.stop()
@@ -839,7 +892,16 @@ internal object SessionHost : WindowTree.Events {
         if (sessionLock?.isHeld != true) return null
         val spec = spec ?: return null
         val records = records ?: return null
-        val record = SessionRecord(spec, Process.myPid(), startedAt, System.currentTimeMillis(), phase, desktopSize)
+        val record =
+            SessionRecord(
+                spec,
+                Process.myPid(),
+                startedAt,
+                System.currentTimeMillis(),
+                phase,
+                desktopSize,
+                pacing = pacingSummaryLine(),
+            )
         return scope.launch(writer) { records.write(record) }
     }
 
@@ -863,4 +925,7 @@ internal object SessionHost : WindowTree.Events {
     private const val OVERLAY_GAMEPAD_ID = -100
     private const val OVERLAY_GAMEPAD_NAME = "Amphora Virtual Controller"
     private const val SHORTCUT_RELEASE_MS = 45L
+    private const val PACING_DRAIN_MS = 500L
+    private const val PACING_ACTIVE_NS = 1_000_000_000L
+    private const val PACING_BATTERY_NS = 2_000_000_000L
 }

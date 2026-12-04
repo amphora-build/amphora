@@ -6,10 +6,12 @@
 #   tools/device/ftl-matrix.sh single                  # 1 physical phone: Galaxy S24 (API 34, Adreno 750)
 #   tools/device/ftl-matrix.sh matrix                  # 5 physical devices across API 32-36 & phone/tablet
 #   tools/device/ftl-matrix.sh --device model=pa3q,version=36
+#   tools/device/ftl-matrix.sh --pacing                # PowerPacingTest on pa3q, e1q, dm1q (unless preset/--device)
 #
 # Options:
 #   --layer all|ui          Run Layer 1+2 (default: all) or Layer 1 UI/DeviceInfo only (ui)
 #   --heaven                Also stage Unigine Heaven 4.0 (278 MB from GCS) and run DX11 3D smoke
+#   --pacing                Run only PowerPacingTest: Heaven at 60/45/30/game FPS caps (implies --heaven)
 #   --tu-debug FLAGS        Pass TU_DEBUG=<FLAGS> (comma-separated, e.g. noubwc) to Vulkan/Heaven cases
 #   --fd-features SPEC      Pass FD_DEV_FEATURES=<SPEC> (e.g. enable_tp_ubwc_flag_hint=1) to Vulkan/Heaven cases
 #   --turnip-so PATH        Stage a custom libvulkan_freedreno.so override onto devices (dev experiments)
@@ -26,6 +28,7 @@ PROJECT="${FTL_PROJECT:-gen-lang-client-0960997960}"
 BUCKET="${FTL_BUCKET:-amphora-ftl-${PROJECT}}"
 LAYER="all"
 HEAVEN=0
+PACING=0
 TU_DEBUG=""
 FD_FEATURES=""
 TURNIP_SO=""
@@ -33,13 +36,15 @@ TIMEOUT="15m"
 SKIP_BUILD=0
 OUT_DIR=""
 PRESET="single"
+PRESET_SET=0
 DEVICES=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    single|matrix) PRESET="$1"; shift ;;
+    single|matrix) PRESET="$1"; PRESET_SET=1; shift ;;
     --layer) LAYER="$2"; shift 2 ;;
     --heaven) HEAVEN=1; shift ;;
+    --pacing) PACING=1; HEAVEN=1; shift ;;
     --tu-debug) TU_DEBUG="$2"; shift 2 ;;
     --fd-features) FD_FEATURES="$2"; shift 2 ;;
     --turnip-so) TURNIP_SO="$2"; shift 2 ;;
@@ -49,10 +54,24 @@ while [ $# -gt 0 ]; do
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --out) OUT_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ "$PACING" -eq 1 ] && [ "$LAYER" = "ui" ]; then
+  echo "--pacing needs the runtime; it cannot be combined with --layer ui" >&2
+  exit 2
+fi
+
+if [ "$PACING" -eq 1 ] && [ "${#DEVICES[@]}" -eq 0 ] && [ "$PRESET_SET" -eq 0 ]; then
+  PRESET="pacing"
+  DEVICES=(
+    "model=pa3q,version=36,locale=en,orientation=landscape"
+    "model=e1q,version=34,locale=en,orientation=landscape"
+    "model=dm1q,version=35,locale=en,orientation=landscape"
+  )
+fi
 
 if [ "${#DEVICES[@]}" -eq 0 ]; then
   case "$PRESET" in
@@ -125,7 +144,11 @@ if [ "$LAYER" != "ui" ]; then
 fi
 
 ENV_VARS="ftlLayer=${LAYER}"
-if [ "$HEAVEN" -eq 1 ]; then
+TEST_TARGETS="class app.amphora.CloudMatrixTest"
+if [ "$PACING" -eq 1 ]; then
+  ENV_VARS="${ENV_VARS},ftlPacing=1"
+  TEST_TARGETS="class app.amphora.PowerPacingTest"
+elif [ "$HEAVEN" -eq 1 ]; then
   ENV_VARS="${ENV_VARS},ftlHeaven=1"
 fi
 if [ -n "$TU_DEBUG" ]; then
@@ -143,7 +166,7 @@ CMD=(
   --type=instrumentation
   --app="$APP_APK"
   --test="$TEST_APK"
-  --test-targets="class app.amphora.CloudMatrixTest"
+  --test-targets="$TEST_TARGETS"
   --results-bucket="gs://${BUCKET}"
   --results-dir="$RESULTS_DIR"
   --directories-to-pull="${APP_EXT_FILES}/ftl-out"
@@ -204,6 +227,19 @@ elif devices:
 else:
     print("No pulled summary.json or device-info.json found under", root)
 PY
+
+if [ "$PACING" -eq 1 ]; then
+  PACING_REPORTS=0
+  while IFS= read -r -d '' report; do
+    PACING_REPORTS=$((PACING_REPORTS + 1))
+    echo
+    echo "=== ${report#"${OUT_DIR}/"} ==="
+    cat "$report"
+  done < <(find "$OUT_DIR" -name pacing-report.md -print0 | sort -z)
+  if [ "$PACING_REPORTS" -eq 0 ]; then
+    echo "No pulled pacing-report.md found under ${OUT_DIR}"
+  fi
+fi
 
 echo "==> Artifacts saved at: ${OUT_DIR}"
 exit "$FTL_RC"

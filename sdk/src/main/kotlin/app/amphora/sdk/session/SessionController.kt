@@ -265,6 +265,7 @@ public class SessionController internal constructor(
         val seconds = ((record.lastSeen - record.startedAt) / 1000).coerceAtLeast(0)
         val sessionLog = SessionLog(logFile)
         sessionLog.line("session ended after ${seconds}s (pid ${record.pid} gone)")
+        record.pacing?.let(sessionLog::line)
         // Allow normal wineserver registry flush to finish, then sweep any hung children or zombie ghosts.
         sweepProcesses(finalizeDrainMs, sessionLog::line)
         val problem = detectProblem(record.pid, logFile, sessionLog::line)
