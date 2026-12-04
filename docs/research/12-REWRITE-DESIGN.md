@@ -1,6 +1,6 @@
 # 12 · 从零重写：已定决策与下一步
 
-> 状态：设计基线。2026-11-08：第 3 轮的 P1–P3 已拍板（D12–D14），设置覆盖层级已定（D15）；D1 改为接口按需加，D5 改为不留 Box64 接口，新增 D11（不再建设旧代码）。2026-11-29：新增 D16（Android fsync 进程内同步）与 D17（原生 `winebus` 手柄与 `ClipCursor` 相对鼠标），完成 `2026.11-m3.5` 与 `2026.11-m3.6`。设置清单见 [`13-SETTINGS-CATALOG.md`](13-SETTINGS-CATALOG.md)。
+> 状态：设计基线。2026-11-08：第 3 轮的 P1–P3 已拍板（D12–D14），设置覆盖层级已定（D15）；D1 改为接口按需加，D5 改为不留 Box64 接口，新增 D11（不再建设旧代码）。2026-11-29：新增 D16（Android fsync 进程内同步）与 D17（原生 `winebus` 手柄与 `ClipCursor` 相对鼠标），完成 `2026.11-m3.5` 与 `2026.11-m3.6`。2026-12-05：§2.2 按实际实现改写嵌入单元并补嵌入约定；D8 落地 Maven 发布与 `:sample` 第二宿主；D11 补已发布版本之间的用户数据迁移边界。设置清单见 [`13-SETTINGS-CATALOG.md`](13-SETTINGS-CATALOG.md)。
 > 整理自 dsh 会话 `session-5cc99402`（2026-11-07 23:04–23:54）及其引用的 Cursor 对话 `87e95aeb`，以及之后的 Claude Code 会话；对话记录只留在本地，不入库。
 > 本文取代本仓库旧 `README.md` 里「Steam 客户端 + proot + pressure-vessel」的立项方案（那是 `amphora_old` 的 `docs/research/11-STEAM-ENGINE-PLAN.md` 路线）。
 
@@ -15,10 +15,10 @@
 | D5  | Box64          | **彻底删掉，也不留接口**（2026-11-08 改：原来要留的 `Runtime` 扩展点去掉）。x86 翻译只做 FEX 这一条路；Box64 的 32 位 `wowbox64.dll` 也不做（§3.5） | dsh 第 2 轮；2026-11-08 |
 | D6  | 图形与兼容设置 | App 里**要有，而且要详细**。每个设置都要有分组和说明，写明默认值以及选它的理由，让用户敢改、能自定义；默认配置要保证开箱体验好。（这一条否决了第 2 轮"界面上没有图形/兼容设置"的提议） | dsh 第 3 轮 |
 | D7  | 仓库           | 用新仓库 `amphora-dev/amphora`，本地目录 `~/co/github/amphora-steam`。旧仓库已改名为 `amphora-dev/amphora_old`，只作参考；配套仓库 proton-wine、content_manifest、buildstream-sdk 继续用。构建从 imagefs 分出到新仓库 `amphora-engine`，imagefs 冻结（2026-11-08 改：原为继续用 imagefs） | dsh 第 3 轮；2026-11-08 |
-| D8  | SDK 形式       | 先只出 **AAR**，暂不做 C ABI；内部协议头保持带版本号，方便以后加                                                                                                                       | dsh 第 3 轮 |
+| D8  | SDK 形式       | 先只出 **AAR**，暂不做 C ABI；内部协议头保持带版本号，方便以后加。2026-12-05：`publishToMavenLocal` 发布 `app.amphora:amphora-sdk` / `amphora-ui`（AAR + POM + sources），`:sample` 只依赖 `:sdk` 验证第二宿主，二者都进 CI | dsh 第 3 轮；2026-12-05 |
 | D9  | 测试设备       | 暂时就用现有设备：Y700 `HA262AAH`（A830）                                                                                                                                              | dsh 第 3 轮 |
 | D10 | 设计文档       | 写在新仓库（即本文）。旧仓库的文档改动只留在本地，不推送（2026-11-08 改）                                                                                                              | dsh 第 3 轮；2026-11-08 |
-| D11 | 旧代码         | **不再建设旧代码。** 配套的基础建设项目（proton-wine、amphora-engine、content_manifest、Turnip 构建）不用考虑对旧代码的兼容，全按新设计改；验证也在新实现上做，旧仓库只看记录、不再跑。旧 App 在线读 content_manifest main 上的清单，改了就会坏，这一点接受，不打快照 | 2026-11-08 |
+| D11 | 旧代码         | **不再建设旧代码。** 配套的基础建设项目（proton-wine、amphora-engine、content_manifest、Turnip 构建）不用考虑对旧代码的兼容，全按新设计改；验证也在新实现上做，旧仓库只看记录、不再跑。旧 App 在线读 content_manifest main 上的清单，改了就会坏，这一点接受，不打快照。**边界（2026-12-05 补）**：零兼容只针对旧实现（`amphora_old`、`imagefs`）和它们的数据；Amphora 自己发布过的版本（v0.1.x 起）之间，用户数据（`userdata/` 即 `C:\users`、游戏库、用户设置）必须有明确的迁移策略，不能静默丢；缓存（着色器、FEX 代码缓存）和可重建的东西（runtime、模板、前缀里的非用户部分）可以按版本作废重建，但要明确写在发布说明里 | 2026-11-08；2026-12-05 |
 | D12 | Wine 版本      | 跟 **Proton Experimental**，锁具体 tag，当前为 `experimental-11.0-20261123b`（原 P1，§3.2；2026-11-08 初定 `20261027b`，2026-12-02 升级）                                             | 2026-11-08；2026-12-02 |
 | D13 | 前缀           | 每个游戏一个**薄前缀**：内容寻址只读仓库 + 符号链接 + wineserver 写时复制；M1 的写时复制测试不通过就退回 Proton 式整份复制（原 P2，§3.3） | 2026-11-08 |
 | D14 | 出画           | 保留每 HWND 一层；交换链**重写**进 `wineandroid.drv`，宿主用 ASurfaceTransaction 送显，不移植旧的 BufferQueue 代理（原 P3，§3.1） | 2026-11-08 |
@@ -55,11 +55,32 @@ amphora-sdk（AAR + native）
 ├── Engine        设备检查、配方、内容安装与校验
 ├── Container     前缀生命周期（PrefixStore：仓库、模板、建/重建/删）
 ├── Session       启动 / 进程管理 / 退出
-├── GameSurface   标准窗口组件
-├── Input / Audio
+├── Session 窗口  SessionActivity（`:wine` 进程）：Surface 送显、输入、手柄、音频、会话菜单与 HUD
 └── Settings      设置目录（13）、覆盖层级、生效配置
-app = 只依赖 SDK 公开 API 的薄壳（用 Gradle 模块可见性强制）
+app    = 只依赖 SDK 公开 API 的薄壳（用 Gradle 模块可见性强制）
+sample = 第二宿主：只依赖 :sdk（不依赖 :ui），纯 View
 ```
+
+**嵌入单元是 SDK 自带的 `SessionActivity`，不是可以放进宿主布局的 `GameSurface` View**（2026-12-05 按实现改写）。原因：wineandroid 驱动占有整个进程（`wine_init()` 绑定设备 socket 直到进程结束，桌面消失时 `_exit()`），所以游戏窗口必须单独跑在 `:wine` 进程里，宿主进程里不可能有一个"游戏 View"。宿主只做三件事：用 `AmphoraSdk` 管 runtime / 游戏库 / 设置，调 `sessions.launch()`，观察 `sessions.state`。
+
+现有的定制点只有两类，都不是新接口：
+
+- `SessionController.launch(target, LaunchPresentation(...))`：满屏底色衔接宿主转场（`floodColor`）、和宿主同任务（`hostActivity`，SDK 只持弱引用，准备期间宿主被销毁就退回独立任务）、等宿主转场盖满屏幕（`awaitReadyToPresent`）、会话计时起点（`launchStartedAt`）。全部可省，默认独立任务加 SDK 的进入动画。
+- Android 资源覆盖：宿主用同名资源覆盖 `Theme.Amphora.Session`、`amphora_*` 字符串和动画。
+
+会话里的菜单、HUD（`SessionOverlay` / `SessionHudOverlay`）仍由 SDK 画、依赖 `:ui`，暂不拆出（D1）：等 `:sample` 或真实第二宿主证明需要换掉它们时再定接口。
+
+**嵌入约定**（宿主必须接受，`:sample` 的合并清单可直接看到）：
+
+| 项 | 约定 |
+|---|---|
+| `:wine` 进程 | SDK 清单声明 `SessionActivity`、`SessionService`、`SessionWarmup` 都在 `android:process=":wine"`。宿主不要给自己的组件用同名进程；宿主的 `Application` 也会在 `:wine` 里创建，`onCreate` 里不能构造 `AmphoraSdk`（`:app` 的 `AmphoraApp` 是懒加载） |
+| 前台服务 | `SessionService` 是 `foregroundServiceType="specialUse"`（带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 说明），让游戏切到后台时不被冻结、不断网。上架 Google Play 需要按 specialUse 填声明 |
+| 合并权限 | `INTERNET`、`ACCESS_NETWORK_STATE`（runtime 下载、DNS）、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS`、`VIBRATE`（手柄震动）。`POST_NOTIFICATIONS` 的运行时请求由宿主做，不授权时服务照常运行、只是通知不显示 |
+| 宿主自己的权限 | 游戏在共享存储里时宿主要声明并引导授予 `MANAGE_EXTERNAL_STORAGE`（Wine 要真实路径，D: 映射游戏目录）；SDK 不声明 |
+| 其他清单项 | `ShaderUploadJobService`（JobScheduler）和 `LogFileProvider`（authority `${applicationId}.amphora.logs`，按应用 ID 区分，不会冲突） |
+| 设备与 ABI | 只有 `arm64-v8a`，`minSdk 31`，Adreno 7xx/8xx（D4）；同时只有一个会话（wineandroid 驱动每台设备绑一个 socket） |
+| 备份 | runtime 和前缀以 GB 计，宿主应排除备份（`:app` 和 `:sample` 都用 `data_extraction_rules.xml` 全部排除） |
 
 现在**不设扩展点（SPI）**（D1、D5）：每样东西只有一种实现，接口等第二种实现真要做时再定，免得现在猜错。以后可能要加的，记在这里备忘：
 
