@@ -19,6 +19,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -30,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SessionFinalizerTest {
     @get:Rule
     val temp = TemporaryFolder()
@@ -225,6 +227,31 @@ class SessionFinalizerTest {
         assertEquals(0, inspected)
         assertEquals(15L, library.find(game.id)!!.playSeconds)
         assertFalse(File(spec.logFile).readText().contains("shader-cache upload"))
+    }
+
+    @Test
+    fun `a log pruned while the upload runs is not resurrected by its summary line`() = runTest {
+        val library = GameLibrary(paths, Dispatchers.IO, this) { _, _ -> }
+        val game = addGame(library)
+        val spec = spec(gameId = game.id)
+        val logFile = File(spec.logFile)
+        finalizer(
+            this,
+            io = EmptyCoroutineContext,
+            library = library,
+            shaderCloudMode = { "sync" },
+            inspectPendingUpload = { _, _, _, _, _, _ ->
+                ShaderCacheSync.PendingUpload("ready", request = uploadRequest(spec), fileCount = 1, totalBytes = 50)
+            },
+            scheduleUpload = { _, _ -> false },
+            uploadNow = {
+                // LogStore.prune ran while the upload was in flight.
+                assertTrue(logFile.delete())
+                ShaderCacheSync.UploadOutcome(status = "ok", uploaded = 1)
+            },
+        ).finalize(record(spec))
+        advanceUntilIdle()
+        assertFalse("a late summary line must not recreate the pruned log", logFile.exists())
     }
 
     @Test

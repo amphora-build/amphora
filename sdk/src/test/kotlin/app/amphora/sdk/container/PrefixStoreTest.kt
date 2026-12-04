@@ -871,6 +871,88 @@ class PrefixStoreTest {
         assertEquals("a rebuilt prefix tries again", 2, runs)
     }
 
+    @Test
+    fun `the Mono step fires when the support package registers, never on cached prepares`() = runTest {
+        val mono = fakeMono("10.4.1")
+        val store = monoStore({ mono }) { _, _, _ -> }
+        val steps = ArrayList<PrepareStep>()
+
+        store.prepare("g1", runtime, defaultMounts) { steps += it }
+        assertEquals(listOf(PrepareStep.Template, PrepareStep.Prefix, PrepareStep.Mono), steps)
+
+        steps.clear()
+        store.prepare("g1", runtime, defaultMounts) { steps += it }
+        assertEquals("the stamp matches, nothing is configured", emptyList<PrepareStep>(), steps)
+    }
+
+    @Test
+    fun `a stale rebuild re-runs Mono support and replays vendor keys, never MSI or Mono state`() = runTest {
+        val mono = fakeMono("10.4.1")
+        val setups = ArrayList<String>()
+        val store = monoStore({ mono }) { prefix, _, _ -> setups += prefix.name }
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        assertEquals(listOf("g1"), setups)
+
+        // What winemono-support.msi wrote into the registry, plus the game's
+        // own keys; the rebuild must drop the former, keep the latter.
+        File(dir, "system.reg").appendText(
+            """
+            |[Software\\Capcom\\SF6] 2
+            |"Installed"="yes"
+            |[Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{mono}] 2
+            |"ProductName"="Wine Mono Support"
+            |[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{mono}] 2
+            |"DisplayName"="Wine Mono Support"
+            |[Software\\Microsoft\\Windows\\CurrentVersion\\SharedDLLs] 2
+            |"winemono"=dword:00000001
+            |[Software\\Microsoft\\.NETFramework] 2
+            |"InstallRoot"="C:\\windows\\Microsoft.NET\\Framework\\"
+            |[Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full] 2
+            |"Install"=dword:00000001
+            |[Software\\Microsoft\\XNA\\Framework] 2
+            |"Installed"="1"
+            |[Software\\Mono] 2
+            |"x"="y"
+            |
+            """.trimMargin() + "\n",
+        )
+        File(dir, "user.reg").appendText(
+            "\n[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\{mono}] 2\n" +
+                "\"DisplayName\"=\"Wine Mono Support\"\n" +
+                "[Software\\\\Wow6432Node\\\\Unigine\\\\Heaven] 2\n\"Preset\"=\"high\"\n",
+        )
+
+        wine.generation = 2
+        File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+        store.prepare("g1", runtime, defaultMounts)
+
+        assertEquals(
+            "the rebuilt prefix lost .amphora/mono and C:\\windows\\Microsoft.NET, so msiexec runs again",
+            listOf("g1", "g1"),
+            setups,
+        )
+        val system = WineRegistry.parse(File(dir, "system.reg").readText())
+        assertEquals("yes", szOf(regSection(system, "Software\\Capcom\\SF6"), "installed"))
+        for (
+        gone in listOf(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{mono}",
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{mono}",
+            "Software\\Microsoft\\Windows\\CurrentVersion\\SharedDLLs",
+            "Software\\Microsoft\\.NETFramework",
+            "Software\\Microsoft\\NET Framework Setup",
+            "Software\\Microsoft\\XNA\\Framework",
+            "Software\\Mono",
+        )
+        ) {
+            assertNull(gone, regSection(system, gone))
+        }
+        val user = WineRegistry.parse(File(dir, "user.reg").readText())
+        assertNull(
+            regSection(user, "Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{mono}"),
+        )
+        assertEquals("high", szOf(regSection(user, "Software\\Wow6432Node\\Unigine\\Heaven"), "preset"))
+    }
+
     private fun monoStore(mono: () -> File?, setup: PrefixMonoSetup) = PrefixStore(
         paths,
         recipe("test", RUNTIME),

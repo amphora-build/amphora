@@ -136,7 +136,6 @@ class WineRegistryTest {
                 "Software",
                 "Software\\Capcom\\SF6",
                 "Software\\Microsoft\\Xbox\\Games",
-                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyGame",
                 "Software\\Wow6432Node\\Unigine\\Heaven",
             )
         val excluded =
@@ -152,6 +151,18 @@ class WineRegistryTest {
                 "Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager",
                 "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders",
                 "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders",
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Installer",
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{abc}",
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyGame",
+                "Software\\Microsoft\\Windows\\CurrentVersion\\SharedDLLs",
+                "Software\\Microsoft\\.NETFramework",
+                "Software\\Microsoft\\.NETFramework\\v4.0.30319",
+                "Software\\Microsoft\\NET Framework Setup",
+                "Software\\Microsoft\\NET Framework Setup\\NDP\\v4",
+                "Software\\Microsoft\\XNA\\Framework",
+                "Software\\Mono",
+                "Software\\Mono\\mono",
                 "Software\\Microsoft\\Direct3D",
                 "Software\\Microsoft\\DirectX",
                 "Software\\Khronos",
@@ -162,6 +173,11 @@ class WineRegistryTest {
                 "Software\\Wow6432Node\\Wine",
                 "Software\\Wow6432Node\\Classes",
                 "Software\\Wow6432Node\\Microsoft\\Windows NT\\CurrentVersion",
+                "Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{abc}",
+                "Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyGame",
+                "Software\\Wow6432Node\\Microsoft\\.NETFramework",
+                "Software\\Wow6432Node\\Microsoft\\XNA\\Framework",
+                "Software\\Wow6432Node\\Mono",
                 "System\\CurrentControlSet",
                 "Environment",
                 "Control Panel\\Desktop",
@@ -222,6 +238,65 @@ class WineRegistryTest {
         val starfield = patch.sections[1]
         assertEquals(listOf("Software", "Bethesda", "Starfield"), starfield.components)
         assertEquals(dword(3), value(starfield, "Profile"))
+    }
+
+    @Test
+    fun `diff never carries MSI, NET, XNA or Mono state, only vendor keys`() {
+        val baseline =
+            WineRegistry.parse(
+                """
+                |WINE REGISTRY Version 2
+                |[Software\\Capcom\\SF6] 1
+                |"Renderer"="dx11"
+                |
+                """.trimMargin(),
+            )
+        // What a stale prefix looks like after winemono-support.msi ran in it,
+        // plus the game's own writes; a rebuilt prefix re-runs the MSI, so its
+        // product state must not be replayed over gone files.
+        val current =
+            WineRegistry.parse(
+                """
+                |WINE REGISTRY Version 2
+                |[Software\\Capcom\\SF6] 2
+                |"Renderer"="vulkan"
+                |[Software\\Capcom\\DMC5] 2
+                |"Serial"="ABCD-1234"
+                |[Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{mono}] 2
+                |"ProductName"="Wine Mono Support"
+                |[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{mono}] 2
+                |"DisplayName"="Wine Mono Support"
+                |[Software\\Microsoft\\Windows\\CurrentVersion\\SharedDLLs] 2
+                |"C:\\windows\\mono\\mono-2.0\\support\\winemono-support.msi"=dword:00000001
+                |[Software\\Microsoft\\.NETFramework] 2
+                |"InstallRoot"="C:\\windows\\Microsoft.NET\\Framework\\"
+                |[Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full] 2
+                |"Install"=dword:00000001
+                |[Software\\Microsoft\\XNA\\Framework] 2
+                |"Installed"="1"
+                |[Software\\Mono] 2
+                |"x"="y"
+                |[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{mono}] 2
+                |"DisplayName"="Wine Mono Support"
+                |[Software\\Wow6432Node\\Unigine\\Heaven] 2
+                |"Preset"="high"
+                |
+                """.trimMargin(),
+            )
+
+        val patch = WineRegistry.diff(WineRegistry.scopeOf(baseline), current)
+
+        assertEquals(
+            listOf(
+                "software\\capcom\\sf6",
+                "software\\capcom\\dmc5",
+                "software\\wow6432node\\unigine\\heaven",
+            ),
+            patch.sections.map { it.components.joinToString("\\").lowercase() },
+        )
+        assertEquals(sz("vulkan"), value(patch.sections[0], "renderer"))
+        assertEquals(sz("ABCD-1234"), value(patch.sections[1], "serial"))
+        assertEquals(sz("high"), value(patch.sections[2], "preset"))
     }
 
     @Test

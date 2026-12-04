@@ -6,6 +6,10 @@ import android.util.Log
 internal object AmphoraLog {
     private const val TAG = "amphora"
 
+    fun d(message: String) {
+        Log.d(TAG, message)
+    }
+
     fun i(message: String) {
         Log.i(TAG, message)
     }

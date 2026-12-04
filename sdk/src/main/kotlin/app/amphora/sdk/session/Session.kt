@@ -74,6 +74,9 @@ public enum class LaunchStep(
     /** A prefix is made from the template. */
     Prefix("Creating prefix", R.string.amphora_launch_step_prefix),
 
+    /** Wine Mono's support package is registered in the prefix. */
+    Mono("Configuring Wine Mono", R.string.amphora_launch_step_mono),
+
     /** Fossilize replays saved or pooled pipelines into Turnip's shader cache. */
     Shaders("Preparing shaders", R.string.amphora_launch_step_shaders, slow = true),
     Starting("Starting session", R.string.amphora_launch_step_starting),

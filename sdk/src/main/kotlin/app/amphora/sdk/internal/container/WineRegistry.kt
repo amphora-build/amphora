@@ -26,6 +26,13 @@ import kotlinx.serialization.SerializationException
  *   profiles, managed by `wine.inf` and `applyWindowsVersion`.
  * - `...\Windows\CurrentVersion\Fonts`, `FontSubstitutes`, `ThemeManager`,
  *   `Explorer\Shell Folders`, `Explorer\User Shell Folders`: wine.inf's.
+ * - `...\Windows\CurrentVersion\Installer`, `Uninstall`, `SharedDLLs`: MSI
+ *   product state, owned by `msiexec`. `winemono-support.msi` writes it while
+ *   installing files into `C:\windows\Microsoft.NET`; a rebuilt prefix resets
+ *   that directory and re-runs the package, so replaying the stale product
+ *   keys would leave Mono registered but its files gone.
+ * - `Software\Microsoft\.NETFramework`, `NET Framework Setup`,
+ *   `XNA\Framework`, `Software\Mono`: Wine Mono managed.
  * - `Software\Microsoft\Direct3D`, `DirectX`, `Khronos`, `Policies`,
  *   `RegisteredApplications`, `Clients`, `ODBC`: runtime/recipe state.
  *
@@ -752,6 +759,13 @@ internal object WineRegistry {
             "microsoft\\windows\\currentversion\\thememanager",
             "microsoft\\windows\\currentversion\\explorer\\shell folders",
             "microsoft\\windows\\currentversion\\explorer\\user shell folders",
+            "microsoft\\windows\\currentversion\\installer",
+            "microsoft\\windows\\currentversion\\uninstall",
+            "microsoft\\windows\\currentversion\\shareddlls",
+            "microsoft\\.netframework",
+            "microsoft\\net framework setup",
+            "microsoft\\xna\\framework",
+            "mono",
             "microsoft\\direct3d",
             "microsoft\\directx",
             "khronos",

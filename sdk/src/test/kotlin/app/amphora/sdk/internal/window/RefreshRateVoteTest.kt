@@ -27,9 +27,16 @@ class RefreshRateVoteTest {
     }
 
     @Test
-    fun `NTSC refresh rates match 30 and 60 caps within tolerance`() {
-        assertEquals(60f, layerFrameRateForCap(60, ntsc120Hz))
-        assertEquals(30f, layerFrameRateForCap(30, ntsc120Hz))
+    fun `NTSC refresh rates snap 30 and 60 caps to the exact divisors`() {
+        assertEquals(59.94f, layerFrameRateForCap(60, ntsc120Hz))
+        assertEquals(29.97f, layerFrameRateForCap(30, ntsc120Hz))
+    }
+
+    @Test
+    fun `a cap near a supported rate votes that rate, never a rate the panel lacks`() {
+        assertEquals(60f, layerFrameRateForCap(61, galaxy120Hz))
+        assertEquals(59.94f, layerFrameRateForCap(61, ntsc120Hz))
+        assertEquals(59.94f, layerFrameRateForCap(59, ntsc120Hz))
     }
 
     @Test

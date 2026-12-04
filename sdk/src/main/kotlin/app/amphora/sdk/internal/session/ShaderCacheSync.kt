@@ -13,6 +13,7 @@ import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.Serializable
 
@@ -35,6 +36,7 @@ internal object ShaderCacheSync {
     private const val CLOUD_SHA = "cloud.sha256"
     private const val CLOUD_CHECKED = "cloud.checked"
     private const val CLOUD_KEY_ID = "cloud.keyid"
+    private const val CLOUD_UPDATED_AT = "cloud.updated_at"
     private const val UPLOADED_LOG = "record.uploaded"
     private const val CIRCUIT_FILE = "shader_cloud_circuit.txt"
 
@@ -231,6 +233,7 @@ internal object ShaderCacheSync {
         val shaFile = File(poolDir, CLOUD_SHA)
         val checkedFile = File(poolDir, CLOUD_CHECKED)
         val keyIdFile = File(poolDir, CLOUD_KEY_ID)
+        val updatedAtFile = File(poolDir, CLOUD_UPDATED_AT)
         val cancelled = { isCancelled() || Thread.currentThread().isInterrupted }
 
         val bucket = shaderBucket(runtime.manifest)
@@ -298,6 +301,21 @@ internal object ShaderCacheSync {
                 )
             }
 
+            // A signed meta proves the publisher signed it, not that it is the
+            // newest they ever signed: never let an older pool replace a newer
+            // installed one (signature or not, pipelines only accumulate).
+            val localUpdatedAt = readTrimmed(updatedAtFile)?.let { parseInstant(it) }
+            val remoteUpdatedAt = parseInstant(meta.updatedAt)
+            if (cloudFile.isFile && localUpdatedAt != null && remoteUpdatedAt != null &&
+                remoteUpdatedAt.isBefore(localUpdatedAt)
+            ) {
+                AmphoraLog.w(
+                    "shader-cache-sync: $bucket/${gameKey.take(12)} rejected rollback " +
+                        "(remote ${meta.updatedAt} < installed $localUpdatedAt) ${elapsed()}ms",
+                )
+                return@runCatching SyncOutcome("rollback_rejected", bucket = bucket, durationMs = elapsed())
+            }
+
             if (meta.size > METERED_DOWNLOAD_CAP_BYTES && isMetered()) {
                 val capMb = METERED_DOWNLOAD_CAP_BYTES / (1024 * 1024)
                 AmphoraLog.i(
@@ -324,6 +342,7 @@ internal object ShaderCacheSync {
             }
             writeTextQuietly(shaFile, expectedSha)
             writeTextQuietly(keyIdFile, meta.keyId.orEmpty())
+            writeTextQuietly(updatedAtFile, meta.updatedAt)
             writeTextQuietly(checkedFile, nowMs.toString())
             val ms = elapsed()
             val shortKey = gameKey.take(12)
@@ -355,7 +374,9 @@ internal object ShaderCacheSync {
         val cloudFile = File(poolDir, CLOUD_FOZ)
         if (!cloudFile.exists() || File(poolDir, CLOUD_KEY_ID).isFile) return
         AmphoraLog.w("shader-cache-sync: removing unverified legacy ${cloudFile.path}")
-        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED).forEach { runCatching { File(poolDir, it).delete() } }
+        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_UPDATED_AT).forEach {
+            runCatching { File(poolDir, it).delete() }
+        }
     }
 
     /**
@@ -807,6 +828,9 @@ internal object ShaderCacheSync {
 
     private fun readTrimmed(file: File): String? =
         if (file.isFile) runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } else null
+
+    /** An ISO-8601 UTC timestamp (`2026-12-05T08:00:00.000Z`), or null when it does not parse. */
+    private fun parseInstant(text: String): Instant? = runCatching { Instant.parse(text) }.getOrNull()
 
     private fun readLong(file: File): Long? = readTrimmed(file)?.toLongOrNull()
 

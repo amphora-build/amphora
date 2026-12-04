@@ -223,7 +223,7 @@ public class PrefixStore internal constructor(
                 }
                 syncDrives(dir, drives)
                 applyWindowsVersion(dir, runtime, windowsVersion)
-                applyMono(dir, runtime)
+                applyMono(dir, runtime, onStep)
                 dir
             }
         }
@@ -252,13 +252,14 @@ public class PrefixStore internal constructor(
      * there is logged, recorded and not retried until the prefix is rebuilt:
      * Mono itself runs without it.
      */
-    private suspend fun applyMono(prefix: File, runtime: InstalledRuntime) {
+    private suspend fun applyMono(prefix: File, runtime: InstalledRuntime, onStep: (PrepareStep) -> Unit) {
         val target = mono()
         linkMono(prefix, target)
         if (target == null || !Files.isSymbolicLink(File(prefix, MONO_LINK).toPath())) return
         val stamp = File(prefix, MONO_FILE)
         val version = target.name
         if (stamp.readTextOrNull()?.trim()?.substringBefore(' ') == version) return
+        onStep(PrepareStep.Mono)
         val ok =
             try {
                 monoSetup.installMonoSupport(prefix, runtime, File(prefix, MONO_LOG))

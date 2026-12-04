@@ -99,6 +99,7 @@ internal class SessionPreparer(
                 when (it) {
                     PrepareStep.Template -> LaunchStep.Template
                     PrepareStep.Prefix -> LaunchStep.Prefix
+                    PrepareStep.Mono -> LaunchStep.Mono
                 },
             )
         }

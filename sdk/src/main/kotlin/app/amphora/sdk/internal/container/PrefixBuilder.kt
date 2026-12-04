@@ -19,7 +19,7 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 /** The slow parts of getting a prefix ready, for whoever shows progress. */
-internal enum class PrepareStep { Template, Prefix }
+internal enum class PrepareStep { Template, Prefix, Mono }
 
 /**
  * Makes a prefix from the template: directories, links and the few real files

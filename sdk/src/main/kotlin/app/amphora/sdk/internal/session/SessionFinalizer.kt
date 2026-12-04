@@ -3,6 +3,7 @@ package app.amphora.sdk.internal.session
 import android.content.Context
 import app.amphora.sdk.engine.InstalledRuntime
 import app.amphora.sdk.engine.Recipe
+import app.amphora.sdk.internal.AmphoraLog
 import app.amphora.sdk.internal.AmphoraPaths
 import app.amphora.sdk.library.Game
 import app.amphora.sdk.library.GameLibrary
@@ -88,8 +89,14 @@ internal class SessionFinalizer(
             val baseUrl = recipe?.shaderCacheUrl
             if (installed != null && !baseUrl.isNullOrBlank()) {
                 scope.launch(io) {
-                    val game = library.games.value?.firstOrNull { it.id == gameId } ?: return@launch
+                    val game = library.games.value?.firstOrNull { it.id == gameId }
+                    if (game == null) {
+                        AmphoraLog.d("shader-cache upload skipped: game $gameId is no longer in the library")
+                        return@launch
+                    }
                     val mode = runCatching { shaderCloudMode(game) }.getOrDefault("off")
+                    // The upload may outlive the log file: pruning must not be undone by a late line.
+                    val logLine: (String) -> Unit = { if (logFile.isFile) sessionLog.line(it) }
                     val pending =
                         inspectPendingUpload(
                             baseUrl,
@@ -101,18 +108,18 @@ internal class SessionFinalizer(
                         )
                     val request = pending.request
                     if (request == null) {
-                        sessionLog.line(
+                        logLine(
                             "shader-cache upload: mode=$mode status=${pending.status} skipped=${pending.oversized}",
                         )
                         return@launch
                     }
                     if (scheduleUpload(request, pending.totalBytes)) {
-                        sessionLog.line(
+                        logLine(
                             "shader-cache upload: scheduled ${pending.fileCount} file(s) (${pending.totalBytes}B)",
                         )
                     } else {
                         val upload = uploadNow(request)
-                        sessionLog.line(
+                        logLine(
                             "shader-cache upload: mode=$mode status=${upload.status} " +
                                 "uploaded=${upload.uploaded} dup=${upload.duplicates} skipped=${upload.skipped} " +
                                 "${upload.durationMs}ms",

@@ -91,11 +91,12 @@ class ShaderCacheSyncTest {
         signedSha: String = sha256(foz),
         signedSize: Long = foz.size.toLong(),
         withSignature: Boolean = true,
+        metaUpdatedAt: String = updatedAt,
     ): String {
-        val sig = sign(ShaderCacheSync.signedPayload(bucket, gameSha, signedSha, signedSize, updatedAt))
+        val sig = sign(ShaderCacheSync.signedPayload(bucket, gameSha, signedSha, signedSize, metaUpdatedAt))
         return buildString {
             append("""{"gameId":"$gameSha","bucket":"$bucket","sha256":"${sha256(foz)}","size":${foz.size},""")
-            append(""""updatedAt":"$updatedAt"""")
+            append(""""updatedAt":"$metaUpdatedAt"""")
             keyId?.let { append(""","keyId":"$it"""") }
             if (withSignature) append(""","signature":"$sig"""")
             append("}")
@@ -592,6 +593,62 @@ class ShaderCacheSyncTest {
             assertArrayEquals(foz, cloudFoz(cacheDir).readBytes())
             assertEquals(testKeyId, File(FossilizeReplayer.poolDir(cacheDir), "cloud.keyid").readText())
             assertEquals(1, cache.fozGets.get())
+        }
+    }
+
+    @Test
+    fun `a signed but older pool is rejected as a rollback while a newer one replaces`() {
+        val fozOld = fakeFoz(50, 256)
+        val fozInstalled = fakeFoz(51, 320)
+        val fozNewer = fakeFoz(52, 384)
+        val tInstalled = "2026-12-03T00:00:00Z"
+        val tOlder = "2026-12-01T00:00:00Z"
+        val tNewer = "2026-12-04T00:00:00Z"
+        FakeCache(signedMeta(fozInstalled, metaUpdatedAt = tInstalled), fozInstalled).use { cache ->
+            val cacheDir = tmp.newFolder("cache-rollback")
+            assertEquals("downloaded", sync(cache, cacheDir, nowMs = 1_000_000L).status)
+            assertArrayEquals(fozInstalled, cloudFoz(cacheDir).readBytes())
+            val updatedAtFile = File(FossilizeReplayer.poolDir(cacheDir), "cloud.updated_at")
+            assertEquals("the verified meta's updatedAt is persisted", tInstalled, updatedAtFile.readText())
+
+            // A validly-signed but strictly older meta is a rollback: rejected
+            // before any .foz request, the installed pool untouched.
+            cache.meta = signedMeta(fozOld, metaUpdatedAt = tOlder)
+            cache.foz = fozOld
+            val rejected = sync(cache, cacheDir, nowMs = 1_000_000L + 7L * 60L * 60L * 1000L)
+            assertEquals("rollback_rejected", rejected.status)
+            assertFalse(rejected.downloaded)
+            assertEquals(1, cache.fozGets.get())
+            assertArrayEquals(fozInstalled, cloudFoz(cacheDir).readBytes())
+            assertEquals(tInstalled, updatedAtFile.readText())
+
+            // A newer updatedAt is accepted and replaces the pool.
+            cache.meta = signedMeta(fozNewer, metaUpdatedAt = tNewer)
+            cache.foz = fozNewer
+            assertEquals(
+                "downloaded",
+                sync(cache, cacheDir, nowMs = 1_000_000L + 7L * 60L * 60L * 1000L + 1L).status,
+            )
+            assertArrayEquals(fozNewer, cloudFoz(cacheDir).readBytes())
+            assertEquals(tNewer, updatedAtFile.readText())
+        }
+    }
+
+    @Test
+    fun `an equal updatedAt with a different sha is not a rollback`() {
+        val fozInstalled = fakeFoz(53, 256)
+        val fozSameStamp = fakeFoz(54, 320)
+        FakeCache(signedMeta(fozInstalled), fozInstalled).use { cache ->
+            val cacheDir = tmp.newFolder("cache-rollback-equal")
+            assertEquals("downloaded", sync(cache, cacheDir, nowMs = 1_000_000L).status)
+
+            cache.meta = signedMeta(fozSameStamp)
+            cache.foz = fozSameStamp
+            assertEquals(
+                "downloaded",
+                sync(cache, cacheDir, nowMs = 1_000_000L + 7L * 60L * 60L * 1000L).status,
+            )
+            assertArrayEquals(fozSameStamp, cloudFoz(cacheDir).readBytes())
         }
     }
 
