@@ -16,6 +16,9 @@
 
 ---
 
+> [!NOTE]
+> **Active Development Organization**: Ongoing development and releases continue here under [`amphora-build`](https://github.com/amphora-build). The [`amphora-dev`](https://github.com/amphora-dev) organization is a frozen submission snapshot reserved for the **Kiroween 2026** hackathon and is locked for judging.
+
 **Amphora** is an embeddable Apache-2.0 Android SDK (`:sdk` AAR, `1.1 MiB`) for running Windows x86/x64 games natively on Android Bionic — with **zero glibc containers, zero `proot`, zero X11/Wayland, and zero PulseAudio**. It stitches Valve's **Proton 11** (`aarch64` + `arm64ec`), **FEX-Emu**, **DXVK 3.1.1**, **vkd3d-proton**, and **Mesa Turnip 26.3.1** directly onto Android's `SurfaceControl` + UBWC, `AAudio`, `memfd` `winebus`, and a clean-room Android `fsync` engine.
 
 | Performance (`Heaven 4.0`, Y700) | Total Footprint (Excl. Games) | Sync (`Android fsync`) | Automated Verification (`2026.12-m3.22`) |

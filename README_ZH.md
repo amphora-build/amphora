@@ -16,6 +16,9 @@
 
 ---
 
+> [!NOTE]
+> **持续开发组织**：后续日常开发与版本发布均在本组织 [`amphora-build`](https://github.com/amphora-build) 下进行。原 [`amphora-dev`](https://github.com/amphora-dev) 组织下的仓库仅作为 **Kiroween 2026** 参赛提交快照保留，已封锁只读供评审查看。
+
 **Amphora** 是一个可嵌入的 Apache-2.0 Android 运行时 SDK（`:sdk` AAR，`1.1 MiB`），直接在 Android Bionic 上原生运行 Windows x86/x64 游戏——**零 glibc 容器、零 `proot`、零 X11/Wayland、零 PulseAudio**。它将 Valve **Proton 11**（`aarch64` + `arm64ec`）、**FEX-Emu**、**DXVK 3.1.1**、**vkd3d-proton** 与 **Mesa Turnip 26.3.1** 直连 Android `SurfaceControl` + UBWC、`AAudio`、`memfd` 手柄与净室 Android `fsync`。
 
 | 性能（`Heaven 4.0`，Y700） | 磁盘占用（不含游戏本体） | 同步（Android `fsync`） | 自动化验证（`2026.12-m3.22`） |
