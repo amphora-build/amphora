@@ -638,6 +638,6 @@ private fun AboutPanel(recipeId: String, dataDir: String) {
         KeyValueRow(stringResource(R.string.kv_package), BuildConfig.APPLICATION_ID)
         KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
         KeyValueRow(stringResource(R.string.kv_data), dataDir)
-        KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-dev/amphora-engine")
+        KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-build/amphora-engine")
     }
 }

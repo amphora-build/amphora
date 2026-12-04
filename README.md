@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Android-API%2031%2B-3DD9AC?style=flat-square&labelColor=131518" alt="Android API 31+" />
   <img src="https://img.shields.io/badge/Wine-Proton%2011%20ARM64EC-7FA6FF?style=flat-square&labelColor=131518" alt="Wine: Proton 11 ARM64EC" />
   <img src="https://img.shields.io/badge/GPU-Mesa%20Turnip%2026.3.1-F5B841?style=flat-square&labelColor=131518" alt="GPU: Mesa Turnip 26.3.1" />
-  <a href="https://github.com/amphora-dev/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
+  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 ### Design Principles
 
 - **Prettier-style Single Recipe**: Every build pins one reproducible, CI-verified runtime bundle (`sdk/src/main/assets/amphora/recipe.json`) built via BuildStream. Every setting lives in `SettingsCatalog` with documented defaults and rationale across four override layers (`Recipe Default < User Global < Per-Game Fix < User Per-Game`).
-- **SteamOS Engineering Without Desktop Bloat**: Follows Proton's source and per-game caching patterns (unified `FEX_DISKCACHEPATH`, Mesa-DB + DXVK/vkd3d shader caches, loaderless **Fossilize** cross-GPU pre-warming with the open [`amphora-cache`](https://github.com/amphora-dev/amphora-cache) cloud shader pool, and FEX `AppOverrides`) without dragging in `proot`, `pressure-vessel`, X11, or PulseAudio.
+- **SteamOS Engineering Without Desktop Bloat**: Follows Proton's source and per-game caching patterns (unified `FEX_DISKCACHEPATH`, Mesa-DB + DXVK/vkd3d shader caches, loaderless **Fossilize** cross-GPU pre-warming with the open [`amphora-cache`](https://github.com/amphora-build/amphora-cache) cloud shader pool, and FEX `AppOverrides`) without dragging in `proot`, `pressure-vessel`, X11, or PulseAudio.
 - **Native Bionic & Zero Platform Collisions**: Wine runs directly on Android's Bionic libc (Android 12+ / `API 31+` SDK, 16 KB page-aligned ELF). Build-time H6 checks and runtime `/proc/<pid>/maps` verification enforce zero `libandroid.so` / `libandroid_runtime.so` leakage inside Wine processes.
 - **Uncompromising Focus**: Verified Adreno 730/735/740/750/830 via Mesa Turnip only (including KGSL `CP_REG_RMW` UBWC preservation on Adreno 740, no Qualcomm system Vulkan fallback); FEX-Emu only (no Box64 compatibility shims).
 
@@ -104,7 +104,7 @@ Verified with `fsyncstress64` (64-thread cross-process contention, `TerminateThr
   - **GameNative `v1.4.2`**: **`4.1 GiB`** (`6.9×` larger; `548 MiB` APK, `343 MiB` per-game prefix).
   - **DroidDeck**: **`7.0 GiB`** (`11.9×` larger; `100 MiB` APK + SteamOS rootfs/Proton/SteamRT + `1,132 MiB` compatdata, excl. `2.7 GiB` Steam games).
 - **Lossless Size Engineering (`m3.18`–`m3.22`)**: ARM64/ARM64EC 16 KB PE section alignment + `--strip-all` + `--gc-sections` + deterministic `.tar.xz` (pure-Java `org.tukaani:xz`) cut the full 1,801-file runtime (including Fossilize) from **212.1 → 82.3 MiB download (-61.2%)** and **1,010.0 → 575.7 MiB unpacked (-43.0%)**; `:sdk` dropped `material-icons-extended` (**-34 MB / -11,123 classes**) and `localeFilters` trimmed `resources.arsc` by **-81%**.
-- **Loaderless Cross-GPU Fossilize, Cloud Shaders & `m3.21`–`m3.22` Engine Fixes**: Chaining `libVkLayer_fossilize.so` directly over Turnip HAL (no Khronos loader) + [`amphora-cache`](https://github.com/amphora-dev/amphora-cache) (Cloudflare Worker + R2, **95 MiB** streaming uploads / **256 MiB** R2 multipart pools, `JobScheduler` background delta uploads, `sync`/`download`/`off` switch & silent circuit breaker) pre-warms a Y700 (`A830`) `1.1 MiB` `.foz` on cold Galaxy S24 (`A750`, `1.0 s`) and Tab S8 Ultra (`A730`, `1.5 s`) with **`0 B` new shader compilation (100% cross-gen hit)** and serves an **`83.68 MiB` Street Fighter 6** pool. Turnip's KGSL `CP_REG_RMW` patch atomically preserves `TP_UBWC_FLAG_HINT`, eliminating Galaxy S23 (`A740`, Android 15 / One UI 7) black-tile UBWC corruption at **41.9 FPS vs 27.8 FPS `noubwc` (+50.7%)** with zero env vars and zero Android 13 regressions; `m3.22` also drops unused `ntoskrnl` imports in `wineandroid.drv` (fixing `WinVerifyTrust` early exits) and exposes native 3D swapchain present timestamps (`wine_drain_presents`) + first-frame `ALooper` wakeup (`framePresented`).
+- **Loaderless Cross-GPU Fossilize, Cloud Shaders & `m3.21`–`m3.22` Engine Fixes**: Chaining `libVkLayer_fossilize.so` directly over Turnip HAL (no Khronos loader) + [`amphora-cache`](https://github.com/amphora-build/amphora-cache) (Cloudflare Worker + R2, **95 MiB** streaming uploads / **256 MiB** R2 multipart pools, `JobScheduler` background delta uploads, `sync`/`download`/`off` switch & silent circuit breaker) pre-warms a Y700 (`A830`) `1.1 MiB` `.foz` on cold Galaxy S24 (`A750`, `1.0 s`) and Tab S8 Ultra (`A730`, `1.5 s`) with **`0 B` new shader compilation (100% cross-gen hit)** and serves an **`83.68 MiB` Street Fighter 6** pool. Turnip's KGSL `CP_REG_RMW` patch atomically preserves `TP_UBWC_FLAG_HINT`, eliminating Galaxy S23 (`A740`, Android 15 / One UI 7) black-tile UBWC corruption at **41.9 FPS vs 27.8 FPS `noubwc` (+50.7%)** with zero env vars and zero Android 13 regressions; `m3.22` also drops unused `ntoskrnl` imports in `wineandroid.drv` (fixing `WinVerifyTrust` early exits) and exposes native 3D swapchain present timestamps (`wine_drain_presents`) + first-frame `ALooper` wakeup (`framePresented`).
 - **Thin Copy-on-Write Prefixes**: Default prefix shrinks from **688 MiB → 2.9 MiB** (866 deduplicated relative links to the read-only runtime store; 4.3–6.7 MiB populated). New prefixes clone instantly without re-running `wineboot`, with kernel-safe COW on writes and `MoveFileEx(REPLACE_EXISTING)`.
 - **Hardware-Composed Zero-Copy Swapchain**: 720p `dumpsys SurfaceFlinger` confirms `usesClientComposition=false`, `composition: 2/2 (DEVICE)`, `RGBA_8888_UBWC` (and 10-bit `RGBA_1010102_UBWC` on UE5), `compressed: true` through Qualcomm DPU inline hardware rotation (`SDE Rot-inl-1/2`).
 - **Automated Test Matrix & Kiro 7/7 Suite**: **41-test** on-device smoke suite (`tools/device/smoke.sh full`: **39/39** full matrix in 172s + `crash64/32` SEH probes), **9 physical devices across 5 OEMs & 5 Snapdragon GPU generations** (`A730`/`A735`/`A740`/`A750`/`A830` + Pixel 6 / Mali GDI fix), **31/31** cloud OCI Arm `device-smoke` CI, **351+** JVM unit and property-based tests, plus `.kiro/` Steering, Skills, Hooks, Specs, Custom Agents (`recipe-auditor`, `device-diagnostician`), and pure-Python MCP server (`tools/mcp/amphora_mcp.py`, 5/5 tests).
@@ -182,7 +182,7 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ## Repository Map
 
-### This Repository (`amphora-dev/amphora`)
+### This Repository (`amphora-build/amphora`)
 
 | Path | Description |
 |---|---|
@@ -195,10 +195,10 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ### Companion Repositories
 
-- [`amphora-dev/amphora-engine`](https://github.com/amphora-dev/amphora-engine) — Reproducible BuildStream recipes producing CI runtime releases (Wine, FEX, DXVK, vkd3d-proton, Mesa Turnip + `CP_REG_RMW` UBWC fix, Mesa WGL/Zink, Fossilize, GStreamer/FFmpeg, GnuTLS, Noto CJK)
-- [`amphora-dev/proton-wine`](https://github.com/amphora-dev/proton-wine) — Valve Proton 11 Experimental (`amphora/exp-11.0-20261123b`) with Bionic, `wineandroid.drv` (UBWC, `VK_KHR_present_wait{,2}`, loaderless Fossilize layer chaining, native 3D present timestamps & first-frame callbacks), `wineaaudio.drv`, `winegstreamer`/`winedmo`, Android fsync, and `winebus/bus_android.c` patches
-- [`amphora-dev/amphora-cache`](https://github.com/amphora-dev/amphora-cache) — Open Cloudflare Worker + R2 crowd-sourced Fossilize cloud shader pool (95 MiB streaming uploads / 256 MiB multipart pools) with automated `fossilize-merge-db` deduplication
-- [`amphora-dev/buildstream-sdk`](https://github.com/amphora-dev/buildstream-sdk) — Host SDK, Android NDK r29, and `llvm-mingw` cross-toolchain
+- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — Reproducible BuildStream recipes producing CI runtime releases (Wine, FEX, DXVK, vkd3d-proton, Mesa Turnip + `CP_REG_RMW` UBWC fix, Mesa WGL/Zink, Fossilize, GStreamer/FFmpeg, GnuTLS, Noto CJK)
+- [`amphora-build/proton-wine`](https://github.com/amphora-build/proton-wine) — Valve Proton 11 Experimental (`amphora/exp-11.0-20261123b`) with Bionic, `wineandroid.drv` (UBWC, `VK_KHR_present_wait{,2}`, loaderless Fossilize layer chaining, native 3D present timestamps & first-frame callbacks), `wineaaudio.drv`, `winegstreamer`/`winedmo`, Android fsync, and `winebus/bus_android.c` patches
+- [`amphora-build/amphora-cache`](https://github.com/amphora-build/amphora-cache) — Open Cloudflare Worker + R2 crowd-sourced Fossilize cloud shader pool (95 MiB streaming uploads / 256 MiB multipart pools) with automated `fossilize-merge-db` deduplication
+- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — Host SDK, Android NDK r29, and `llvm-mingw` cross-toolchain
 - [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — Pinned upstream component commits and checksums
 
 ---

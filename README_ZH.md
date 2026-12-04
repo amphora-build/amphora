@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Android-API%2031%2B-3DD9AC?style=flat-square&labelColor=131518" alt="Android API 31+" />
   <img src="https://img.shields.io/badge/Wine-Proton%2011%20ARM64EC-7FA6FF?style=flat-square&labelColor=131518" alt="Wine: Proton 11 ARM64EC" />
   <img src="https://img.shields.io/badge/GPU-Mesa%20Turnip%2026.3.1-F5B841?style=flat-square&labelColor=131518" alt="GPU: Mesa Turnip 26.3.1" />
-  <a href="https://github.com/amphora-dev/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
+  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 ### 设计原则
 
 - **像 Prettier 一样的单一配方（Recipe）**：每个版本在 `sdk/src/main/assets/amphora/recipe.json` 钉住一套由 BuildStream CI 构建并校验的唯一最佳组合。所有设置收口于 `SettingsCatalog`，附带默认值理由，并按四级覆盖（配方默认 < 用户全局 < 按游戏修正 < 用户按游戏）生效。
-- **贴近 SteamOS 机制，不搬桌面重量**：遵循 Proton 源码与按游戏缓存机制（统一 `FEX_DISKCACHEPATH`、Mesa-DB + DXVK/vkd3d 着色器缓存、无 Loader **Fossilize** 跨 GPU 预热与开源 [`amphora-cache`](https://github.com/amphora-dev/amphora-cache) 云着色器池、FEX `AppOverrides`），不引入 `proot`、`pressure-vessel`、X11 或 PulseAudio。
+- **贴近 SteamOS 机制，不搬桌面重量**：遵循 Proton 源码与按游戏缓存机制（统一 `FEX_DISKCACHEPATH`、Mesa-DB + DXVK/vkd3d 着色器缓存、无 Loader **Fossilize** 跨 GPU 预热与开源 [`amphora-cache`](https://github.com/amphora-build/amphora-cache) 云着色器池、FEX `AppOverrides`），不引入 `proot`、`pressure-vessel`、X11 或 PulseAudio。
 - **原生 Bionic 与零平台库碰撞**：Wine 直接运行在 Android Bionic 上（Android 12+ / `API 31+` SDK，16 KB 页对齐 ELF）。构建期 H6 SONAME 校验与运行期 `/proc/<pid>/maps` 巡检确保 Wine 进程内零 `libandroid.so` / `libandroid_runtime.so` 污染。
 - **克制收敛**：GPU 驱动仅支持已实机验证的 Adreno 730/735/740/750/830 Mesa Turnip（含 Adreno 740 KGSL `CP_REG_RMW` UBWC 修复，不回退高通系统驱动）；x86 翻译仅使用 FEX-Emu（移除 Box64 兼容包袱）。
 
@@ -104,7 +104,7 @@ Android App 沙箱的 seccomp 策略会直接以 `SIGSYS` 杀掉 `futex_waitv`�
   - **GameNative `v1.4.2`**：**`4.1 GiB`**（**6.9×**；仅 APK 就 `548 MiB`，单前缀 `343 MiB`）。
   - **DroidDeck**：**`7.0 GiB`**（**11.9×**；`100 MiB` APK + SteamOS 容器/Proton/SteamRT + `1,132 MiB` compatdata，已剔除 `2.7 GiB` Steam 游戏）。
 - **无损体积工程（`m3.18`–`m3.22`）**：ARM64/ARM64EC 16 KB PE 对齐 + `--strip-all` + `--gc-sections` + 确定性 `.tar.xz`（纯 Java `org.tukaani:xz`）将 1,801 文件完整 Runtime（含 Fossilize）从 **212.1 → 82.3 MiB 下载（-61.2%）**、**1,010.0 → 575.7 MiB 解包（-43.0%）**；`:sdk` 剥离 `material-icons-extended`（**-34 MB / -11,123 类**），APK `resources.arsc` **-81%**。
-- **无 Loader 跨 GPU Fossilize、云着色器池与 `m3.21`–`m3.22` 引擎修复**：在 Turnip HAL 之上免 Khronos Loader 直接串联 `libVkLayer_fossilize.so`，配合 [`amphora-cache`](https://github.com/amphora-dev/amphora-cache) 云着色器池（Cloudflare Worker + R2，支持 **95 MiB** 流式上传与 **256 MiB** R2 分片合并池、`JobScheduler` 后台增量上传、`sync`/`download`/`off` 开关与静默熔断），将 Y700（`A830`）录制的 `1.1 MiB` `.foz` 在冷启动 Galaxy S24（`A750`，`1.0 s`）与 Tab S8 Ultra（`A730`，`1.5 s`）上实现 **`0 B` 新增运行时编译（100% 跨代命中）**，并支持 **`83.68 MiB` 街霸 6** 大池；Turnip KGSL `CP_REG_RMW` 补丁原子保留 `TP_UBWC_FLAG_HINT`，零环境变量根治 Galaxy S23（`A740`，Android 15 / One UI 7）UBWC 黑块花屏，帧率升至 **41.9 FPS（较 `noubwc` 27.8 FPS 提升 +50.7%）**且 Android 13 机型零回归；`m3.22` 同时移除 `wineandroid.drv` 无用 `ntoskrnl` 导入（修复 `WinVerifyTrust` 退出）并暴露原生 3D 交换链帧时间戳（`wine_drain_presents`）与首帧 `ALooper` 回调（`framePresented`）。
+- **无 Loader 跨 GPU Fossilize、云着色器池与 `m3.21`–`m3.22` 引擎修复**：在 Turnip HAL 之上免 Khronos Loader 直接串联 `libVkLayer_fossilize.so`，配合 [`amphora-cache`](https://github.com/amphora-build/amphora-cache) 云着色器池（Cloudflare Worker + R2，支持 **95 MiB** 流式上传与 **256 MiB** R2 分片合并池、`JobScheduler` 后台增量上传、`sync`/`download`/`off` 开关与静默熔断），将 Y700（`A830`）录制的 `1.1 MiB` `.foz` 在冷启动 Galaxy S24（`A750`，`1.0 s`）与 Tab S8 Ultra（`A730`，`1.5 s`）上实现 **`0 B` 新增运行时编译（100% 跨代命中）**，并支持 **`83.68 MiB` 街霸 6** 大池；Turnip KGSL `CP_REG_RMW` 补丁原子保留 `TP_UBWC_FLAG_HINT`，零环境变量根治 Galaxy S23（`A740`，Android 15 / One UI 7）UBWC 黑块花屏，帧率升至 **41.9 FPS（较 `noubwc` 27.8 FPS 提升 +50.7%）**且 Android 13 机型零回归；`m3.22` 同时移除 `wineandroid.drv` 无用 `ntoskrnl` 导入（修复 `WinVerifyTrust` 退出）并暴露原生 3D 交换链帧时间戳（`wine_drain_presents`）与首帧 `ALooper` 回调（`framePresented`）。
 - **写时复制（COW）薄前缀**：默认前缀从 **688 MiB 降至 2.9 MiB**（866 条指向只读 runtime 仓库的相对链接；含 WoW64 + DXVK/vkd3d-proton 约 4.3–6.7 MiB）。新建前缀直接从模板秒级克隆，无需重跑 `wineboot`，写入与 `MoveFileEx(REPLACE_EXISTING)` 自动触发写时复制。
 - **零拷贝硬件直扫**：720p 下 `dumpsys SurfaceFlinger` 实测 `usesClientComposition=false`、`composition: 2/2 (DEVICE)`、`RGBA_8888_UBWC`（UE5 支持 10-bit `RGBA_1010102_UBWC`）、`compressed: true`，直走高通 DPU 内联硬件旋转器（`SDE Rot-inl-1/2`）。
 - **自动化测试矩阵与 Kiro 7 件套**：真机 **41 项**完整冒烟套件（`tools/device/smoke.sh full`：**39/39** 172 秒 + `crash64/32` 崩溃探针）、**5 家厂商 9 台物理真机与 5 代骁龙 GPU 验证**（`A730`/`A735`/`A740`/`A750`/`A830` + Pixel 6 / Mali GDI 修复）、云端 OCI Arm `device-smoke` CI（**31/31**）、**351+** 项 JVM 单元测试与属性测试，以及 `.kiro/` Steering、Skills、Hooks、Specs、自定义 Agent（`recipe-auditor`、`device-diagnostician`）与纯 Python MCP 服务（`tools/mcp/amphora_mcp.py`，5/5 通过）。
@@ -182,7 +182,7 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ## 仓库结构
 
-### 本仓库（`amphora-dev/amphora`）
+### 本仓库（`amphora-build/amphora`）
 
 | 路径 | 说明 |
 |---|---|
@@ -195,10 +195,10 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ### 配套仓库
 
-- [`amphora-dev/amphora-engine`](https://github.com/amphora-dev/amphora-engine) — 可复现的 BuildStream 配方，由 CI 构建并发布设备端 runtime（Wine、FEX、DXVK、vkd3d-proton、Mesa Turnip 含 `CP_REG_RMW` UBWC 修复、Mesa WGL/Zink、Fossilize、GStreamer/FFmpeg、GnuTLS、Noto CJK）
-- [`amphora-dev/proton-wine`](https://github.com/amphora-dev/proton-wine) — Valve Proton 11 Experimental（`amphora/exp-11.0-20261123b`）及 Bionic、`wineandroid.drv`（UBWC、`VK_KHR_present_wait{,2}`、无 Loader Fossilize 层串联、原生 3D 帧时间戳与首帧回调）、`wineaaudio.drv`、`winegstreamer`/`winedmo`、Android fsync 与 `winebus/bus_android.c` 补丁
-- [`amphora-dev/amphora-cache`](https://github.com/amphora-dev/amphora-cache) — 开源 Cloudflare Worker + R2 众包 Fossilize 云着色器池（95 MiB 流式上传 / 256 MiB 分片池）与自动化 `fossilize-merge-db` 去重服务
-- [`amphora-dev/buildstream-sdk`](https://github.com/amphora-dev/buildstream-sdk) — 宿主 SDK、Android NDK r29 与 `llvm-mingw` 交叉工具链
+- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — 可复现的 BuildStream 配方，由 CI 构建并发布设备端 runtime（Wine、FEX、DXVK、vkd3d-proton、Mesa Turnip 含 `CP_REG_RMW` UBWC 修复、Mesa WGL/Zink、Fossilize、GStreamer/FFmpeg、GnuTLS、Noto CJK）
+- [`amphora-build/proton-wine`](https://github.com/amphora-build/proton-wine) — Valve Proton 11 Experimental（`amphora/exp-11.0-20261123b`）及 Bionic、`wineandroid.drv`（UBWC、`VK_KHR_present_wait{,2}`、无 Loader Fossilize 层串联、原生 3D 帧时间戳与首帧回调）、`wineaaudio.drv`、`winegstreamer`/`winedmo`、Android fsync 与 `winebus/bus_android.c` 补丁
+- [`amphora-build/amphora-cache`](https://github.com/amphora-build/amphora-cache) — 开源 Cloudflare Worker + R2 众包 Fossilize 云着色器池（95 MiB 流式上传 / 256 MiB 分片池）与自动化 `fossilize-merge-db` 去重服务
+- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — 宿主 SDK、Android NDK r29 与 `llvm-mingw` 交叉工具链
 - [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — 上游组件提交版本与校验和清单
 
 ---

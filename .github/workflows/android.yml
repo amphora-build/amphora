@@ -1,5 +1,5 @@
 # Format, lint, unit tests and a debug APK for every change to the Android
-# code. Wine itself is built in amphora-dev/amphora-engine; this repository
+# code. Wine itself is built in amphora-build/amphora-engine; this repository
 # only pins the release it downloads (sdk/src/main/assets/amphora/recipe.json).
 name: android
 

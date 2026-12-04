@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Amphora: an engine for running Windows games on Android, designed as an embeddable SDK. This repository contains the SDK and App (`amphora-dev/amphora`).
+Amphora: an engine for running Windows games on Android, designed as an embeddable SDK. This repository contains the SDK and App (`amphora-build/amphora`).
 
 ## Read First
 
@@ -14,7 +14,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 |---|---|
 | `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell; design docs; `tools/` device test harnesses |
 | `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, and Turnip; CI publishes runtime Releases on `main` (see its `AGENTS.md`) |
-| `wine-arm64ec` | Wine source on branch `amphora/exp-11.0-20261123b` (Valve Experimental + our patches), pushed to `amphora-dev/proton-wine` |
+| `wine-arm64ec` | Wine source on branch `amphora/exp-11.0-20261123b` (Valve Experimental + our patches), pushed to `amphora-build/proton-wine` |
 
 ## Commands
 
