@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "2026.12-m3.22",
-  "shaderCacheUrl": "https://amphora-cache.512.pub",
+  "shaderCacheUrl": "https://cache.amphora.build",
   "runtime": {
     "name": "amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774",
     "url": "https://github.com/amphora-dev/amphora-engine/releases/download/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774.tar.xz",
