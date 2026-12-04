@@ -139,7 +139,8 @@ internal object SettingsGenerators {
         sizeRange: IntRange = 0..10,
         allowInvalid: Boolean = true,
     ): Gen<Map<String, String>> = Gen { random ->
-        val count = Gen.int(sizeRange).generate(random)
+        // No candidates (e.g. every setting is available with all components present): no overrides.
+        val count = if (specs.isEmpty()) 0 else Gen.int(sizeRange).generate(random)
         val out = LinkedHashMap<String, String>(count)
         repeat(count) {
             val spec = specs[random.nextInt(specs.size)]

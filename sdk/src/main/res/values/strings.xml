@@ -391,13 +391,6 @@
     <string name="amphora_set_locale_summary">Sets the ANSI codepage and font fallback for legacy Windows games.</string>
     <string name="amphora_set_locale_rationale">Fixes garbled text (mojibake) in older Japanese and Chinese games. Auto follows the system language and falls back to English. Wine\'s ntdll derives the codepage and region from LC_ALL and updates registry font links automatically.</string>
 
-    <string name="amphora_opt_comp_builtin">All built-in</string>
-    <string name="amphora_set_comp_title">Windows Components</string>
-    <string name="amphora_set_comp_summary">Choose built-in vs. native libraries for D3D helpers, DirectSound, DirectMusic, DirectShow, DirectPlay, XAudio, DirectInput 8, and VC++ 2010.</string>
-    <string name="amphora_set_comp_rationale">Under evaluation. Matches Proton by defaulting to Wine\'s built-in implementations; native runtimes can be installed by game installers.</string>
-    <string name="amphora_target_prefix_dlls">Native DLLs in prefix</string>
-    <string name="amphora_planned_comp">M3: per-component verification</string>
-
     <string name="amphora_set_sync_title">Sync Primitive</string>
     <string name="amphora_set_sync_summary">Backend implementing Windows thread synchronization primitives.</string>
     <string name="amphora_set_sync_rationale">Auto enables Android fsync (native Proton 11 fsync + memfd_create + lock-free bitmap multi-wait table bypassing seccomp-blocked futex_waitv, with zero cross-process mutexes or eventfd overhead). Switch to wineserver to fall back to server-side sync when diagnosing synchronization bugs.</string>

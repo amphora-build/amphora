@@ -222,36 +222,6 @@ internal fun MutableList<SettingSpec>.addWindowsSettings() {
     )
     add(
         SettingSpec(
-            id = "wine.components",
-            group = g,
-            level = SettingLevel.Advanced,
-            type =
-            SettingType.Choice(
-                listOf(ChoiceOption("builtin", "All built-in", R.string.amphora_opt_comp_builtin)),
-            ),
-            default = "builtin",
-            scope = SettingScope.Game,
-            doc =
-            SettingDoc(
-                title = "Windows Components",
-                titleRes = R.string.amphora_set_comp_title,
-                summary =
-                "Choose built-in vs. native libraries for D3D helpers, DirectSound, DirectMusic, " +
-                    "DirectShow, DirectPlay, XAudio, DirectInput 8, and VC++ 2010.",
-                summaryRes = R.string.amphora_set_comp_summary,
-                rationale =
-                "Under evaluation. Matches Proton by defaulting to Wine's built-in implementations; " +
-                    "native runtimes can be installed by game installers.",
-                rationaleRes = R.string.amphora_set_comp_rationale,
-            ),
-            targets = listOf("Native DLLs in prefix", "DllOverrides"),
-            targetRes = listOf(R.string.amphora_target_prefix_dlls, null),
-            planned = "M3: per-component verification",
-            plannedRes = R.string.amphora_planned_comp,
-        ),
-    )
-    add(
-        SettingSpec(
             id = "wine.sync",
             group = g,
             level = SettingLevel.Advanced,

@@ -110,7 +110,6 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 | 游戏身份（Steam AppID） | 自动 / 手填 / 无 | 自动：有 `steam_appid.txt` 就用 | 打开 Wine、DXVK、vkd3d-proton 里按 `SteamGameId` 的修正，以及我们的按游戏修正 | 游 | `SteamGameId`、`SteamAppId` |
 | Windows 版本 | Windows 10 / 7 / XP | Windows 10 | 和 Proton 一致；老游戏个别需要 XP / 7。会话准备前缀时对比 `<prefix>/.amphora/winver` 标记，仅在版本变化或重建后无界面执行 `winecfg.exe /v <ver>` + `wineserver -w`，默认不变时零开销 | 游 | 前缀注册表（`winecfg /v` + `.amphora/winver`） |
 | Windows 语言（区域） | 自动 / 日语 / 简体中文 / 繁体中文 / 英语 | 自动：跟随系统语言，不在列表里的用英语 | 决定老游戏 ANSI 文本的代码页和字体替换，日文、中文老游戏乱码多半是它。Android 上 Wine 的 `ntdll/unix/env.c` 直接读 `LC_ALL` / `LANG`（绕过 Bionic `setlocale` 恒返 `C.UTF-8`），Wine 启动时自动据此更新 PEB 代码页、注册表和字体链接，SDK 不写注册表 | 全 / 游 | `LC_ALL`、`LANG` |
-| Windows 组件（高级） | 每个组件：内置 / 原生（Direct3D 辅助库、DirectSound、DirectMusic、DirectShow、DirectPlay、XAudio、DirectInput 8、VC++ 2010） | 全部内置（待验证） | 和 Proton 一致：Proton 用 Wine 自己的实现，游戏需要原生运行库时由它自己的安装程序装。Veloren DX12 已实锤 Wine 内置 `d3dcompiler_47.dll` 缺 HLSL SM 5.1 resource array，印证按游戏切原生的真实需求 | 游 | 前缀里的原生 DLL + `DllOverrides` |
 | 同步方式（高级） | 自动 / wineserver | 自动 | 自动开启原生 Proton 11 Android fsync（`memfd_create` + 净室无锁位图多路等待表，D16）：绕过被 Android app seccomp 杀掉的 `futex_waitv`，零跨进程互斥锁、零 `eventfd` 消耗、无竞争 0 系统调用；FFXIV 实测 `wineserver` CPU 从 42.8% 降至 0–3.8%、120 秒分数翻倍。选 wineserver 可强制退回服务端同步排错 | 全 / 游 | `WINEFSYNC`、`PROTON_NO_FSYNC` |
 | 大地址感知（高级） | 自动 / 强制开 | 自动 | 只给 32 位、内存吃紧会崩的游戏强制开（Proton 的 `forcelgadd`） | 游 | `WINE_LARGE_ADDRESS_AWARE` |
 | 堆调试开关（高级） | 延迟释放、清零分配、自顶向下 | 全关 | 只给有内存使用错误的游戏开（Proton 的 `heapdelayfree` / `heapzeromemory` / `heaptopdown`） | 游 | `WINE_HEAP_DELAY_FREE` 等 |
@@ -162,7 +161,7 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 
 ## 5. 待定
 
-- 带"待验证"的默认值：Windows 组件（`d3dcompiler_47` 原生覆盖路径）。（同步方式已在 `2026.11-m3.5` / D16 定为 `自动` 开启 Android fsync；D3D8 已在 M3 验证默认 `DXVK`；`wine.windowsVersion` 与 `gl.*` / `WineD3D` 选项已在 `2026.11-m3.10` 落地；`d3d.ddraw`、`d3d.vram` 与 `d3d.compilerThreads` 已在 `2026.12-m3.15` 经 Y700 Turnip 实测拍板。）
+- 带"待验证"的默认值：目前没有。（Windows 组件 `wine.components` 已于 2026-12-05 删除，按游戏换原生 `d3dcompiler_47` 等 DLL 走 `wine.dllOverrides`，见 §6.1；同步方式已在 `2026.11-m3.5` / D16 定为 `自动` 开启 Android fsync；D3D8 已在 M3 验证默认 `DXVK`；`wine.windowsVersion` 与 `gl.*` / `WineD3D` 选项已在 `2026.11-m3.10` 落地；`d3d.ddraw`、`d3d.vram` 与 `d3d.compilerThreads` 已在 `2026.12-m3.15` 经 Y700 Turnip 实测拍板。）
 - 输入组的完整清单（触控板、RTS 手势、手柄映射与相对鼠标/指针捕获，随 `m3.6`–`m3.8` 逐步落地，RTS 仍待补齐）。音频已落地为原生 `wineaaudio.drv` 与 `audio.buffer`。
 - 按游戏修正的数据内容（导入 Proton 脚本里与 Android 相关的表，以及已实测条目：如 GravityMark `d3d12.featureLevel=12_2`、安装器 `fex.x87ReducedPrecision=off`）。
 
@@ -189,7 +188,7 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 | 着色器缓存开关 / 上限（全局共享一个目录，上限 512 MB） | 保留，改成每游戏 | 开关进开发者（§3.8）；上限默认每游戏 1 GB（§3.7） |
 | Wine 日志（`advanced_wine_debug`） | 保留 | §3.8，修正取值 |
 | 自定义环境变量（`advanced_custom_env`） | 保留，改成按游戏 | §3.5；见 §6.2 最后一条 |
-| Windows 组件（`windows_components`） | 保留为按游戏，默认改成全内置（待验证） | §3.5 |
+| Windows 组件（`windows_components`） | 删（2026-12-05） | 新目录里的 `wine.components` 只有"全部内置"一个选项、从未落地（`planned`），已从目录删除。默认就是 Wine 内置实现（和 Proton 一致），原生运行库由游戏自己的安装程序装；需要按游戏切原生 DLL 时用 §3.5 的 DLL 覆盖（`wine.dllOverrides`），例如 Veloren DX12 缺 HLSL SM 5.1 resource array 时换原生 `d3dcompiler_47.dll` |
 | 清理着色器缓存 / 恢复默认 | 保留 | 改成按游戏、每项 / 每组 / 每游戏恢复 |
 | 只能手动设的 `refresh_rate_override`、Box64 日志开关 | 删 | 刷新率由帧率设置按层决定 |
 

@@ -382,13 +382,6 @@
     <string name="amphora_set_locale_summary">决定老游戏 ANSI 文本的代码页和字体替换。</string>
     <string name="amphora_set_locale_rationale">日文、中文老游戏乱码多半是它。自动：跟随系统语言，不在列表里的用英语。Wine 的 ntdll 会按 LC_ALL 算出代码页与区域，并自动更新前缀注册表与字体链接。</string>
 
-    <string name="amphora_opt_comp_builtin">全部内置</string>
-    <string name="amphora_set_comp_title">Windows 组件</string>
-    <string name="amphora_set_comp_summary">Direct3D 辅助库、DirectSound、DirectMusic、DirectShow、DirectPlay、XAudio、DirectInput 8、VC++ 2010 用内置还是原生。</string>
-    <string name="amphora_set_comp_rationale">待验证。和 Proton 一致用 Wine 自己的实现，游戏需要原生运行库时由它的安装程序装。M3 用游戏验证后定。</string>
-    <string name="amphora_target_prefix_dlls">前缀里的原生 DLL</string>
-    <string name="amphora_planned_comp">M3：按组件逐个验证</string>
-
     <string name="amphora_set_sync_title">同步方式</string>
     <string name="amphora_set_sync_summary">线程同步原语由谁实现。</string>
     <string name="amphora_set_sync_rationale">自动开启 Android fsync（原生 Proton 11 fsync + memfd_create + 无锁位图多路等待表，绕过被 seccomp 拦截的 futex_waitv，零跨进程互斥锁、零 eventfd 消耗）。切到 wineserver 可回退服务端同步，用于定位同步相关兼容问题。</string>
