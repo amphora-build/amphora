@@ -19,9 +19,11 @@ import kotlinx.serialization.Serializable
 /**
  * Syncs GPU-agnostic Fossilize `.foz` pipeline archives with the shared cloud cache
  * (`amphora-cache` Worker + R2):
- * - Pre-launch: checks `<baseUrl>/v1/foz/<bucket>/<exeSha256>.meta.json` and downloads
- *   `<exeSha256>.foz` into `<cacheDir>/fossilize/pool/cloud.foz`, which [FossilizeReplayer]
- *   then compiles locally for this device's Turnip GPU before Wine starts.
+ * - Pre-launch: checks `<baseUrl>/v1/foz/<bucket>/<exeSha256>.meta.json`, verifies its Ed25519
+ *   signature against an embedded trusted key (see [signedPayload]) and only then downloads
+ *   `<exeSha256>.foz` into `<cacheDir>/fossilize/pool/cloud.foz`, whose bytes must match the signed
+ *   `sha256`/`size`. [FossilizeReplayer] then compiles it locally for this device's Turnip GPU
+ *   before Wine starts. Pools larger than [METERED_DOWNLOAD_CAP_BYTES] are skipped on metered networks.
  * - Post-session: on unmetered networks when `mode == "sync"`, uploads any newly recorded
  *   `<cacheDir>/fossilize/record/` `.foz` delta (pipelines absent from the pool) in the background.
  *
@@ -32,12 +34,14 @@ internal object ShaderCacheSync {
     private const val CLOUD_FOZ = "cloud.foz"
     private const val CLOUD_SHA = "cloud.sha256"
     private const val CLOUD_CHECKED = "cloud.checked"
+    private const val CLOUD_KEY_ID = "cloud.keyid"
     private const val UPLOADED_LOG = "record.uploaded"
     private const val CIRCUIT_FILE = "shader_cloud_circuit.txt"
 
     private const val MIN_FOZ_BYTES = 64L
     private const val MAX_UPLOAD_BYTES = 95L * 1024L * 1024L
     private const val MAX_DOWNLOAD_BYTES = 256L * 1024L * 1024L
+    internal const val METERED_DOWNLOAD_CAP_BYTES = 4L * 1024L * 1024L
     private const val HIT_CHECK_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private const val MISS_CHECK_TTL_MS = 10L * 60L * 1000L // 10 minutes
     private const val DISABLED_503_BACKOFF_MS = 6L * 60L * 60L * 1000L // 6 hours on explicit 503 shutdown
@@ -69,6 +73,13 @@ internal object ShaderCacheSync {
         )
     private val MAJOR_VERSION_REGEX = Regex("""(?:^|[^0-9])(\d+)\.""")
     private val SHA256_REGEX = Regex("""^[0-9a-f]{64}$""")
+    private val SIGNATURE_REGEX = Regex("""^[0-9a-f]{128}$""")
+
+    private const val SIGNATURE_DOMAIN = "amphora-foz-v1"
+
+    /** Production `amphora-cache` signing keys by `keyId`; rotate by adding the next key before switching the signer. */
+    internal val TRUSTED_PUBLIC_KEYS: Map<String, ByteArray> =
+        mapOf("amphora-cache-2026-12" to hexBytes("2261e632cf66018879451922133bc3248a77cd47f8f13231d3995ec47ecdc8bb"))
 
     @Serializable
     internal data class RemotePoolMeta(
@@ -78,6 +89,8 @@ internal object ShaderCacheSync {
         val size: Long,
         val updatedAt: String = "",
         val exeName: String? = null,
+        val signature: String? = null,
+        val keyId: String? = null,
     )
 
     data class SyncOutcome(
@@ -140,7 +153,47 @@ internal object ShaderCacheSync {
         return true
     }
 
-    /** Downloads a newer cloud `.foz` into `<cacheDir>/fossilize/pool/cloud.foz` if available. */
+    /**
+     * Canonical bytes signed by the `amphora-cache` publisher (must match it bit-for-bit):
+     * `amphora-foz-v1\n{bucket}\n{gameId}\n{sha256_lower}\n{size}\n{updatedAt}` in UTF-8, no trailing newline.
+     */
+    internal fun signedPayload(
+        bucket: String,
+        gameId: String,
+        sha256: String,
+        size: Long,
+        updatedAt: String,
+    ): ByteArray = listOf(SIGNATURE_DOMAIN, bucket, gameId, sha256, size.toString(), updatedAt)
+        .joinToString("\n")
+        .toByteArray(Charsets.UTF_8)
+
+    /** Returns `null` when [meta] carries a valid signature for [bucket]/[gameId] by a trusted key, else the reason. */
+    internal fun verifyMeta(
+        meta: RemotePoolMeta,
+        bucket: String,
+        gameId: String,
+        trustedPublicKeys: Map<String, ByteArray>,
+    ): String? {
+        val signature = meta.signature ?: return "unsigned"
+        val key = meta.keyId?.let { trustedPublicKeys[it] } ?: return "untrusted_key"
+        if (!SIGNATURE_REGEX.matches(signature)) return "malformed_signature"
+        val payload = signedPayload(bucket, gameId, meta.sha256.lowercase(), meta.size, meta.updatedAt)
+        return if (Ed25519Verifier.verify(key, payload, hexBytes(signature))) null else "bad_signature"
+    }
+
+    /** True unless the active network is known to be unmetered; `false` without a [Context] (JVM tests). */
+    internal fun isMeteredNetwork(context: Context?): Boolean {
+        if (context == null) return false
+        return runCatching {
+            context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+        }.getOrDefault(true)
+    }
+
+    /**
+     * Downloads a newer signed cloud `.foz` into `<cacheDir>/fossilize/pool/cloud.foz` if available.
+     * [trustedPublicKeys] defaults to [TRUSTED_PUBLIC_KEYS]; [isCancelled] is polled while streaming
+     * (as is the thread interrupt flag) and aborts without tripping the circuit breaker.
+     */
     fun syncBeforeLaunch(
         baseUrl: String?,
         mode: String,
@@ -150,9 +203,13 @@ internal object ShaderCacheSync {
         sessionEnv: Map<String, String>,
         nowMs: Long = System.currentTimeMillis(),
         onStart: () -> Unit = {},
+        trustedPublicKeys: Map<String, ByteArray> = TRUSTED_PUBLIC_KEYS,
+        isMetered: () -> Boolean = { false },
+        isCancelled: () -> Boolean = { false },
     ): SyncOutcome {
         val t0 = System.currentTimeMillis()
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
+        purgeUnverifiedCloudPool(FossilizeReplayer.poolDir(cacheDir))
         if (mode == "off") {
             AmphoraLog.i("shader-cache-sync: skipped (remote disabled by cache.shaderCloud=off)")
             return SyncOutcome("off")
@@ -173,6 +230,8 @@ internal object ShaderCacheSync {
         val cloudFile = File(poolDir, CLOUD_FOZ)
         val shaFile = File(poolDir, CLOUD_SHA)
         val checkedFile = File(poolDir, CLOUD_CHECKED)
+        val keyIdFile = File(poolDir, CLOUD_KEY_ID)
+        val cancelled = { isCancelled() || Thread.currentThread().isInterrupted }
 
         val bucket = shaderBucket(runtime.manifest)
         val lastChecked = readLong(checkedFile)
@@ -214,6 +273,14 @@ internal object ShaderCacheSync {
                 AmphoraLog.w("shader-cache-sync: $bucket/${gameKey.take(12)} invalid meta size=${meta.size}")
                 return@runCatching SyncOutcome("invalid_meta", bucket = bucket, durationMs = elapsed())
             }
+            verifyMeta(meta, bucket, gameKey, trustedPublicKeys)?.let { reason ->
+                val shortKey = gameKey.take(12)
+                AmphoraLog.w(
+                    "shader-cache-sync: $bucket/$shortKey rejected meta ($reason keyId=${meta.keyId ?: "-"}), " +
+                        "not downloading ${elapsed()}ms",
+                )
+                return@runCatching SyncOutcome("rejected_$reason", bucket = bucket, durationMs = elapsed())
+            }
 
             val localSha = readTrimmed(shaFile)
             if (localSha == expectedSha && cloudFile.isFile && cloudFile.length() == meta.size) {
@@ -231,12 +298,21 @@ internal object ShaderCacheSync {
                 )
             }
 
+            if (meta.size > METERED_DOWNLOAD_CAP_BYTES && isMetered()) {
+                val capMb = METERED_DOWNLOAD_CAP_BYTES / (1024 * 1024)
+                AmphoraLog.i(
+                    "shader-cache-sync: $bucket/${gameKey.take(12)} status=metered size=${meta.size}B " +
+                        "(> $capMb MiB on metered network), deferring to unmetered ${elapsed()}ms",
+                )
+                return@runCatching SyncOutcome("metered", bucket = bucket, bytes = meta.size, durationMs = elapsed())
+            }
+            if (cancelled()) return@runCatching SyncOutcome("cancelled", bucket = bucket, durationMs = elapsed())
+
             onStart()
             val fozUrl = "$cleanBase/v1/foz/$bucket/$gameKey.foz"
             val tmp = File(poolDir, "$CLOUD_FOZ.tmp")
-            val downloaded = httpDownloadFoz(fozUrl, tmp, expectedSha)
+            val downloaded = httpDownloadFoz(fozUrl, tmp, expectedSha, meta.size, cancelled)
             if (downloaded <= 0L) {
-                tmp.delete()
                 AmphoraLog.w("shader-cache-sync: $bucket/${gameKey.take(12)} download failed ${elapsed()}ms")
                 return@runCatching SyncOutcome("download_failed", bucket = bucket, durationMs = elapsed())
             }
@@ -247,6 +323,7 @@ internal object ShaderCacheSync {
                 tmp.delete()
             }
             writeTextQuietly(shaFile, expectedSha)
+            writeTextQuietly(keyIdFile, meta.keyId.orEmpty())
             writeTextQuietly(checkedFile, nowMs.toString())
             val ms = elapsed()
             val shortKey = gameKey.take(12)
@@ -262,11 +339,23 @@ internal object ShaderCacheSync {
                 durationMs = ms,
             )
         }.getOrElse { e ->
-            tripCircuit(circuitFile, nowMs, explicitShutdown = false)
             val ms = System.currentTimeMillis() - t0
+            if (cancelled()) {
+                AmphoraLog.i("shader-cache-sync: pre-launch sync cancelled (${e.message}) ${ms}ms")
+                return SyncOutcome("cancelled", bucket = bucket, durationMs = ms)
+            }
+            tripCircuit(circuitFile, nowMs, explicitShutdown = false)
             AmphoraLog.w("shader-cache-sync: pre-launch sync skipped (${e.message}) ${ms}ms")
             SyncOutcome("error", bucket = bucket, durationMs = ms)
         }
+    }
+
+    /** Drops a `cloud.foz` that was never signature-verified (no `cloud.keyid` marker) so it is never replayed. */
+    private fun purgeUnverifiedCloudPool(poolDir: File) {
+        val cloudFile = File(poolDir, CLOUD_FOZ)
+        if (!cloudFile.exists() || File(poolDir, CLOUD_KEY_ID).isFile) return
+        AmphoraLog.w("shader-cache-sync: removing unverified legacy ${cloudFile.path}")
+        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED).forEach { runCatching { File(poolDir, it).delete() } }
     }
 
     /**
@@ -394,7 +483,7 @@ internal object ShaderCacheSync {
             AmphoraLog.i("shader-cache-upload: skipped (circuit_open)")
             return UploadOutcome(status = "circuit_open", skipped = 1)
         }
-        if (requireUnmetered && context != null && !isUnmeteredNetwork(context)) {
+        if (requireUnmetered && context != null && isMeteredNetwork(context)) {
             AmphoraLog.i("shader-cache-upload: skipped (metered network)")
             return UploadOutcome(status = "metered", skipped = 1, retryable = true)
         }
@@ -452,7 +541,7 @@ internal object ShaderCacheSync {
                             "X-Content-Sha256" to sha,
                             "X-Amphora-Exe" to request.exeName,
                             "X-Amphora-Runtime" to request.runtimeName,
-                            "X-Amphora-Gpu" to Build.MODEL,
+                            "X-Amphora-Device" to Build.MODEL,
                         ),
                         isCancelled = isCancelled,
                         activeConnection = activeConnection,
@@ -585,11 +674,6 @@ internal object ShaderCacheSync {
         if (file.isFile) runCatching { file.delete() }
     }
 
-    private fun isUnmeteredNetwork(context: Context): Boolean = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        !cm.isActiveNetworkMetered
-    }.getOrDefault(false)
-
     private fun httpGetText(url: String, readTimeoutMs: Int): Pair<Int, String?> {
         val conn =
             (URL(url).openConnection() as HttpURLConnection).apply {
@@ -612,7 +696,13 @@ internal object ShaderCacheSync {
         }
     }
 
-    private fun httpDownloadFoz(url: String, target: File, expectedSha256: String): Long {
+    private fun httpDownloadFoz(
+        url: String,
+        target: File,
+        expectedSha256: String,
+        expectedSize: Long,
+        isCancelled: () -> Boolean,
+    ): Long {
         val conn =
             (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -620,6 +710,7 @@ internal object ShaderCacheSync {
                 readTimeout = TRANSFER_READ_TIMEOUT_MS
                 setRequestProperty("User-Agent", "Amphora-SDK/1")
             }
+        var ok = false
         return try {
             if (conn.responseCode != 200) return -1L
             val md = MessageDigest.getInstance("SHA-256")
@@ -629,6 +720,7 @@ internal object ShaderCacheSync {
             conn.inputStream.use { input ->
                 target.outputStream().buffered().use { out ->
                     while (true) {
+                        if (isCancelled()) throw InterruptedIOException("download cancelled")
                         val n = input.read(buf)
                         if (n <= 0) break
                         if (!checkedMagic) {
@@ -636,17 +728,20 @@ internal object ShaderCacheSync {
                             checkedMagic = true
                         }
                         total += n
-                        if (total > MAX_DOWNLOAD_BYTES) return -1L
+                        if (total > expectedSize || total > MAX_DOWNLOAD_BYTES) return -1L
                         md.update(buf, 0, n)
                         out.write(buf, 0, n)
                     }
                 }
             }
-            if (!checkedMagic || total < MIN_FOZ_BYTES) return -1L
+            if (isCancelled()) throw InterruptedIOException("download cancelled")
+            if (!checkedMagic || total != expectedSize) return -1L
             val actualSha = md.digest().joinToString("") { "%02x".format(it) }
             if (actualSha != expectedSha256) return -1L
+            ok = true
             total
         } finally {
+            if (!ok) target.delete()
             conn.disconnect()
         }
     }
@@ -706,6 +801,9 @@ internal object ShaderCacheSync {
         }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
+
+    private fun hexBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     private fun readTrimmed(file: File): String? =
         if (file.isFile) runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } else null

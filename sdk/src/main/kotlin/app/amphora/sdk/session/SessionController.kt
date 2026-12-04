@@ -389,6 +389,8 @@ public class SessionController internal constructor(
                         cacheDir = plan.cacheDir,
                         sessionEnv = spec.env,
                         onStart = { step(LaunchStep.Shaders) },
+                        isMetered = { ShaderCacheSync.isMeteredNetwork(context) },
+                        isCancelled = { !isActive },
                     )
                 val readOnly = FossilizeReplayer.readOnlyPoolPaths(plan.cacheDir)
                 if (readOnly.isNotEmpty() && spec.env.containsKey("FOSSILIZE_DUMP_PATH")) {

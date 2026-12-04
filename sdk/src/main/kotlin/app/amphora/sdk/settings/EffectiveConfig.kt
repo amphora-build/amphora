@@ -32,7 +32,7 @@ public data class EffectiveConfig(
     /** Windows version reported by the prefix registry: `win10`, `win7`, or `winxp`. */
     val windowsVersion: String = "win10",
     /** Shared cloud Fossilize cache mode: `sync`, `download`, or `off`. */
-    val shaderCloud: String = "sync",
+    val shaderCloud: String = "download",
 ) {
     public fun envMap(): Map<String, String> = env.associate { it.name to it.value }
 

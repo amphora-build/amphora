@@ -151,7 +151,7 @@ internal fun MutableList<SettingSpec>.addStorageSettings() {
                     ),
                 ),
             ),
-            default = "sync",
+            default = "download",
             scope = SettingScope.Both,
             doc =
             SettingDoc(
@@ -160,9 +160,11 @@ internal fun MutableList<SettingSpec>.addStorageSettings() {
                 summary = "Pre-warm shaders from GPU-agnostic Fossilize pools before launch.",
                 summaryRes = R.string.amphora_set_shader_cloud_summary,
                 rationale =
-                "Downloads compact GPU-agnostic Fossilize databases and compiles them locally for " +
-                    "your Adreno GPU before launch to eliminate in-game shader stutter. Uploads contain " +
-                    "only SPIR-V shaders and Vulkan pipeline state (no saves or account data).",
+                "Downloads compact GPU-agnostic Fossilize databases (signature-verified, large pools " +
+                    "only on unmetered networks) and compiles them locally for your Adreno GPU before launch " +
+                    "to eliminate in-game shader stutter. Defaults to download-only: sharing is opt-in and " +
+                    "uploads only SPIR-V shaders, Vulkan pipeline state, the game's exe name and device model " +
+                    "(no saves or account data).",
                 rationaleRes = R.string.amphora_set_shader_cloud_rationale,
             ),
             targets = listOf("Fossilize"),

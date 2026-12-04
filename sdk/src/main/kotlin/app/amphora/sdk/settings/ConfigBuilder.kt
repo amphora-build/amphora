@@ -19,7 +19,7 @@ internal class ConfigBuilder(internal val hasDxvk: Boolean = false) {
     internal var dpi: Int = 96
     internal var frameRate: String = "screen"
     internal var windowsVersion: String = "win10"
-    internal var shaderCloud: String = "sync"
+    internal var shaderCloud: String = "download"
     internal var wineDebugCustom: String = ""
     internal var steamAppId: String = ""
 

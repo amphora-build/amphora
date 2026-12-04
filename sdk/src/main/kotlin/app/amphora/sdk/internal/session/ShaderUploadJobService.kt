@@ -11,6 +11,8 @@ import android.os.PersistableBundle
 import app.amphora.sdk.internal.AmphoraLog
 import java.io.File
 import java.net.HttpURLConnection
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -118,8 +120,15 @@ internal class ShaderUploadJobService : JobService() {
     }
 
     companion object {
-        private const val NAMESPACE = "amphora.shader-upload"
-        private const val JOB_ID_BASE = 0x414D_0000
+        private const val NAMESPACE = "amphora_shader_upload"
+
+        /**
+         * Reserved legacy (API 31–33, no [JobScheduler.forNamespace]) job ID range `0x414D0000..0x414DFFFF`
+         * (`'A' 'M' << 16`). Host apps embedding the SDK must not schedule their own jobs in this range.
+         */
+        internal const val LEGACY_JOB_ID_BASE = 0x414D_0000
+        internal const val LEGACY_JOB_ID_MASK = 0xFFFF
+        private val namespaced = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
         private const val INITIAL_BACKOFF_MS = 30_000L
 
         private const val EXTRA_BASE_URL = "base_url"
@@ -131,7 +140,15 @@ internal class ShaderUploadJobService : JobService() {
         private const val EXTRA_CACHE_DIR = "cache_dir"
         private const val EXTRA_LOG_FILE = "log_file"
 
-        internal fun jobIdFor(gameId: String): Int = JOB_ID_BASE or (gameId.hashCode() and 0x7FFF)
+        /**
+         * Stable per-game job ID derived from the SHA-256 of [gameId]. Inside the private API 34+ namespace the
+         * full 32-bit hash is used (no host collisions possible, minimal cross-game collisions); otherwise its low
+         * 16 bits are placed in the reserved legacy range.
+         */
+        internal fun jobIdFor(gameId: String, namespaced: Boolean = this.namespaced): Int {
+            val hash = ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(gameId.toByteArray())).int
+            return if (namespaced) hash else LEGACY_JOB_ID_BASE or (hash and LEGACY_JOB_ID_MASK)
+        }
 
         internal fun toExtras(request: ShaderCacheSync.UploadRequest): PersistableBundle = PersistableBundle().apply {
             putString(EXTRA_BASE_URL, request.baseUrl)
@@ -167,11 +184,7 @@ internal class ShaderUploadJobService : JobService() {
 
         private fun scheduler(context: Context): JobScheduler? {
             val raw = context.getSystemService(JobScheduler::class.java) ?: return null
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                raw.forNamespace(NAMESPACE)
-            } else {
-                raw
-            }
+            return if (namespaced) raw.forNamespace(NAMESPACE) else raw
         }
 
         internal fun schedule(

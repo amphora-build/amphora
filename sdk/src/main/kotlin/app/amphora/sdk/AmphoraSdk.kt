@@ -93,7 +93,7 @@ public class AmphoraSdk private constructor(context: Context) {
             shaderCloudMode = { game ->
                 settings.resolve(game).items
                     .firstOrNull { it.spec.id == SettingsCatalog.SHADER_CLOUD }
-                    ?.value ?: "sync"
+                    ?.value ?: "download"
             },
         )
 

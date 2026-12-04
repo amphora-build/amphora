@@ -11,8 +11,13 @@ import app.amphora.sdk.library.PeArch
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.EdECPrivateKeySpec
+import java.security.spec.NamedParameterSpec
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +58,79 @@ class ShaderCacheSyncTest {
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes)
         .joinToString("") { "%02x".format(it) }
+
+    private fun hex(s: String): ByteArray = ByteArray(s.length / 2) {
+        s.substring(it * 2, it * 2 + 2).toInt(16).toByte()
+    }
+
+    /** RFC 8032 §7.1 TEST 1 key pair, signed with the JDK's independent Ed25519 implementation. */
+    private val testKeyId = "test-rfc8032-1"
+    private val testPublicKey = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+    private val trusted = mapOf(testKeyId to testPublicKey)
+    private val testPrivateKey =
+        KeyFactory.getInstance("Ed25519").generatePrivate(
+            EdECPrivateKeySpec(
+                NamedParameterSpec.ED25519,
+                hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"),
+            ),
+        )
+    private val bucket = "dxvk3-vkd3d3"
+    private val gameSha = "20b0a083a72444ac3d5b55216b21ac83ea4e3837860b87d988859dc4a3d224aa"
+    private val updatedAt = "2026-12-05T08:00:00.000Z"
+
+    private fun sign(payload: ByteArray): String = Signature.getInstance("Ed25519").run {
+        initSign(testPrivateKey)
+        update(payload)
+        sign().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Signed `meta.json` for [foz]; [signedSha]/[signedSize] let tests sign one value and publish another. */
+    private fun signedMeta(
+        foz: ByteArray,
+        keyId: String? = testKeyId,
+        signedSha: String = sha256(foz),
+        signedSize: Long = foz.size.toLong(),
+        withSignature: Boolean = true,
+    ): String {
+        val sig = sign(ShaderCacheSync.signedPayload(bucket, gameSha, signedSha, signedSize, updatedAt))
+        return buildString {
+            append("""{"gameId":"$gameSha","bucket":"$bucket","sha256":"${sha256(foz)}","size":${foz.size},""")
+            append(""""updatedAt":"$updatedAt"""")
+            keyId?.let { append(""","keyId":"$it"""") }
+            if (withSignature) append(""","signature":"$sig"""")
+            append("}")
+        }
+    }
+
+    /** Minimal `amphora-cache` stand-in counting meta and `.foz` GETs. */
+    private class FakeCache(var meta: String, var foz: ByteArray) : AutoCloseable {
+        val metaGets = AtomicInteger()
+        val fozGets = AtomicInteger()
+        private val server =
+            HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                createContext("/v1/foz/") { ex ->
+                    val p = ex.requestURI.path
+                    val body =
+                        when {
+                            p.endsWith(".meta.json") -> meta.toByteArray().also { metaGets.incrementAndGet() }
+                            p.endsWith(".foz") -> foz.also { fozGets.incrementAndGet() }
+                            else -> null
+                        }
+                    if (body == null) {
+                        ex.sendResponseHeaders(404, -1)
+                    } else {
+                        ex.sendResponseHeaders(200, body.size.toLong())
+                        ex.responseBody.use { it.write(body) }
+                    }
+                }
+                start()
+            }
+        val baseUrl = "http://127.0.0.1:${server.address.port}"
+
+        override fun close() = server.stop(0)
+    }
+
+    private fun cloudFoz(cacheDir: File) = File(FossilizeReplayer.poolDir(cacheDir), "cloud.foz")
 
     private fun makeRuntime(
         dxvkVersion: String? = "v3.1.1-240-g9e57fa0",
@@ -114,7 +192,7 @@ class ShaderCacheSyncTest {
             when {
                 p.endsWith(".meta.json") -> {
                     metaHits++
-                    val body = """{"sha256":"$currentSha","size":${currentFoz.size}}""".toByteArray()
+                    val body = signedMeta(currentFoz).toByteArray()
                     ex.sendResponseHeaders(200, body.size.toLong())
                     ex.responseBody.use { it.write(body) }
                 }
@@ -144,6 +222,7 @@ class ShaderCacheSyncTest {
                     sessionEnv = emptyMap(),
                     nowMs = 1_000_000L,
                     onStart = { startedCount++ },
+                    trustedPublicKeys = trusted,
                 )
             assertEquals("downloaded", r1.status)
             assertTrue(r1.downloaded)
@@ -161,6 +240,7 @@ class ShaderCacheSyncTest {
                     cacheDir = cacheDir,
                     sessionEnv = emptyMap(),
                     nowMs = 1_000_000L + 60_000L,
+                    trustedPublicKeys = trusted,
                 )
             assertEquals("ttl_hit", r2.status)
             assertFalse(r2.downloaded)
@@ -179,6 +259,7 @@ class ShaderCacheSyncTest {
                     sessionEnv = emptyMap(),
                     nowMs = 1_000_000L + 7L * 60L * 60L * 1000L,
                     onStart = { startedCount++ },
+                    trustedPublicKeys = trusted,
                 )
             assertEquals("downloaded", r3.status)
             assertEquals(2, startedCount)
@@ -192,9 +273,13 @@ class ShaderCacheSyncTest {
     fun `uploadDelta submits new recordings once and skips duplicates or invalid files`() {
         val received = ArrayList<ByteArray>()
         val receivedShas = ArrayList<String?>()
+        val deviceHeaders = ArrayList<Boolean>()
+        val gpuHeaders = ArrayList<Boolean>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/v1/foz/dxvk3-vkd3d3/") { ex ->
             receivedShas += ex.requestHeaders.getFirst("X-Content-Sha256")
+            deviceHeaders += ex.requestHeaders.containsKey("X-Amphora-Device")
+            gpuHeaders += ex.requestHeaders.containsKey("X-Amphora-Gpu")
             val body = ex.requestBody.readBytes()
             received += body
             val resp = """{"status":"accepted"}""".toByteArray()
@@ -224,6 +309,8 @@ class ShaderCacheSyncTest {
             assertEquals(1, received.size)
             assertArrayEquals(validFoz, received[0])
             assertEquals(sha256(validFoz), receivedShas[0])
+            assertEquals(listOf(true), deviceHeaders)
+            assertEquals(listOf(false), gpuHeaders)
 
             // Second run skips already-uploaded hash
             val second = ShaderCacheSync.uploadDelta(baseUrl, "sync", rt, game, cacheDir, requireUnmetered = false)
@@ -431,12 +518,212 @@ class ShaderCacheSyncTest {
         }
     }
 
+    private fun sync(
+        cache: FakeCache,
+        cacheDir: File,
+        keys: Map<String, ByteArray> = trusted,
+        metered: Boolean = false,
+        nowMs: Long = 1_000_000L,
+        isCancelled: () -> Boolean = { false },
+        onStart: () -> Unit = {},
+    ) = ShaderCacheSync.syncBeforeLaunch(
+        baseUrl = cache.baseUrl,
+        mode = "download",
+        runtime = makeRuntime(),
+        game = makeGame(gameSha),
+        cacheDir = cacheDir,
+        sessionEnv = emptyMap(),
+        nowMs = nowMs,
+        onStart = onStart,
+        trustedPublicKeys = keys,
+        isMetered = { metered },
+        isCancelled = isCancelled,
+    )
+
     @Test
-    fun `jobIdFor is deterministic and stays in Amphora namespace range`() {
-        val id1 = ShaderUploadJobService.jobIdFor("sf6-bench")
-        val id2 = ShaderUploadJobService.jobIdFor("sf6-bench")
-        assertEquals(id1, id2)
-        assertEquals(0x414D_0000, id1 and 0xFFFF_8000.toInt())
-        assertTrue(id1 > 0)
+    fun `signedPayload matches the canonical contract and an external openssl signature`() {
+        val sha = "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        val expected = "amphora-foz-v1\n$bucket\n$gameSha\n$sha\n1107222\n$updatedAt"
+        val payload = ShaderCacheSync.signedPayload(bucket, gameSha, sha, 1107222L, updatedAt)
+        assertEquals(expected, payload.toString(Charsets.UTF_8))
+        // Same payload signed by `openssl pkeyutl -sign -rawin` (see Ed25519VerifierTest).
+        val meta =
+            ShaderCacheSync.RemotePoolMeta(
+                sha256 = sha,
+                size = 1107222L,
+                updatedAt = updatedAt,
+                keyId = "openssl",
+                signature =
+                "fac7498cf747ba61f23b2932a748f1b144e634330786638f1532f3348245ddec" +
+                    "c2167fd19099ca6fb0bdb34e6417f45a2e98a36be2232dc101abf6d0a8a71100",
+            )
+        val keys = mapOf("openssl" to hex("facced66a5d3675ee87445e7d6d3a985bb11f40234fd5ea1e736732e0a2831a2"))
+        assertNull(ShaderCacheSync.verifyMeta(meta, bucket, gameSha, keys))
+        assertEquals("bad_signature", ShaderCacheSync.verifyMeta(meta, "dxvk2", gameSha, keys))
+        assertEquals("bad_signature", ShaderCacheSync.verifyMeta(meta.copy(size = 1107223L), bucket, gameSha, keys))
+    }
+
+    @Test
+    fun `production key map is embedded and rejects test-signed pools`() {
+        val key = ShaderCacheSync.TRUSTED_PUBLIC_KEYS.getValue("amphora-cache-2026-12")
+        assertEquals(
+            "2261e632cf66018879451922133bc3248a77cd47f8f13231d3995ec47ecdc8bb",
+            key.joinToString("") {
+                "%02x".format(it)
+            },
+        )
+        val foz = fakeFoz(40, 256)
+        FakeCache(signedMeta(foz, keyId = "amphora-cache-2026-12"), foz).use { cache ->
+            val cacheDir = tmp.newFolder("cache-prod-key")
+            val r = sync(cache, cacheDir, keys = ShaderCacheSync.TRUSTED_PUBLIC_KEYS)
+            assertEquals("rejected_bad_signature", r.status)
+            assertEquals(0, cache.fozGets.get())
+        }
+    }
+
+    @Test
+    fun `valid signed pool is accepted and replaced pools stay verified`() {
+        val foz = fakeFoz(41, 256)
+        FakeCache(signedMeta(foz), foz).use { cache ->
+            val cacheDir = tmp.newFolder("cache-valid")
+            val r = sync(cache, cacheDir)
+            assertEquals("downloaded", r.status)
+            assertEquals(sha256(foz), r.sha256)
+            assertArrayEquals(foz, cloudFoz(cacheDir).readBytes())
+            assertEquals(testKeyId, File(FossilizeReplayer.poolDir(cacheDir), "cloud.keyid").readText())
+            assertEquals(1, cache.fozGets.get())
+        }
+    }
+
+    @Test
+    fun `tampered meta, missing signature and unknown keyId are rejected before any foz request`() {
+        val foz = fakeFoz(42, 256)
+        val other = fakeFoz(43, 320)
+        val cases =
+            listOf(
+                // Publisher signed a different sha256 / size than the meta now advertises.
+                signedMeta(foz, signedSha = sha256(other)) to "rejected_bad_signature",
+                signedMeta(foz, signedSize = 257L) to "rejected_bad_signature",
+                signedMeta(foz).replace(updatedAt, "2026-12-06T08:00:00.000Z") to "rejected_bad_signature",
+                signedMeta(foz).replace(Regex(""""signature":"[0-9a-f]{2}""")) { """"signature":"00""" } to
+                    "rejected_bad_signature",
+                signedMeta(foz).replace(Regex(""""signature":"[0-9a-f]+"""")) { """"signature":"ABCD"""" } to
+                    "rejected_malformed_signature",
+                signedMeta(foz, withSignature = false) to "rejected_unsigned",
+                signedMeta(foz, keyId = "attacker-key") to "rejected_untrusted_key",
+                signedMeta(foz, keyId = null) to "rejected_untrusted_key",
+            )
+        for ((i, case) in cases.withIndex()) {
+            val (meta, expected) = case
+            FakeCache(meta, foz).use { cache ->
+                val cacheDir = tmp.newFolder("cache-reject-$i")
+                val r = sync(cache, cacheDir)
+                assertEquals(meta, expected, r.status)
+                assertFalse(r.downloaded)
+                assertEquals(1, cache.metaGets.get())
+                assertEquals(0, cache.fozGets.get())
+                assertFalse(cloudFoz(cacheDir).exists())
+                assertFalse(File(FossilizeReplayer.poolDir(cacheDir), "cloud.checked").exists())
+            }
+        }
+    }
+
+    @Test
+    fun `tampered foz bytes fail post-download sha256 check and never reach the pool`() {
+        val foz = fakeFoz(44, 256)
+        val tampered = foz.copyOf().also { it[200] = (it[200] + 1).toByte() }
+        FakeCache(signedMeta(foz), tampered).use { cache ->
+            val cacheDir = tmp.newFolder("cache-tampered-foz")
+            val r = sync(cache, cacheDir)
+            assertEquals("download_failed", r.status)
+            assertEquals(1, cache.fozGets.get())
+            assertFalse(cloudFoz(cacheDir).exists())
+            assertTrue(
+                FossilizeReplayer.poolDir(cacheDir).listFiles().orEmpty().none {
+                    it.name.startsWith("cloud.foz")
+                },
+            )
+
+            // Same sha256 prefix but truncated/extended body is rejected by the signed size too.
+            cache.foz = foz + fakeFoz(1, 64)
+            assertEquals("download_failed", sync(cache, cacheDir).status)
+            assertFalse(cloudFoz(cacheDir).exists())
+        }
+    }
+
+    @Test
+    fun `metered network skips pools above 4 MiB with zero foz requests`() {
+        val big = fakeFoz(45, (ShaderCacheSync.METERED_DOWNLOAD_CAP_BYTES + 1).toInt())
+        FakeCache(signedMeta(big), big).use { cache ->
+            val cacheDir = tmp.newFolder("cache-metered")
+            var started = 0
+            val r = sync(cache, cacheDir, metered = true, onStart = { started++ })
+            assertEquals("metered", r.status)
+            assertEquals(big.size.toLong(), r.bytes)
+            assertEquals(0, started)
+            assertEquals(0, cache.fozGets.get())
+            assertFalse(cloudFoz(cacheDir).exists())
+
+            // Not recorded as checked: the next unmetered launch downloads immediately.
+            val r2 = sync(cache, cacheDir, metered = false, nowMs = 1_000_001L)
+            assertEquals("downloaded", r2.status)
+            assertEquals(1, cache.fozGets.get())
+        }
+        val small = fakeFoz(46, 512)
+        FakeCache(signedMeta(small), small).use { cache ->
+            assertEquals("downloaded", sync(cache, tmp.newFolder("cache-metered-small"), metered = true).status)
+        }
+    }
+
+    @Test
+    fun `cancellation aborts download cleanly without tripping the circuit breaker`() {
+        val foz = fakeFoz(47, 256 * 1024)
+        FakeCache(signedMeta(foz), foz).use { cache ->
+            val cacheRoot = tmp.newFolder("cache-sync-cancel")
+            val cacheDir = File(cacheRoot, "games/g1").apply { mkdirs() }
+            var cancelled = false
+            val r = sync(cache, cacheDir, isCancelled = { cancelled }, onStart = { cancelled = true })
+            assertEquals("cancelled", r.status)
+            assertFalse(
+                FossilizeReplayer.poolDir(cacheDir).listFiles().orEmpty().any {
+                    it.name.startsWith("cloud.foz")
+                },
+            )
+            assertFalse(File(cacheRoot, "shader_cloud_circuit.txt").exists())
+
+            cancelled = false
+            assertEquals("downloaded", sync(cache, cacheDir, onStart = {}).status)
+        }
+    }
+
+    @Test
+    fun `legacy unverified cloud foz is purged even when cloud mode is off`() {
+        val cacheDir = tmp.newFolder("cache-legacy")
+        val pool = FossilizeReplayer.poolDir(cacheDir).apply { mkdirs() }
+        File(pool, "cloud.foz").writeBytes(fakeFoz(48, 256))
+        File(pool, "cloud.sha256").writeText("x")
+        File(pool, "cloud.checked").writeText("1")
+        val local = File(pool, "sideloaded.foz").apply { writeBytes(fakeFoz(49, 256)) }
+        val r = ShaderCacheSync.syncBeforeLaunch(null, "off", makeRuntime(), makeGame(), cacheDir, emptyMap())
+        assertEquals("off", r.status)
+        assertFalse(File(pool, "cloud.foz").exists())
+        assertFalse(File(pool, "cloud.sha256").exists())
+        assertFalse(File(pool, "cloud.checked").exists())
+        assertTrue(local.exists())
+    }
+
+    @Test
+    fun `jobIdFor is deterministic and stays in the reserved legacy range below API 34`() {
+        val id1 = ShaderUploadJobService.jobIdFor("sf6-bench", namespaced = false)
+        assertEquals(id1, ShaderUploadJobService.jobIdFor("sf6-bench", namespaced = false))
+        val ids = (0 until 2000).map { ShaderUploadJobService.jobIdFor("game-$it", namespaced = false) }
+        for (id in ids + id1) {
+            assertEquals(ShaderUploadJobService.LEGACY_JOB_ID_BASE, id and 0xFFFF_0000.toInt())
+            assertTrue(id in 0x414D_0000..0x414D_FFFF)
+        }
+        assertTrue("legacy ids should spread across the 16-bit range", ids.toSet().size > 1950)
+        val namespaced = ShaderUploadJobService.jobIdFor("sf6-bench", namespaced = true)
+        assertEquals(namespaced, ShaderUploadJobService.jobIdFor("sf6-bench", namespaced = true))
+        assertEquals(id1, ShaderUploadJobService.LEGACY_JOB_ID_BASE or (namespaced and 0xFFFF))
     }
 }
