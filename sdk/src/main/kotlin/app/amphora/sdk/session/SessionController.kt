@@ -12,29 +12,24 @@ import app.amphora.sdk.engine.RuntimeManager
 import app.amphora.sdk.internal.AmphoraJson
 import app.amphora.sdk.internal.AmphoraLog
 import app.amphora.sdk.internal.AmphoraPaths
-import app.amphora.sdk.internal.container.PrepareStep
 import app.amphora.sdk.internal.sdkString
-import app.amphora.sdk.internal.session.FossilizeReplayer
-import app.amphora.sdk.internal.session.Plan
 import app.amphora.sdk.internal.session.SessionActivity
+import app.amphora.sdk.internal.session.SessionFinalizer
 import app.amphora.sdk.internal.session.SessionLock
 import app.amphora.sdk.internal.session.SessionLog
-import app.amphora.sdk.internal.session.SessionNetwork
 import app.amphora.sdk.internal.session.SessionPlanner
+import app.amphora.sdk.internal.session.SessionPreparer
 import app.amphora.sdk.internal.session.SessionProblemDetector
 import app.amphora.sdk.internal.session.SessionRecord
 import app.amphora.sdk.internal.session.SessionRecords
 import app.amphora.sdk.internal.session.SessionSpec
 import app.amphora.sdk.internal.session.SessionWarmup
-import app.amphora.sdk.internal.session.ShaderCacheSync
-import app.amphora.sdk.internal.session.ShaderUploadJobService
 import app.amphora.sdk.internal.session.WineProcesses
 import app.amphora.sdk.internal.session.WineServer
 import app.amphora.sdk.library.Game
 import app.amphora.sdk.library.GameLibrary
 import app.amphora.sdk.logs.LogStore
 import java.io.File
-import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +43,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -120,6 +114,31 @@ public class SessionController internal constructor(
     private val finalizeDrainMs: Long = FINALIZE_DRAIN_MS,
 ) {
     private val records = SessionRecords(paths.currentSession)
+    private val preparer =
+        SessionPreparer(
+            context = context,
+            paths = paths,
+            planner = planner,
+            prefixes = prefixes,
+            logs = logs,
+            io = io,
+            recipe = recipe,
+            installedRuntime = { runtime.current },
+        )
+    private val finalizer =
+        SessionFinalizer(
+            context = context,
+            paths = paths,
+            library = library,
+            scope = scope,
+            io = io,
+            finalizeDrainMs = finalizeDrainMs,
+            sweepProcesses = sweepProcesses,
+            recipe = recipe,
+            installedRuntime = { runtime.current },
+            shaderCloudMode = shaderCloudMode,
+            detectProblem = detectProblem,
+        )
     private val lock = Mutex()
     private val launching = MutableStateFlow<SessionState.Launching?>(null)
     private val ending = MutableStateFlow(false)
@@ -161,7 +180,7 @@ public class SessionController internal constructor(
         target: LaunchTarget,
         presentation: LaunchPresentation = LaunchPresentation(),
     ): LaunchResult {
-        val installed = runtime.current ?: return LaunchResult.RuntimeNotReady
+        if (runtime.current == null) return LaunchResult.RuntimeNotReady
         observe()?.let { return LaunchResult.Busy(it) }
         val displayTitle =
             when (target) {
@@ -181,18 +200,16 @@ public class SessionController internal constructor(
                     withContext(io) { sweepProcesses(0L, null) }
                 }
             }
-            // Start the session process now, beside prepare(), so it is warm when the activity starts.
+            // Start the session process now, beside the preparer, so it is warm when the activity starts.
             if (startSession == null) context?.let(SessionWarmup::bind)
-            val plan = planner.plan(target, installed)
-            logs.prune(LogStore.KEEP - 1)
-            val finalSpec = prepare(plan, target)
+            val prepared = preparer.prepare(target, ::step)
             step(LaunchStep.Starting)
             presentation.awaitReadyToPresent?.invoke()
-            start(finalSpec, presentation)
-            AmphoraLog.i("session ${finalSpec.id}: ${finalSpec.argv()}")
+            start(prepared.spec, presentation)
+            AmphoraLog.i("session ${prepared.spec.id}: ${prepared.spec.argv()}")
             // Stay "launching" until the session process reports in, so the UI does not flash idle.
-            awaitRecord(finalSpec.id)
-            LaunchResult.Started(finalSpec.id, plan.warnings)
+            awaitRecord(prepared.spec.id)
+            LaunchResult.Started(prepared.spec.id, prepared.warnings)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -252,84 +269,14 @@ public class SessionController internal constructor(
             withContext(io) {
                 val record = records.read() ?: return@withContext null
                 if (isAlive()) return@withContext record.toLive()
-                finalize(record)
+                val ended = finalizer.finalize(record)
+                records.delete()
+                removeSessionTask()
+                last.value = ended
                 null
             }
         live.value = session
         session
-    }
-
-    private suspend fun finalize(record: SessionRecord) {
-        val spec = record.spec
-        val logFile = File(spec.logFile)
-        val seconds = ((record.lastSeen - record.startedAt) / 1000).coerceAtLeast(0)
-        val sessionLog = SessionLog(logFile)
-        sessionLog.line("session ended after ${seconds}s (pid ${record.pid} gone)")
-        record.pacing?.let(sessionLog::line)
-        // Allow normal wineserver registry flush to finish, then sweep any hung children or zombie ghosts.
-        sweepProcesses(finalizeDrainMs, sessionLog::line)
-        val problem = detectProblem(record.pid, logFile, sessionLog::line)
-        val ended =
-            EndedSession(
-                id = spec.id,
-                title = spec.title,
-                gameId = spec.gameId,
-                startedAt = record.startedAt,
-                endedAt = record.lastSeen,
-                reachedDesktop = record.desktop != null,
-                logFile = logFile,
-                problem = problem,
-            )
-        if (spec.gameId != null && ended.reachedDesktop) {
-            library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)
-            val gameId = spec.gameId
-            val installed = runtime.current
-            val baseUrl = recipe?.shaderCacheUrl
-            if (installed != null && !baseUrl.isNullOrBlank()) {
-                scope.launch(io) {
-                    val game = library.games.value?.firstOrNull { it.id == gameId } ?: return@launch
-                    val mode = runCatching { shaderCloudMode(game) }.getOrDefault("off")
-                    val pending =
-                        ShaderCacheSync.inspectPendingUpload(
-                            baseUrl = baseUrl,
-                            mode = mode,
-                            runtime = installed,
-                            game = game,
-                            cacheDir = paths.gameCache(game.id),
-                            logFilePath = logFile.path,
-                        )
-                    val request = pending.request
-                    if (request == null) {
-                        sessionLog.line(
-                            "shader-cache upload: mode=$mode status=${pending.status} skipped=${pending.oversized}",
-                        )
-                        return@launch
-                    }
-                    val scheduled =
-                        context != null &&
-                            ShaderUploadJobService.schedule(context, request, pending.totalBytes)
-                    if (scheduled) {
-                        sessionLog.line(
-                            "shader-cache upload: scheduled ${pending.fileCount} file(s) (${pending.totalBytes}B)",
-                        )
-                    } else {
-                        val upload =
-                            ShaderCacheSync.uploadDelta(
-                                request = request,
-                                context = context,
-                            )
-                        sessionLog.line(
-                            "shader-cache upload: mode=$mode status=${upload.status} " +
-                                "uploaded=${upload.uploaded} dup=${upload.duplicates} skipped=${upload.skipped} " +
-                                "${upload.durationMs}ms",
-                        )
-                    }
-                }
-            }
-        }
-        records.delete()
-        removeSessionTask()
-        last.value = ended
     }
 
     /**
@@ -348,88 +295,6 @@ public class SessionController internal constructor(
                 ?.forEach { it.finishAndRemoveTask() }
         } catch (e: RuntimeException) {
             AmphoraLog.w("cannot remove the session task", e)
-        }
-    }
-
-    /** Gets the prefix and the session's files ready. The first launch on a runtime builds the template here. */
-    private suspend fun prepare(plan: Plan, target: LaunchTarget): SessionSpec {
-        val spec = plan.spec
-        val game = (target as? LaunchTarget.Play)?.game
-        val installed =
-            runtime.current
-                ?: throw IOException(context.sdkString(R.string.amphora_err_runtime_removed, "Runtime was removed"))
-        prefixes.prepare(
-            id = game?.prefixId ?: Game.DEFAULT_PREFIX,
-            runtime = installed,
-            drives = plan.drives,
-            windowsVersion = plan.config.windowsVersion,
-        ) {
-            step(
-                when (it) {
-                    PrepareStep.Template -> LaunchStep.Template
-                    PrepareStep.Prefix -> LaunchStep.Prefix
-                },
-            )
-        }
-        return withContext(io) {
-            paths.home.mkdirs()
-            paths.tmp.mkdirs()
-            paths.sessions.mkdirs()
-            planner.prepareCacheDir(plan, game?.prefixId ?: Game.DEFAULT_PREFIX)
-            var finalSpec = spec
-            var syncOutcome: ShaderCacheSync.SyncOutcome? = null
-            var replayOutcome: FossilizeReplayer.ReplayOutcome? = null
-            if (game != null) {
-                context?.let { ShaderUploadJobService.cancel(it, game.id) }
-                syncOutcome =
-                    ShaderCacheSync.syncBeforeLaunch(
-                        baseUrl = recipe?.shaderCacheUrl,
-                        mode = plan.config.shaderCloud,
-                        runtime = installed,
-                        game = game,
-                        cacheDir = plan.cacheDir,
-                        sessionEnv = spec.env,
-                        onStart = { step(LaunchStep.Shaders) },
-                        isMetered = { ShaderCacheSync.isMeteredNetwork(context) },
-                        isCancelled = { !isActive },
-                    )
-                val readOnly = FossilizeReplayer.readOnlyPoolPaths(plan.cacheDir)
-                if (readOnly.isNotEmpty() && spec.env.containsKey("FOSSILIZE_DUMP_PATH")) {
-                    val updatedEnv = LinkedHashMap(spec.env)
-                    updatedEnv["FOSSILIZE_DUMP_PATH_READ_ONLY"] = readOnly.joinToString(":")
-                    finalSpec = spec.copy(env = updatedEnv)
-                }
-                replayOutcome =
-                    FossilizeReplayer.prepareIfNeeded(
-                        runtime = installed,
-                        cacheDir = plan.cacheDir,
-                        sessionEnv = finalSpec.env,
-                        onStart = { step(LaunchStep.Shaders) },
-                    )
-            }
-            SessionNetwork.writeSnapshot(context, SessionNetwork.resolvFile(File(finalSpec.prefixDir)))
-            planner.cleanStaleDxvkConfig(plan)
-            val log = SessionLog(File(finalSpec.logFile))
-            log.start()
-            log.header(finalSpec, plan.config, plan.warnings)
-            syncOutcome?.let { s ->
-                log.line(
-                    "shader-cache sync: mode=${plan.config.shaderCloud} bucket=${s.bucket.ifEmpty { "-" }} " +
-                        "status=${s.status} bytes=${s.bytes} sha=${s.sha256.take(12).ifEmpty { "-" }} " +
-                        "${s.durationMs}ms",
-                )
-            }
-            replayOutcome?.let { r ->
-                if (r.ran) {
-                    log.line(
-                        "fossilize-replay: files=${r.replayedFiles} exit=${r.exitCode} " +
-                            "progress=${r.completed}/${r.total} ${r.durationMs}ms",
-                    )
-                } else {
-                    log.line("fossilize-replay: skipped (${r.reason})")
-                }
-            }
-            finalSpec
         }
     }
 
