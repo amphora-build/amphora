@@ -54,8 +54,11 @@ jobs:
         run: ./gradlew --console=plain assembleDebug
 
       # A second host on :sdk alone (no :ui), and the AARs + POMs it would consume (D8).
+      # The second build resolves amphora-sdk from ~/.m2, proving a real consumer embeds the AAR.
       - name: SDK sample host and Maven publish
-        run: ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal
+        run: |
+          ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal
+          ./gradlew --console=plain :sample:assembleDebug -Pamphora.sample.useMavenLocal=true
 
       - name: Upload reports
         if: failure()

@@ -181,13 +181,14 @@ class ShaderCacheCloudTest {
     }
 
     /**
-     * Live end-to-end cloud shader cache verification on a remote physical cloud device (NO `.foz` sideloaded):
-     * 1. `live_cloud_sync`: fresh cache + default `cache.shaderCloud=sync` -> downloads `cloud.foz` live
-     *    from `https://amphora-cache.512.pub`, replays locally on this device's Turnip GPU, verifies 0 B live delta.
+     * Live end-to-end cloud shader cache verification on a remote physical cloud device (NO `.foz` sideloaded).
+     * `cache.shaderCloud` defaults to `download`; Phase 1/3 explicitly exercise `sync` and Phase 2 `off`.
+     * 1. `live_cloud_sync`: fresh cache + `cache.shaderCloud=sync` -> downloads `cloud.foz` live
+     *    from `https://cache.amphora.build`, replays locally on this device's Turnip GPU, verifies 0 B live delta.
      * 2. `live_cloud_off`: fresh shader cache + `cache.shaderCloud=off` -> zero remote download/upload,
      *    compiles locally and records this device's own `.foz` into `fossilize/record/`.
      * 3. `live_cloud_upload`: keeps Phase 2's recorded `.foz` (distinct SHA-256) and switches back to `sync` ->
-     *    downloads `cloud.foz`, launches/ends session, and uploads Phase 2's `.foz` to `amphora-cache.512.pub`.
+     *    downloads `cloud.foz`, launches/ends session, and uploads Phase 2's `.foz` to `cache.amphora.build`.
      */
     @Test
     fun runLiveCloudCacheEndToEnd() {
@@ -237,7 +238,7 @@ class ShaderCacheCloudTest {
                 }
             val cacheDir = File(context.cacheDir, "amphora/games/${game.id}")
 
-            // Phase 1: live download from amphora-cache.512.pub + local Turnip replay
+            // Phase 1: live signed download from cache.amphora.build + local Turnip replay
             wipeDir(cacheDir)
             phases += runHeavenPhase("live_cloud_sync", game, heavenDir, cacheDir, shaderCloudMode = "sync")
 
@@ -245,7 +246,7 @@ class ShaderCacheCloudTest {
             wipeShaderCachesOnly(cacheDir)
             phases += runHeavenPhase("live_cloud_off", game, heavenDir, cacheDir, shaderCloudMode = "off")
 
-            // Phase 3: keep Phase 2's recorded .foz, switch to sync -> uploads real device .foz to amphora-cache.512.pub
+            // Phase 3: keep Phase 2's recorded .foz, switch to sync -> uploads real device .foz to cache.amphora.build
             File(cacheDir, "fossilize/pool").deleteRecursively()
             File(cacheDir, "fossilize/pool.stamp").delete()
             phases += runHeavenPhase("live_cloud_upload", game, heavenDir, cacheDir, shaderCloudMode = "sync")
@@ -279,6 +280,12 @@ class ShaderCacheCloudTest {
             )
         }
         assertTrue("One or more live cloud phases failed", phases.all { it.ok })
+        // SessionController writes "shader-cache sync: mode=<m> bucket=<b> status=<s> bytes=<n> sha=<12> <ms>ms";
+        // status=downloaded means the Ed25519 meta signature verified and the .foz sha256 matched.
+        assertTrue(
+            "Phase 1 must confirm a signed download: '${phases[0].syncLogLine}'",
+            phases[0].syncLogLine.contains("mode=sync") && phases[0].syncLogLine.contains("status=downloaded"),
+        )
         assertTrue("Phase 1 must download cloud.foz", phases[0].cloudFozBytes > 100_000L)
         assertTrue("Phase 1 must hit 0B Mesa delta after cloud replay", phases[0].mesaDbDeltaBytes == 0L)
         assertTrue("Phase 2 (off) must not download cloud.foz", phases[1].cloudFozBytes == 0L)
@@ -359,7 +366,7 @@ class ShaderCacheCloudTest {
                 if (html.isNotEmpty()) File(logsDir, "$phase-heaven.html").writeText(html)
 
                 val sessionLogText =
-                    sessionId?.let { id ->
+                    sessionId.let { id ->
                         val f = sdk.logs.file(id)
                         if (f.isFile) {
                             f.copyTo(File(logsDir, "$phase-session.log"), overwrite = true)
@@ -367,7 +374,7 @@ class ShaderCacheCloudTest {
                         } else {
                             ""
                         }
-                    }.orEmpty()
+                    }
                 val syncLogLine =
                     sessionLogText.lineSequence().firstOrNull { it.contains("shader-cache sync:") }?.trim().orEmpty()
                 val uploadLogLine =

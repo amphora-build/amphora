@@ -37,7 +37,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -80,6 +79,7 @@ internal class SessionActivity : ComponentActivity() {
     private lateinit var overlay: ComposeView
     private lateinit var insets: WindowInsetsControllerCompat
     private lateinit var inputMethods: InputMethodManager
+    private lateinit var uxPrefs: SessionUxPrefs
     private var imeVisible = false
     private var hideOverlayJob: Job? = null
     private var menuHandleDimJob: Job? = null
@@ -127,9 +127,9 @@ internal class SessionActivity : ComponentActivity() {
         hideSystemBars()
 
         surface = SurfaceHost(this)
-        val uxPrefs = getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)
-        hudXFraction = uxPrefs.getFloat(KEY_HUD_X, 1f).coerceIn(0f, 1f)
-        hudYFraction = uxPrefs.getFloat(KEY_HUD_Y, 0f).coerceIn(0f, 1f)
+        uxPrefs = SessionUxPrefs.of(this)
+        hudXFraction = uxPrefs.hudXFraction
+        hudYFraction = uxPrefs.hudYFraction
         // Layer 1: Non-interactive full-screen hints and trackpad virtual cursor.
         val hudCompose =
             ComposeView(this).apply {
@@ -205,7 +205,7 @@ internal class SessionActivity : ComponentActivity() {
 
         // Layer 2.5: Draggable, auto-dimming top-edge pull handle (independent small touch view
         // so Layer 1 stays 100% touch-passthrough while giving touch users a clear, thumb-safe trigger).
-        menuHandleFraction = uxPrefs.getFloat(KEY_MENU_HANDLE_X, 0.5f).coerceIn(0f, 1f)
+        menuHandleFraction = uxPrefs.menuHandleFraction
         menuHandle =
             ComposeView(this).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -656,10 +656,8 @@ internal class SessionActivity : ComponentActivity() {
     }
 
     private fun saveHudPosition() {
-        getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE).edit {
-            putFloat(KEY_HUD_X, hudXFraction)
-            putFloat(KEY_HUD_Y, hudYFraction)
-        }
+        uxPrefs.hudXFraction = hudXFraction
+        uxPrefs.hudYFraction = hudYFraction
     }
 
     private fun nearestCorner(xFraction: Float, yFraction: Float): HudCorner = when {
@@ -712,9 +710,7 @@ internal class SessionActivity : ComponentActivity() {
                             } else {
                                 0.5f
                             }
-                        getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE).edit {
-                            putFloat(KEY_MENU_HANDLE_X, menuHandleFraction)
-                        }
+                        uxPrefs.menuHandleFraction = menuHandleFraction
                         scheduleMenuHandleDim()
                     } else {
                         AmphoraHaptics.tick(view)
@@ -818,10 +814,6 @@ internal class SessionActivity : ComponentActivity() {
         private const val HUD_DRAG_SCALE = 1.04f
         private const val HUD_SNAP_MS = 140L
         private const val HUD_MIRROR_MS = 180L
-        private const val UX_PREFS = "amphora_session_ux"
-        private const val KEY_MENU_HANDLE_X = "menu_handle_x_fraction"
-        private const val KEY_HUD_X = "hud_x_fraction"
-        private const val KEY_HUD_Y = "hud_y_fraction"
 
         /**
          * Starts a session. In-app launches share the host Activity's task so

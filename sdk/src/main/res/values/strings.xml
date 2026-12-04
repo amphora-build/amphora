@@ -290,15 +290,6 @@
     <string name="amphora_set_d3d8_rationale">Proton defaults D3D8 to WineD3D, but here WineD3D adds a Zink layer while DXVK\'s native D3D8 path is faster and passes our 64/32-bit Turnip suite.</string>
     <string name="amphora_target_dll_d3d8">DLL override: d3d8</string>
 
-    <string name="amphora_opt_ddraw_builtin">Wine Built-in</string>
-    <string name="amphora_opt_ddraw_d7vk_detail">Direct to Vulkan, 32-bit only</string>
-    <string name="amphora_opt_ddraw_dxwrapper_detail">Translates to D3D9 → DXVK, 32-bit only</string>
-    <string name="amphora_opt_ddraw_cnc_detail">Classic 2D games, 32-bit only</string>
-    <string name="amphora_set_ddraw_title">DirectDraw / D3D1–7 Backend</string>
-    <string name="amphora_set_ddraw_summary">Implementation used for legacy DirectX 1–7 titles.</string>
-    <string name="amphora_set_ddraw_rationale">Proton uses Wine\'s built-in implementation; on Y700 Turnip, WineD3D → Zink runs 64/32-bit DX7 at 4.7k–5.5k fps without bundling extra 32-bit wrappers.</string>
-    <string name="amphora_target_ddraw">ddraw.dll symlink &amp; DLL override</string>
-
     <string name="amphora_opt_compiler_balanced">4 (Balanced)</string>
     <string name="amphora_opt_compiler_low">2 (Low thermal)</string>
     <string name="amphora_opt_compiler_unlimited">Auto (DXVK default)</string>

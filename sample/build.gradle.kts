@@ -14,7 +14,14 @@ android {
 }
 
 dependencies {
-    implementation(project(":sdk"))
+    // CI publishes :ui and :sdk to Maven Local, then rebuilds :sample with
+    // -Pamphora.sample.useMavenLocal=true to prove the AAR embeds standalone.
+    // The version mirrors PUBLISH_VERSION in build-logic's ConventionHelpers.
+    if (providers.gradleProperty("amphora.sample.useMavenLocal").orNull == "true") {
+        implementation("app.amphora:amphora-sdk:0.1.3-SNAPSHOT")
+    } else {
+        implementation(project(":sdk"))
+    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.ktx)
 }

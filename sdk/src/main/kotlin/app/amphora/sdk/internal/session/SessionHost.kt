@@ -10,7 +10,6 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.MainThread
 import androidx.annotation.StringRes
-import androidx.core.content.edit
 import app.amphora.sdk.R
 import app.amphora.sdk.internal.AmphoraLog
 import app.amphora.sdk.internal.LocaleWrap
@@ -348,10 +347,10 @@ internal object SessionHost : WindowTree.Events {
             }
         val syncStack = if (spec.env["WINEFSYNC"] == "0") "wineserver" else "Android fsync"
         val syncAudioStack = "$syncStack · AAudio"
-        val uxPrefs = app.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)
-        val menuHandleVisible = uxPrefs.getBoolean(KEY_MENU_HANDLE_VISIBLE, true)
-        val hudOpacity = HudOpacity.of(uxPrefs.getString(KEY_HUD_OPACITY, null))
-        val hudLocked = uxPrefs.getBoolean(KEY_HUD_LOCKED, false)
+        val uxPrefs = SessionUxPrefs.of(app)
+        val menuHandleVisible = uxPrefs.menuHandleVisible
+        val hudOpacity = uxPrefs.hudOpacity
+        val hudLocked = uxPrefs.hudLocked
         _ui.value =
             SessionUi(
                 title = spec.title,
@@ -650,25 +649,19 @@ internal object SessionHost : WindowTree.Events {
 
     @MainThread
     fun setHudOpacity(opacity: HudOpacity) {
-        appContext?.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)?.edit {
-            putString(KEY_HUD_OPACITY, opacity.key)
-        }
+        appContext?.let { SessionUxPrefs.of(it).hudOpacity = opacity }
         _ui.update { it?.copy(hudOpacity = opacity) }
     }
 
     @MainThread
     fun setHudLocked(locked: Boolean) {
-        appContext?.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)?.edit {
-            putBoolean(KEY_HUD_LOCKED, locked)
-        }
+        appContext?.let { SessionUxPrefs.of(it).hudLocked = locked }
         _ui.update { it?.copy(hudLocked = locked) }
     }
 
     @MainThread
     fun setMenuHandleVisible(visible: Boolean) {
-        appContext?.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)?.edit {
-            putBoolean(KEY_MENU_HANDLE_VISIBLE, visible)
-        }
+        appContext?.let { SessionUxPrefs.of(it).menuHandleVisible = visible }
         _ui.update { it?.copy(menuHandleVisible = visible) }
     }
 
@@ -678,9 +671,9 @@ internal object SessionHost : WindowTree.Events {
         tree?.touchMode = mode
         var showGuide = false
         if (mode == TouchMode.Trackpad && previous != TouchMode.Trackpad) {
-            val prefs = appContext?.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)
-            if (prefs != null && !prefs.getBoolean(KEY_TRACKPAD_GUIDE_SHOWN, false)) {
-                prefs.edit { putBoolean(KEY_TRACKPAD_GUIDE_SHOWN, true) }
+            val prefs = appContext?.let(SessionUxPrefs::of)
+            if (prefs != null && !prefs.trackpadGuideShown) {
+                prefs.trackpadGuideShown = true
                 showGuide = true
             }
         }
@@ -911,11 +904,6 @@ internal object SessionHost : WindowTree.Events {
     private const val CONTENT_SETTLE_GDI_MS = 120L
     private const val CONTENT_SETTLE_3D_MS = 420L
     private const val CONTENT_SETTLE_3D_NATIVE_MS = 3_500L
-    private const val UX_PREFS = "amphora_session_ux"
-    private const val KEY_TRACKPAD_GUIDE_SHOWN = "trackpad_guide_shown"
-    private const val KEY_MENU_HANDLE_VISIBLE = "menu_handle_visible"
-    private const val KEY_HUD_OPACITY = "hud_opacity"
-    private const val KEY_HUD_LOCKED = "hud_locked"
     private const val EXIT_GRACE_MS = 4_000L
     private const val EXIT_HANDOFF_TIMEOUT_MS = 400L
     private const val EXIT_KILL_DELAY_MS = 280L

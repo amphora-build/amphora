@@ -85,61 +85,6 @@ internal fun MutableList<SettingSpec>.addDirect3dSettings() {
     )
     add(
         SettingSpec(
-            id = "d3d.ddraw",
-            group = g,
-            level = SettingLevel.Advanced,
-            type =
-            SettingType.Choice(
-                listOf(
-                    ChoiceOption(
-                        "builtin",
-                        "Wine Built-in",
-                        R.string.amphora_opt_ddraw_builtin,
-                        detail = "WineD3D → Zink",
-                    ),
-                    ChoiceOption(
-                        key = "d7vk",
-                        label = "d7vk",
-                        detail = "Direct to Vulkan, 32-bit only",
-                        detailRes = R.string.amphora_opt_ddraw_d7vk_detail,
-                        available = false,
-                    ),
-                    ChoiceOption(
-                        key = "dxwrapper",
-                        label = "DxWrapper",
-                        detail = "Translates to D3D9 → DXVK, 32-bit only",
-                        detailRes = R.string.amphora_opt_ddraw_dxwrapper_detail,
-                        available = false,
-                    ),
-                    ChoiceOption(
-                        key = "cncddraw",
-                        label = "cnc-ddraw",
-                        detail = "Classic 2D games, 32-bit only",
-                        detailRes = R.string.amphora_opt_ddraw_cnc_detail,
-                        available = false,
-                    ),
-                ),
-            ),
-            default = "builtin",
-            scope = SettingScope.Game,
-            doc =
-            SettingDoc(
-                title = "DirectDraw / D3D1–7 Backend",
-                titleRes = R.string.amphora_set_ddraw_title,
-                summary = "Implementation used for legacy DirectX 1–7 titles.",
-                summaryRes = R.string.amphora_set_ddraw_summary,
-                rationale =
-                "Proton uses Wine's built-in implementation; on Y700 Turnip, WineD3D → Zink runs " +
-                    "64/32-bit DX7 at 4.7k–5.5k fps without bundling extra 32-bit wrappers.",
-                rationaleRes = R.string.amphora_set_ddraw_rationale,
-            ),
-            targets = listOf("ddraw.dll symlink & DLL override"),
-            targetRes = listOf(R.string.amphora_target_ddraw),
-            requires = Component.OpenGl,
-        ),
-    )
-    add(
-        SettingSpec(
             id = "d3d.compilerThreads",
             group = g,
             level = SettingLevel.Advanced,

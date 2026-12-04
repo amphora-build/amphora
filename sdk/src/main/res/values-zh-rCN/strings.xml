@@ -281,15 +281,6 @@
     <string name="amphora_set_d3d8_rationale">Proton 默认把 D3D8 交给 WineD3D；我们这里 WineD3D 要多走一层 Zink，而 DXVK 原生 D3D8 路径更快且已通过 Y700 Turnip 64/32 位实测。</string>
     <string name="amphora_target_dll_d3d8">DLL 覆盖 d3d8</string>
 
-    <string name="amphora_opt_ddraw_builtin">Wine 内置</string>
-    <string name="amphora_opt_ddraw_d7vk_detail">直接转 Vulkan，仅 32 位</string>
-    <string name="amphora_opt_ddraw_dxwrapper_detail">转 D3D9 → DXVK，仅 32 位</string>
-    <string name="amphora_opt_ddraw_cnc_detail">2D 老游戏，仅 32 位</string>
-    <string name="amphora_set_ddraw_title">DirectDraw / D3D1–7 实现</string>
-    <string name="amphora_set_ddraw_summary">最老一代 DirectX 的实现。</string>
-    <string name="amphora_set_ddraw_rationale">Proton 用 Wine 内置实现；Y700 Turnip 上 WineD3D → Zink 跑 64/32 位 DX7 可达 4.7k–5.5k fps，无需额外打包 32 位转译器。</string>
-    <string name="amphora_target_ddraw">ddraw.dll 链接与 DLL 覆盖</string>
-
     <string name="amphora_opt_compiler_balanced">4（均衡）</string>
     <string name="amphora_opt_compiler_low">2（低温）</string>
     <string name="amphora_opt_compiler_unlimited">自动（DXVK 默认）</string>

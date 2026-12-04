@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
 import app.amphora.sdk.R
 import app.amphora.sdk.internal.window.PresentMetrics
 import app.amphora.sdk.internal.window.ScaleMode
@@ -600,10 +599,10 @@ private fun FirstLaunchMenuHint(runningSince: Long?, menuOpen: Boolean, modifier
     var visible by remember(runningSince) { mutableStateOf(false) }
     LaunchedEffect(runningSince) {
         if (runningSince == null) return@LaunchedEffect
-        val prefs = context.getSharedPreferences(UX_PREFS, Context.MODE_PRIVATE)
-        val shownCount = prefs.getInt(KEY_MENU_HINT_COUNT, 0)
+        val prefs = SessionUxPrefs.of(context)
+        val shownCount = prefs.menuHintCount
         if (shownCount >= MAX_MENU_HINT_SESSIONS) return@LaunchedEffect
-        prefs.edit { putInt(KEY_MENU_HINT_COUNT, shownCount + 1) }
+        prefs.menuHintCount = shownCount + 1
         visible = true
         delay(MENU_HINT_DURATION_MS)
         visible = false
@@ -839,5 +838,3 @@ private const val MENU_HINT_DURATION_MS = 3_000L
 private const val MAX_MENU_HINT_SESSIONS = 3
 private const val MODE_RECEIPT_MS = 1_200L
 private const val CURSOR_IDLE_MS = 2_400L
-private const val UX_PREFS = "amphora_session_ux"
-private const val KEY_MENU_HINT_COUNT = "menu_hint_count"

@@ -70,7 +70,6 @@ data class SettingSpec<T>(
 |---|---|---|---|---|---|
 | D3D9 / 10 / 11 实现 | DXVK / WineD3D | DXVK | Proton 的默认；Vulkan 上最快。WineD3D 要经 OpenGL → Zink 两层，只作按游戏的退路 | 全 / 游 | DLL 覆盖（`d3d9`、`d3d10core`、`d3d11`、`dxgi`）；对应 Proton 的 `PROTON_USE_WINED3D` |
 | D3D8 实现 | DXVK / WineD3D | DXVK | Proton 默认把 D3D8 交给 WineD3D（`dxvkd3d8` 修正才用 DXVK）；我们这里 WineD3D 要多走一层 Zink，Y700 Turnip 上 64/32 位 DX8 经 DXVK 已全部验证通过 | 全 / 游 | DLL 覆盖 `d3d8` |
-| DirectDraw / D3D1–7 实现 | Wine 内置（WineD3D → Zink）/ d7vk / DxWrapper / cnc-ddraw | Wine 内置（WineD3D → Zink） | Proton 用 Wine 内置。Y700 Turnip 上 64/32 位 DX7 经 WineD3D → Zink 实测达 5,483 / 4,762 fps（AIO 8s，33% 画面），无需额外打包 32 位转译器；d7vk / DxWrapper / cnc-ddraw 保持占位按需评估 | 游 | `ddraw.dll` 链接与 DLL 覆盖 |
 | 着色器编译线程数（高级） | 4（均衡）/ 2（低温）/ 6 / 自动（DXVK 默认） | 4（均衡） | 在 8 核移动 SoC 上，DXVK 默认会开 9 个编译线程打满全部核心（FFXIV 冷缓存实测 696% CPU），引发温控降频并饿死渲染与音频线程；默认限 4 线程通过 `DXVK_CONFIG` 注入（不屏蔽游戏目录自带 `dxvk.conf`），显著降低 CPU 争抢与温升 | 全 / 游 | `DXVK_CONFIG`: `dxvk.numCompilerThreads` |
 | 各向异性过滤 | 游戏决定 / 2× / 4× / 8× / 16× | 游戏决定 | 强制高倍数在移动 GPU 上吃带宽；需要时按游戏开 | 全 / 游 | `d3d9.samplerAnisotropy`、`d3d11.samplerAnisotropy` |
 | 最大帧延迟（高级） | 自动 / 1 / 2 / 3 | 自动 | 由 DXVK 按交换链决定；1 降低输入延迟但可能掉帧 | 游 | `dxgi.maxFrameLatency`、`d3d9.maxFrameLatency` |
@@ -155,13 +154,14 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 | DXVK 版本 / Wine 版本 / 驱动版本切换 | 一套配方一套组合（D1）。换版本是换 Recipe，不是设置项 |
 | GPU 驱动（Turnip / 高通系统驱动） | 只用 Turnip（D4），runtime 里自带，引擎每次启动都让 Wine 打开它（`WINE_ANDROID_VULKAN_HAL`）。原来留过一个开发者对比开关，2026-11-22 去掉：32 位程序在系统驱动上映射不了 Vulkan 内存，DXVK 的 D3D8 / D3D9 在它上面画不出固定功能管线，留着也只有一半能比；M3 前半段在系统驱动上测到的数字记在 TRACKING 里 |
 | Box64 / 其他翻译器 | D5：只做 FEX，不留接口。Box64 的 32 位 `wowbox64.dll` 也不做（12 §3.5） |
+| DirectDraw / D3D1–7 替代转译器（d7vk / DxWrapper / cnc-ddraw） | WineD3D → Zink 已覆盖 DX1–7（Y700 Turnip 实测 64/32 位 DX7 达 5,483 / 4,762 fps），与 Proton 同为 Wine 内置路径，不额外打包 32 位 wrapper；`d3d.ddraw` 已于 2026-12-05 删除 |
 | 音频后端（PulseAudio / ALSA 切换） | 只用 Wine 原生 `wineaaudio.drv`（AAudio 回调模式），不跑常驻 daemon、不带第三方音频 `.so`，符合 D1 |
 | Mali / Xclipse 相关选项 | D4 只支持 Adreno 7xx/8xx |
 | `DXVK_STATE_CACHE_PATH` | DXVK 3.x 已没有这个状态缓存，设置了也不生效 |
 
 ## 5. 待定
 
-- 带"待验证"的默认值：目前没有。（Windows 组件 `wine.components` 已于 2026-12-05 删除，按游戏换原生 `d3dcompiler_47` 等 DLL 走 `wine.dllOverrides`，见 §6.1；同步方式已在 `2026.11-m3.5` / D16 定为 `自动` 开启 Android fsync；D3D8 已在 M3 验证默认 `DXVK`；`wine.windowsVersion` 与 `gl.*` / `WineD3D` 选项已在 `2026.11-m3.10` 落地；`d3d.ddraw`、`d3d.vram` 与 `d3d.compilerThreads` 已在 `2026.12-m3.15` 经 Y700 Turnip 实测拍板。）
+- 带"待验证"的默认值：目前没有。（Windows 组件 `wine.components` 已于 2026-12-05 删除，按游戏换原生 `d3dcompiler_47` 等 DLL 走 `wine.dllOverrides`，见 §6.1；同步方式已在 `2026.11-m3.5` / D16 定为 `自动` 开启 Android fsync；D3D8 已在 M3 验证默认 `DXVK`；`wine.windowsVersion` 与 `gl.*` / `WineD3D` 选项已在 `2026.11-m3.10` 落地；`d3d.vram` 与 `d3d.compilerThreads` 已在 `2026.12-m3.15` 经 Y700 Turnip 实测拍板；`d3d.ddraw` 已于 2026-12-05 删除，见 §4。）
 - 输入组的完整清单（触控板、RTS 手势、手柄映射与相对鼠标/指针捕获，随 `m3.6`–`m3.8` 逐步落地，RTS 仍待补齐）。音频已落地为原生 `wineaaudio.drv` 与 `audio.buffer`。
 - 按游戏修正的数据内容（导入 Proton 脚本里与 Android 相关的表，以及已实测条目：如 GravityMark `d3d12.featureLevel=12_2`、安装器 `fex.x87ReducedPrecision=off`）。
 
@@ -177,7 +177,7 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 | GPU 驱动（`adrenotools_driver_id`：wrapper / Turnip / Leegao / System） | 删 | 只用 Turnip（D4），不留系统驱动的开关（§4） |
 | D3D8–11 翻译（`dxvk_flavor`：自动 / DXVK 3.0.2 / Sarek），及其 guest 探针和 D3D8/9 拆到 DXVK 2.6.2 | 删 | 版本由 Recipe 定；Sarek 和拆分都是为 6T 和高通系统驱动准备的。"重新检测 GPU 能力"按钮随探针一起删，改成启动时的设备检查 |
 | Windows 语言（`wine_locale`） | 保留 | §3.5 |
-| DirectDraw 层（`directdraw_wrapper_id`，默认 DxWrapper） | 保留，默认值待定 | §3.2，M3 定 |
+| DirectDraw 层（`directdraw_wrapper_id`，默认 DxWrapper） | 删（2026-12-05） | 对应新项 `d3d.ddraw` 已删除：WineD3D → Zink 覆盖 DX1–7，不打包替代 wrapper（§4） |
 | Box64 翻译档位（`advanced_box64_preset`） | 删 | D5；对应的新项是 FEX 的 TSO / Multiblock（§3.4） |
 | 音频后端（`advanced_audio_driver`：PulseAudio / ALSA） | 删 | 只用原生 `wineaaudio.drv`（§4），不再沿用旧仓库的 PulseAudio / ALSA |
 | DXVK 异步管线（`advanced_dxvk_async`） | 删 | §4 |

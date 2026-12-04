@@ -7,11 +7,16 @@ pluginManagement {
     }
 }
 
+// -Pamphora.sample.useMavenLocal=true makes :sample resolve the published AARs
+// from ~/.m2 instead of project(":sdk"); CI proves the AAR embeds standalone.
+val sampleUseMavenLocal = providers.gradleProperty("amphora.sample.useMavenLocal").orNull == "true"
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         mavenCentral()
+        if (sampleUseMavenLocal) mavenLocal()
     }
 }
 
