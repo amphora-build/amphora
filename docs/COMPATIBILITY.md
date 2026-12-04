@@ -43,7 +43,7 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
 | ⛔→？ 经典 osu! | 32 位 `.NET Framework 4.x` | `2026.12-m3.17` | 静默退出，`err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed`，横幅显示 `MissingMono` | **按需 Wine Mono `10.4.1`**（设置 › 附加组件，或 `MissingMono` 横幅一键安装）；**待真机复测** | 无 |
-| ✅ OpenRA 20250330 | x64 `.NET 6` + ANGLE / DXVK + OpenAL | `2026.12-m3.17` | **118.11 FPS**（GPU 14%），游戏内 HTTPS 下载正常 | runtime 缺 `icuuc68.dll` → SDK 自动 `icu=` | 无 |
+| ✅ OpenRA 20250330 | x64 `.NET 6` + ANGLE / DXVK + OpenAL | `2026.12-m3.17`；FTL `m3.22` | **118.11 FPS**（GPU 14%），游戏内 HTTPS 下载正常；FTL 4-GPU `2026.12-m3.22` 全过（`20261205-074331-multigame-4gpu`）：A830 **119.8** / A750 **119.5** / A740 **119.4** / A730 **118.8 FPS**（p99 `10.4`–`18.1 ms`） | runtime 缺 `icuuc68.dll` → SDK 自动 `icu=` | 无 |
 
 `.NET 5+`（OpenRA、Thrive）自带 CoreCLR，不需要 Wine Mono；只有 `.NET Framework 1.x–4.x` 与 XNA 4 程序需要。Wine Mono 怎么接进前缀见 `PrefixStore.applyMono`：`C:\windows\mono\mono-2.0` 链接到 `files/amphora/addons/mono/10.4.1/`（mscoree `get_mono_path_local`，首选路径），每个前缀第一次见到时装一次 `support\winemono-support.msi`（`.NET` 注册表、`Microsoft.NET\Framework*` 桩文件、`XNA\Framework\v4.0`）。
 
@@ -64,7 +64,7 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ✅ Cave Story | 32 位 WoW64，DDraw → Zink + DirectSound | `2026.12-m3.17` | **50.07 FPS**（原生 50 Hz 锁帧），0 欠载 | 无 | 无 |
+| ✅ Cave Story | 32 位 WoW64，DDraw → Zink + DirectSound | `2026.12-m3.17`；FTL `m3.22` | **50.07 FPS**（原生 50 Hz 锁帧），0 欠载；FTL 4-GPU `2026.12-m3.22` 全过（`20261205-074331-multigame-4gpu`）：A830 **50.0** / A750 **50.0** / A740 **50.1** / A730 **50.0 FPS** | 无 | 无 |
 | ✅ Unigine Heaven 4.0（32 位） | WoW64 DX11 / DX9，Inno Setup 6 安装器 | `2026.11-m3.4`；x87 A/B 于 `m3.17` | DX11（曲面细分）与 DX9 均出画；`X87ReducedPrecision=on` **38.57** vs `off` **9.41 FPS** | 安装器需 `x87ReducedPrecision=off`：FEX 安装器自动覆写（`m3.7`）；游戏本体必须保持 `on` | 无 |
 | ✅ AIO 合成测试（`tools/device/aio.sh`） | 32 位 DX9 / 64 位 DX11 | `2026.11-m3.4` | 32 位 DX9 **6,720 FPS**、64 位 DX11 **6,023–6,108 FPS**（狂暴模式） | 合成负载，只作回归基线 | — |
 

@@ -181,7 +181,7 @@ val game = sdk.library.games.value?.firstOrNull() ?: return
 sdk.sessions.launch(LaunchTarget.Play(game))
 ```
 
-`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` 发布 `app.amphora:amphora-sdk:0.1.3-SNAPSHOT`（AAR + POM，依赖 `amphora-ui`）。[`sample/`](sample/) 是完整的最小宿主；嵌入约定（`:wine` 进程、`specialUse` 前台服务、合并权限）见 [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md)。
+`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` 发布 `app.amphora:amphora-sdk:0.2.0`（AAR + POM，依赖 `amphora-ui`）。[`sample/`](sample/) 是完整的最小宿主；嵌入约定（`:wine` 进程、`specialUse` 前台服务、合并权限）见 [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md)。
 
 ---
 

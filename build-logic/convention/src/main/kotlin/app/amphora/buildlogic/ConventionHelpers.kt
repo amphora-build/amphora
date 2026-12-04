@@ -35,9 +35,10 @@ internal const val SDK_TARGET = 36
 // VibratorManager, and ASurfaceControl_acquire / setEnableBackPressure.
 internal const val SDK_MIN = 31
 
-// Maven coordinates of the published AARs; the version follows :app's versionName.
+// Maven coordinates of the published AARs. 0.2.0 is the M4 gate G1 freeze:
+// the audited public API surface is pinned by tools/check-sdk-api.sh.
 internal const val PUBLISH_GROUP = "app.amphora"
-internal const val PUBLISH_VERSION = "0.1.3-SNAPSHOT"
+internal const val PUBLISH_VERSION = "0.2.0"
 
 internal val Project.libs: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")

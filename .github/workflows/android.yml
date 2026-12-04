@@ -41,6 +41,10 @@ jobs:
           shellcheck -S warning -f gcc "${scripts[@]}"
           for f in "${scripts[@]}"; do bash -n "$f"; done
 
+      # M4 gate G1: the 0.2.0 public API surface is frozen; drift fails here.
+      - name: SDK API surface
+        run: tools/check-sdk-api.sh
+
       - name: Format
         run: ./gradlew --console=plain spotlessCheck
 

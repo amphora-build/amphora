@@ -1,9 +1,9 @@
 # 16 · M4 `:sdk` 公开 API 审计（门禁 G1）
 
 日期：2026-12-05
-范围：`app.amphora:amphora-sdk:0.1.3-SNAPSHOT`（`sdk/src/main/kotlin/app/amphora/sdk/`，`-Xexplicit-api=strict`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
+范围：`app.amphora:amphora-sdk`（`sdk/src/main/kotlin/app/amphora/sdk/`，`-Xexplicit-api=strict`；审计基线 `0.1.3-SNAPSHOT`，P5 落地后冻结为 `0.2.0`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
 
-> 状态（2026-12-05）：§5 的 P1–P4 已随 G1 关闭提交落地（`devin/sdk-v02-gate-g1`）：`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；公开声明 KDoc 补齐；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`:sample` 增加 R8 release 变体并进 CI 门禁。
+> 状态（2026-12-05）：§5 的 P1–P5 已全部落地，**门禁 G1 关闭**。`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；274 个公开声明 KDoc 补齐至 100%；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`:sample` 增加 R8 release 变体并进 CI 门禁（release APK 2.7 MB）；`PUBLISH_VERSION` 冻结为 `0.2.0`，`tools/check-sdk-api.sh` + `tools/sdk-api-surface.sha256`（`sha256:673c0be888ac215b44ce5e927dacf24547deab67dc298799fd11dee3f5602b01`，274 条）纳入 `android.yml` 守护公开面。唯一在途项：R8-minified `:sample` 的 FTL 复测确认（P4 的实机补证，不影响 G1 判定）。
 
 ---
 
@@ -132,8 +132,8 @@ public suspend fun add(exe: File, rootDir: File? = null, detectedAppId: Long? = 
 | **P2** | 补齐 129 处缺失 KDoc，重点：20 个无文档顶层类型、`LaunchPresentation` 线程/超时约束（§4.1）、所有 `label` 标注"仅日志用，界面用 `labelRes`"、`DiagnosticReport.format` 输出格式不稳定声明 | `rg` 复查公开声明前两行内含 `*/` 或 `/**` 的比例 = 100%；Dokka 不必引入 | ✅ 2026-12-05 |
 | **P3** | 12 §2.2 嵌入约定表补两行：① API 31–33 JobScheduler 保留 ID 段 `0x414D0000..0x414DFFFF`；② `amphora-sdk` 传递依赖 `amphora-ui` + Compose，宿主必须接受 `Theme.Amphora.Session` | 文档行存在，与 `ShaderUploadJobService` 常量一致 | ✅ 2026-12-05 |
 | **P4** | `:sample` 增加 `minifyEnabled = true` 的 release 变体并进 CI 嵌入性门禁（`:sample:assembleRelease -Pamphora.sample.useMavenLocal=true`） | 混淆后 APK 在 Y700 或 FTL 跑通现有 E2E（`SampleActivity` 启动 Notepad 到 `Running` 并退出） | ✅ 2026-12-05（构建门禁；FTL 首跑另记） |
-| **P5** | `PUBLISH_VERSION` 由 `0.1.3-SNAPSHOT` 升到 `0.2.0`；在 `docs/TRACKING.md` 记录 v0.2 冻结的 68 个顶层声明清单哈希（`rg` 输出的 sha256） | 后续 PR 改动公开签名时 CI 比对哈希失败即提示 | 0.5 小时 |
+| **P5** | `PUBLISH_VERSION` 由 `0.1.3-SNAPSHOT` 升到 `0.2.0`；在 `docs/TRACKING.md` 记录 v0.2 冻结的 68 个顶层声明清单哈希（`rg` 输出的 sha256） | 后续 PR 改动公开签名时 CI 比对哈希失败即提示 | ✅ 2026-12-05：`0.2.0` 冻结哈希 `673c0be888ac215b44ce5e927dacf24547deab67dc298799fd11dee3f5602b01`（274 条 `path:signature`，`tools/sdk-api-surface.sha256`）；实际落地为 `tools/check-sdk-api.sh`（可移植 `find`+`grep`/`sed`+`LC_ALL=C sort`，漂移时输出真实 diff，`--update` 有意更新），进 `android.yml` 紧随 Shell lint |
 
 **不做**（D1/D5 判定为过度设计）：`SessionOverlay` 皮肤接口、`AddonManager` 抽象、`GameSource`/`GameProvider`、`LaunchPresentation` builder、错误类型统一为 sealed、Dokka 站点、Kotlin Binary Compatibility Validator（公开面只有 68 个类型，P5 的哈希比对够用；若 v0.3 公开面翻倍再引入）。
 
-完成 P1–P5 后 G1 关闭；G2（注册表差异重放）与 G4 属 `:sdk` 内部演进，不改公开面。
+P1–P5 已于 2026-12-05 全部完成，**G1 关闭**（仅剩 R8-minified `:sample` 的 FTL 复测作为 P4 实机补证在途）；G2（注册表差异重放）与 G4 属 `:sdk` 内部演进，不改公开面。
