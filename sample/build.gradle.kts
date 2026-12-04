@@ -10,6 +10,7 @@ android {
         applicationId = "app.amphora.sample"
         versionCode = 1
         versionName = "0.1.3"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 }
 
@@ -24,4 +25,7 @@ dependencies {
     }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.ktx)
+
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
