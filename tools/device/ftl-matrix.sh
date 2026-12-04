@@ -25,7 +25,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT="${FTL_PROJECT:-gen-lang-client-0960997960}"
-BUCKET="${FTL_BUCKET:-amphora-ftl-${PROJECT}}"
+BUCKET="${FTL_BUCKET:-}"
 LAYER="all"
 HEAVEN=0
 PACING=0
@@ -58,6 +58,10 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ -z "$BUCKET" ]; then
+  BUCKET="amphora-ftl-${PROJECT}"
+fi
 
 if [ "$PACING" -eq 1 ] && [ "$LAYER" = "ui" ]; then
   echo "--pacing needs the runtime; it cannot be combined with --layer ui" >&2

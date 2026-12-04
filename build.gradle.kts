@@ -22,15 +22,27 @@ val ktlintRules =
 
 spotless {
     kotlin {
-        target("**/src/*/kotlin/**/*.kt")
-        targetExclude("**/build/**")
+        target(
+            "app/src/*/kotlin/**/*.kt",
+            "sdk/src/*/kotlin/**/*.kt",
+            "ui/src/*/kotlin/**/*.kt",
+            "sample/src/*/kotlin/**/*.kt",
+            "build-logic/convention/src/*/kotlin/**/*.kt",
+        )
         ktlint(libs.versions.ktlint.get()).editorConfigOverride(ktlintRules)
         trimTrailingWhitespace()
         endWithNewline()
     }
     kotlinGradle {
-        target("**/*.gradle.kts")
-        targetExclude("**/build/**")
+        target(
+            "*.gradle.kts",
+            "app/*.gradle.kts",
+            "sdk/*.gradle.kts",
+            "ui/*.gradle.kts",
+            "sample/*.gradle.kts",
+            "build-logic/*.gradle.kts",
+            "build-logic/convention/*.gradle.kts",
+        )
         ktlint(libs.versions.ktlint.get()).editorConfigOverride(ktlintRules)
         trimTrailingWhitespace()
         endWithNewline()
