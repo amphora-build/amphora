@@ -1,6 +1,5 @@
 package app.amphora.sdk.session
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
@@ -157,13 +156,10 @@ public class SessionController internal constructor(
         return LaunchPreview(plan.config, plan.spec.argv(), plan.spec.workingDir, plan.warnings)
     }
 
+    /** Plans, prepares and starts a session for [target]; [presentation] says how the host hands over. */
     public suspend fun launch(
         target: LaunchTarget,
-        floodColor: Int? = null,
-        hostActivity: Activity? = null,
-        awaitReadyToPresent: (suspend () -> Unit)? = null,
-        /** When the user asked for the launch (wall clock); the session's timer counts from it. */
-        launchStartedAt: Long? = null,
+        presentation: LaunchPresentation = LaunchPresentation(),
     ): LaunchResult {
         val installed = runtime.current ?: return LaunchResult.RuntimeNotReady
         observe()?.let { return LaunchResult.Busy(it) }
@@ -191,8 +187,8 @@ public class SessionController internal constructor(
             logs.prune(LogStore.KEEP - 1)
             val finalSpec = prepare(plan, target)
             step(LaunchStep.Starting)
-            awaitReadyToPresent?.invoke()
-            start(finalSpec, floodColor, hostActivity, launchStartedAt)
+            presentation.awaitReadyToPresent?.invoke()
+            start(finalSpec, presentation)
             AmphoraLog.i("session ${finalSpec.id}: ${finalSpec.argv()}")
             // Stay "launching" until the session process reports in, so the UI does not flash idle.
             awaitRecord(finalSpec.id)
@@ -438,20 +434,22 @@ public class SessionController internal constructor(
         launching.update { it?.copy(step = step) }
     }
 
-    private fun start(spec: SessionSpec, floodColor: Int?, hostActivity: Activity?, launchStartedAt: Long?) {
+    private fun start(spec: SessionSpec, presentation: LaunchPresentation) {
         startSession?.let {
             it(spec)
             return
         }
+        // Resolved only now: the host may have gone away while the launch was being prepared.
+        val hostActivity = presentation.hostActivity
+        val floodColor = presentation.floodColor
         val ctx = hostActivity ?: requireNotNull(context)
-        val inHostTask = hostActivity != null
         val intent =
             SessionActivity.launchIntent(
                 context = ctx,
                 specJson = AmphoraJson.encodeToString(SessionSpec.serializer(), spec),
                 floodColor = floodColor,
-                launchStartedAt = launchStartedAt,
-                inHostTask = inHostTask,
+                launchStartedAt = presentation.launchStartedAt,
+                inHostTask = hostActivity != null,
             )
         if (floodColor != null) {
             val options =

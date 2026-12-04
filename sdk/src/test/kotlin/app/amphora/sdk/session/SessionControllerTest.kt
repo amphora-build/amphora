@@ -143,6 +143,35 @@ class SessionControllerTest {
         }
 
     @Test
+    fun `launch waits for the presentation to be ready before starting the session`() = runTest {
+        val events = mutableListOf<String>()
+        val env =
+            harness(
+                backgroundScope,
+                isAlive = { events.contains("start") },
+                startSession = { spec ->
+                    events += "start"
+                    SessionRecords(paths.currentSession).write(
+                        SessionRecord(
+                            spec = spec,
+                            pid = 6161,
+                            startedAt = 1_000L,
+                            lastSeen = 2_000L,
+                            phase = SessionPhase.Starting,
+                        ),
+                    )
+                },
+            )
+        val res =
+            env.controller.launch(
+                LaunchTarget.Tool(BuiltinTool.Notepad),
+                LaunchPresentation(awaitReadyToPresent = { events += "ready" }),
+            )
+        assertTrue("expected Started, got $res", res is LaunchResult.Started)
+        assertEquals(listOf("ready", "start"), events)
+    }
+
+    @Test
     fun `finalize populates EndedSession problem from deterministic Wine crash log`() = runTest {
         var alive = false
         val env =

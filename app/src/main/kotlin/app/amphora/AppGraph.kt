@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import app.amphora.sdk.AmphoraLocale
 import app.amphora.sdk.AmphoraSdk
 import app.amphora.sdk.engine.Component
+import app.amphora.sdk.session.LaunchPresentation
 import app.amphora.sdk.session.LaunchResult
 import app.amphora.sdk.session.LaunchTarget
 import app.amphora.sdk.session.SessionState
@@ -201,16 +202,16 @@ class Launcher(
             _returning.value = null
             _transition.value = active
         }
-        val hostActivity = hostContext?.findActivity()
+        // Built outside the coroutine so only the presentation's weak reference outlives this call.
+        val presentation =
+            LaunchPresentation(
+                floodColor = active?.floodColor?.toArgb(),
+                hostActivity = hostContext?.findActivity(),
+                awaitReadyToPresent = active?.let { { covered.await() } },
+                launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
+            )
         scope.launch {
-            val result =
-                sdk.sessions.launch(
-                    target = target,
-                    floodColor = active?.floodColor?.toArgb(),
-                    hostActivity = hostActivity,
-                    awaitReadyToPresent = active?.let { { covered.await() } },
-                    launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
-                )
+            val result = sdk.sessions.launch(target, presentation)
             when (result) {
                 is LaunchResult.Started -> {
                     result.warnings.forEach { messages.show(it, Message.Tone.Warn) }

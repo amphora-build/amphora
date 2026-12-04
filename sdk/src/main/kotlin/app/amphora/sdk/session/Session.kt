@@ -1,11 +1,13 @@
 package app.amphora.sdk.session
 
+import android.app.Activity
 import androidx.annotation.StringRes
 import app.amphora.sdk.R
 import app.amphora.sdk.library.BuiltinTool
 import app.amphora.sdk.library.Game
 import app.amphora.sdk.settings.EffectiveConfig
 import java.io.File
+import java.lang.ref.WeakReference
 import kotlinx.serialization.Serializable
 
 /** What a session runs: a game from the library, or a program that ships with Wine. */
@@ -19,6 +21,34 @@ public sealed interface LaunchTarget {
     public data class Tool(val tool: BuiltinTool) : LaunchTarget {
         override val title: String get() = tool.title
     }
+}
+
+/**
+ * How the host hands its screen over to the session window. Everything is
+ * optional: by default the session starts in a task of its own with the SDK's
+ * enter animation.
+ *
+ * @param hostActivity the activity the launch came from; the session then
+ *   shares its task, so the host's own transition and Back work in one task.
+ *   It is held weakly: preparing a launch can take a long time (the first one
+ *   on a runtime builds the template prefix), and the SDK must not keep a host
+ *   alive that the user has left. If it is gone or finishing when the session
+ *   starts, the session gets its own task instead.
+ */
+public class LaunchPresentation(
+    /** ARGB the session window starts flooded with, continuing the host's own transition; no window animations. */
+    public val floodColor: Int? = null,
+    hostActivity: Activity? = null,
+    /** Suspends right before the session activity starts, e.g. until the host's transition covers the screen. */
+    public val awaitReadyToPresent: (suspend () -> Unit)? = null,
+    /** When the user asked for the launch (wall clock); the session's timer counts from it. */
+    public val launchStartedAt: Long? = null,
+) {
+    private val host: WeakReference<Activity>? = hostActivity?.let(::WeakReference)
+
+    /** The host, if it was given and is still usable. */
+    internal val hostActivity: Activity?
+        get() = host?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
 }
 
 @Serializable
