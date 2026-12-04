@@ -818,7 +818,10 @@ internal class SessionActivity : ComponentActivity() {
         /**
          * Starts a session. In-app launches share the host Activity's task so
          * Activity-level 0ms transitions work seamlessly; non-Activity callers
-         * (e.g. RunActivity) start and clear a standalone session task.
+         * (e.g. RunActivity or a host calling `launch()` without `hostActivity`)
+         * start with `FLAG_ACTIVITY_NEW_TASK` without `FLAG_ACTIVITY_CLEAR_TASK`,
+         * so an existing host Activity in the default task is preserved underneath
+         * instead of cleared when the session ends.
          */
         fun launchIntent(
             context: Context,
@@ -831,7 +834,7 @@ internal class SessionActivity : ComponentActivity() {
             .apply {
                 if (floodColor != null) putExtra(EXTRA_FLOOD_COLOR, floodColor)
                 if (launchStartedAt != null) putExtra(EXTRA_LAUNCH_STARTED_AT, launchStartedAt)
-                if (!inHostTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                if (!inHostTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
         /** True for a standalone task whose root is [SessionActivity]. */

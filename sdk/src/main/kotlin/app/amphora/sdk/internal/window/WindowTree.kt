@@ -592,17 +592,17 @@ internal class ClientView(context: Context, val window: WineWindow) :
     /**
      * Tells the compositor what refresh rate this layer wants; the
      * swapchain's layer under it inherits the vote. Under a frame rate limit
-     * that is the limit, so the panel can run at it or a multiple of it;
-     * otherwise the display's fastest. Without a vote a variable refresh
-     * panel runs at what the system guesses from the frames it sees: the Y700
-     * settled on 60 Hz under a swapchain that shows every frame, so the
-     * program was held to 60.
+     * that cleanly divides a supported display mode (e.g. 30/60 on 120 Hz or
+     * 45 on 90/180 Hz), we vote for the limit so the panel can step down; when
+     * the limit does not divide any supported mode (e.g. 45 on a 120 Hz panel),
+     * we vote for the display's fastest mode instead — Android 15/16
+     * SurfaceFlinger otherwise quantizes the layer down to 120/3 = 40 Hz and
+     * beats against DXVK_FRAME_RATE=45 with ~5 ms jitter. Without any vote a
+     * VRR panel may settle on 60 Hz under a FIFO swapchain.
      */
     private fun voteForRefreshRate() {
-        val rate =
-            window.tree.frameRateLimit?.toFloat()
-                ?: display?.supportedModes?.maxOfOrNull { it.refreshRate }
-                ?: return
+        val supported = display?.supportedModes?.map { it.refreshRate }?.toFloatArray() ?: FloatArray(0)
+        val rate = layerFrameRateForCap(window.tree.frameRateLimit, supported) ?: return
         val layer = surfaceControl?.takeIf { it.isValid } ?: return
         SurfaceControl.Transaction().use {
             it.setFrameRate(layer, rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT).apply()
