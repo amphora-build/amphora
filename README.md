@@ -181,6 +181,8 @@ val game = sdk.library.games.value?.firstOrNull() ?: return
 sdk.sessions.launch(LaunchTarget.Play(game))
 ```
 
+`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` publishes `app.amphora:amphora-sdk:0.1.3-SNAPSHOT` (AAR + POM, pulling `amphora-ui`). [`sample/`](sample/) is a complete minimal host; the integration contract (`:wine` process, `specialUse` foreground service, merged permissions) is in [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md).
+
 ---
 
 ## Repository Map
@@ -192,6 +194,7 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 | [`sdk/`](sdk/) | Embeddable Android engine AAR (`app.amphora.sdk`): `RuntimeManager`, `PrefixStore`, `SettingsCatalog`, `SessionController`, `SessionService`, `SurfaceHost`, `SessionAudio`, `SessionGamepad` |
 | [`ui/`](ui/) | Obsidian & fired-clay Jetpack Compose design system (`app.amphora.ui`) |
 | [`app/`](app/) | Thin reference shell (`app.amphora`) consuming only `:sdk` public APIs |
+| [`sample/`](sample/) | Minimal second host (`app.amphora.sample`): plain Views, depends on `:sdk` only (no `:ui`) |
 | [`tools/`](tools/) | On-device test binaries & harnesses (`smoke.sh`, `aio.sh`, `vktest`, `fextest`, `audiotest`, `tlstest`, `dnstest`, `inputtest`, `fonttest`, `cowtest`, `synctest`) |
 | [`docs/`](docs/) | Live status & verified evidence ([`TRACKING.md`](docs/TRACKING.md)), architecture decisions ([`12-REWRITE-DESIGN.md`](docs/research/12-REWRITE-DESIGN.md)), settings catalog ([`13-SETTINGS-CATALOG.md`](docs/research/13-SETTINGS-CATALOG.md)), and brand/blog assets ([`docs/assets/`](docs/assets/)) |
 | [`.kiro/`](.kiro/) | Kiro steering rules (D1–D17), 3 domain porting skills, 3 automated v1 hooks, and formal specs (`settings-pbt`, `bilingual-i18n`) |

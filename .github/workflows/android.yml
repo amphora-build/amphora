@@ -53,6 +53,10 @@ jobs:
       - name: Debug APK
         run: ./gradlew --console=plain assembleDebug
 
+      # A second host on :sdk alone (no :ui), and the AARs + POMs it would consume (D8).
+      - name: SDK sample host and Maven publish
+        run: ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal
+
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@v7

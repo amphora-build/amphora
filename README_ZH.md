@@ -181,6 +181,8 @@ val game = sdk.library.games.value?.firstOrNull() ?: return
 sdk.sessions.launch(LaunchTarget.Play(game))
 ```
 
+`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` 发布 `app.amphora:amphora-sdk:0.1.3-SNAPSHOT`（AAR + POM，依赖 `amphora-ui`）。[`sample/`](sample/) 是完整的最小宿主；嵌入约定（`:wine` 进程、`specialUse` 前台服务、合并权限）见 [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md)。
+
 ---
 
 ## 仓库结构
@@ -192,6 +194,7 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 | [`sdk/`](sdk/) | 可嵌入 Android 引擎 AAR（`app.amphora.sdk`）：`RuntimeManager`、`PrefixStore`、`SettingsCatalog`、`SessionController`、`SessionService`、`SurfaceHost`、`SessionAudio`、`SessionGamepad` |
 | [`ui/`](ui/) | 黑曜石与赤陶色 Jetpack Compose 设计系统（`app.amphora.ui`） |
 | [`app/`](app/) | 仅依赖 `:sdk` 公开 API 的参考薄壳（`app.amphora`） |
+| [`sample/`](sample/) | 最小第二宿主（`app.amphora.sample`）：纯 View，只依赖 `:sdk`（不依赖 `:ui`） |
 | [`tools/`](tools/) | 设备端测试程序与自动化脚本（`smoke.sh`、`aio.sh`、`vktest`、`fextest`、`audiotest`、`tlstest`、`dnstest`、`inputtest`、`fonttest`、`cowtest`、`synctest`） |
 | [`docs/`](docs/) | 实时进度与实测证据（[`TRACKING.md`](docs/TRACKING.md)）、架构决策（[`12-REWRITE-DESIGN.md`](docs/research/12-REWRITE-DESIGN.md)）、设置目录（[`13-SETTINGS-CATALOG.md`](docs/research/13-SETTINGS-CATALOG.md)）与品牌/博客视觉资产（[`docs/assets/`](docs/assets/)） |
 | [`.kiro/`](.kiro/) | Kiro 架构转向规则（D1–D17）、3 项移植技能、3 条自动化 v1 保存钩子与正式规格（`settings-pbt`、`bilingual-i18n`） |

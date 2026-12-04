@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sample_app_name">Amphora SDK Sample</string>
+    <string name="sample_recipe">Recipe %1$s, runtime %2$s</string>
+    <string name="sample_device">%1$s %2$s, GPU %3$s: %4$s</string>
+    <string name="sample_device_probing">Probing device…</string>
+    <string name="sample_supported">supported</string>
+    <string name="sample_runtime">Runtime: %1$s</string>
+    <string name="sample_runtime_checking">checking</string>
+    <string name="sample_runtime_missing">not installed (%1$s of %2$s downloaded)</string>
+    <string name="sample_runtime_working">%1$s %2$d%%</string>
+    <string name="sample_runtime_ready">ready (%1$s)</string>
+    <string name="sample_runtime_failed">failed: %1$s</string>
+    <string name="sample_session">Session: %1$s</string>
+    <string name="sample_session_idle">idle</string>
+    <string name="sample_session_idle_last">idle; %1$s ran %2$ds</string>
+    <string name="sample_session_launching">launching %1$s: %2$s</string>
+    <string name="sample_session_live">%1$s: %2$s (pid %3$d)</string>
+    <string name="sample_game">Game: %1$s</string>
+    <string name="sample_game_none">none</string>
+    <string name="sample_exe_hint">Path to a Windows .exe</string>
+    <string name="sample_grant_files">Allow all-files access</string>
+    <string name="sample_install">Install runtime</string>
+    <string name="sample_add">Add exe</string>
+    <string name="sample_play">Play game</string>
+    <string name="sample_notepad">Open Notepad</string>
+    <string name="sample_resume">Resume session</string>
+    <string name="sample_end">End session</string>
+    <string name="sample_result">Last result: %1$s</string>
+</resources>
