@@ -43,6 +43,7 @@ public sealed interface AddonState {
     /** [downloaded] is what an interrupted download already has on disk; the next install resumes it. */
     public data class NotInstalled(val artifact: AddonArtifact, val downloaded: Long = 0) : AddonState
 
+    /** Downloading the archive, resuming what is already on disk. */
     public data class Downloading(val artifact: AddonArtifact, val done: Long, val total: Long) : AddonState {
         val progress: Float get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
     }
@@ -53,6 +54,7 @@ public sealed interface AddonState {
     /** [bytes] is what it takes once extracted. */
     public data class Installed(val version: String, val bytes: Long) : AddonState
 
+    /** The last install or removal failed; [error] says why. */
     public data class Failed(val artifact: AddonArtifact, val error: RuntimeError) : AddonState {
         val message: String get() = error.message
     }
@@ -60,10 +62,13 @@ public sealed interface AddonState {
 
 /** How an [MonoManager.install] ended. Cancelling the caller throws instead. */
 public sealed interface AddonResult {
+    /** The add-on is installed and linked into every prefix. */
     public data class Installed(val version: String, val bytes: Long) : AddonResult
 
+    /** The recipe pins no such add-on. */
     public data object Unavailable : AddonResult
 
+    /** The install failed; [error] says why. */
     public data class Failed(val error: RuntimeError) : AddonResult {
         val message: String get() = error.message
     }
@@ -95,6 +100,8 @@ public class MonoManager internal constructor(
 ) {
     private val _state =
         MutableStateFlow<AddonState>(if (artifact == null) AddonState.Unavailable else AddonState.Checking)
+
+    /** Where the add-on is; [AddonState.Checking] until the first disk read settles. */
     public val state: StateFlow<AddonState> = _state.asStateFlow()
 
     /** One install or removal at a time; a second install waits and then finds it installed. */

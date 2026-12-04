@@ -48,7 +48,9 @@ public data class ConfigEntry(
 ) {
     val fromEngine: Boolean get() = origin == ENGINE
 
+    /** Origin tag constants. */
     public companion object {
+        /** [ConfigEntry.origin] of entries the engine owns; settings cannot override them (13 §6.2). */
         public const val ENGINE: String = "engine"
     }
 }

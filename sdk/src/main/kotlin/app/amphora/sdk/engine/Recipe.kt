@@ -31,7 +31,9 @@ public data class Recipe(
      */
     val mono: AddonArtifact? = null,
 ) {
+    /** Recipe format constants. */
     public companion object {
+        /** The recipe.json schema version this SDK reads; another one is rejected. */
         public const val FORMAT: Int = 1
     }
 }
@@ -76,7 +78,9 @@ public data class AddonArtifact(
 /** Parts of the stack a recipe can contain. */
 @Serializable
 public enum class Component(
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
     public val label: String,
+    /** The localized form of [label]. */
     @get:StringRes public val labelRes: Int,
     /** Milestone that brings it, for "not in this recipe yet" hints. */
     public val milestone: String,

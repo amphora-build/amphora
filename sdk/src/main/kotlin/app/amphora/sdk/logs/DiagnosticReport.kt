@@ -39,6 +39,14 @@ public object DiagnosticReport {
         "FEX_SILENTLOG" to "1",
     )
 
+    /**
+     * Renders [logText] (a session log from [LogStore]) into the report.
+     * [recipeId] and [deviceSummary] are pasted into the header when given.
+     *
+     * The Markdown output is meant for human bug reports and support pastes:
+     * its layout and the `amphora:` log lines it keys on are internal details
+     * and are not a stable contract for machine parsing.
+     */
     public fun format(
         logText: String,
         recipeId: String? = null,

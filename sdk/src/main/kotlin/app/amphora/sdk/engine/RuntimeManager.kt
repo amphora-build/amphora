@@ -46,9 +46,12 @@ public class RuntimeManager internal constructor(
     private val freeSpace: (File) -> Long = { StatFs(it.path).availableBytes },
     private val context: Context? = null,
 ) {
+    /** The runtime build the recipe pins. */
     public val artifact: RuntimeArtifact get() = recipe.runtime
 
     private val _state = MutableStateFlow<RuntimeState>(RuntimeState.Checking)
+
+    /** Where the runtime is in its life; [RuntimeState.Checking] until the first disk read settles. */
     public val state: StateFlow<RuntimeState> = _state.asStateFlow()
 
     private val lock = Any()
@@ -297,4 +300,5 @@ public class RuntimeManager internal constructor(
     }
 }
 
+/** Outcome of [RuntimeManager.verify]: whether the installed tree is complete, and what was found. */
 public data class VerifyResult(val ok: Boolean, val detail: String)

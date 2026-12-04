@@ -12,6 +12,7 @@ import java.io.RandomAccessFile
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.withContext
 
+/** One session log on disk (Wine's output plus `amphora:` SDK lines). */
 public data class LogFile(
     /** The session id. */
     val id: String,
@@ -26,6 +27,7 @@ public class LogStore internal constructor(
     private val paths: AmphoraPaths,
     private val io: CoroutineContext,
 ) {
+    /** Every session log, newest first. */
     public suspend fun list(): List<LogFile> = withContext(io) {
         (paths.logs.listFiles() ?: emptyArray())
             .filter { it.isFile && it.name.endsWith(SUFFIX) }
@@ -33,6 +35,7 @@ public class LogStore internal constructor(
             .sortedByDescending { it.modifiedAt }
     }
 
+    /** The log file for session [id] (may not exist). */
     public fun file(id: String): File = paths.log(id)
 
     /**
@@ -48,10 +51,12 @@ public class LogStore internal constructor(
     public suspend fun tail(id: String, maxLines: Int = 500, maxBytes: Int = 256 * 1024): List<String> =
         withContext(io) { tailOf(file(id), maxLines, maxBytes) }
 
+    /** Deletes the log of session [id]. */
     public suspend fun delete(id: String) {
         withContext(io) { file(id).delete() }
     }
 
+    /** Deletes every session log. */
     public suspend fun clear() {
         withContext(io) { paths.logs.listFiles()?.forEach { if (it.name.endsWith(SUFFIX)) it.delete() } }
     }

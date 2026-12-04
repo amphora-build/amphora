@@ -3,6 +3,8 @@
 日期：2026-12-05
 范围：`app.amphora:amphora-sdk:0.1.3-SNAPSHOT`（`sdk/src/main/kotlin/app/amphora/sdk/`，`-Xexplicit-api=strict`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
 
+> 状态（2026-12-05）：§5 的 P1–P4 已随 G1 关闭提交落地（`devin/sdk-v02-gate-g1`）：`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；公开声明 KDoc 补齐；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`:sample` 增加 R8 release 变体并进 CI 门禁。
+
 ---
 
 ## 一、结论
@@ -11,7 +13,7 @@
 2. **可直接冻结的部分**（§3.1）：`AmphoraSdk` 门面、`SessionController` + `session/Session.kt` 全部状态类型、`RuntimeManager`/`RuntimeState`/`RuntimeError`、`GameLibrary`/`Game`/`AddResult`、`SettingsRepository`/`ResolvedSettings`/`SettingsCatalog` 常量、`PrefixStore`、`LogStore`、`DeviceInfo`/`Support`。这是 `:sample` 跑通 FTL E2E 实际用到的全部，也是 `:steam` 需要的全部。
 3. **三处需要在 v0.2 前定型的粗糙点**（§3.2，细节见 §4）：
    - **`LaunchPresentation` 形态**：现状（`floodColor` / `hostActivity` 弱引用 / `awaitReadyToPresent` / `launchStartedAt`，全可省）可以定型，但 `floodColor` 和 `awaitReadyToPresent` 是 `:app` 的 Compose 转场专用，`:sample` 只用 `hostActivity`。结论：**保留四个字段不删**（D1：它们已有两个宿主实际消费，`:sample` 用默认值即是第二实现），只补 KDoc 说明默认行为与线程约束。
-   - **`GameLibrary.add(exe, rootDir)` 没有来源/AppID 参数**：`detectedAppId` 只从 exe 旁的 `steam_appid.txt` 推断。15 §一.3 写的"`GameLibrary.add(...)`（已含 `detectedAppId`）"**不准确**：`:steam` 下载完一个 depot 后要让 `SteamGameId` 修正链路生效，只能靠 `settings.setGame(game, STEAM_APP_ID, …)` 二次写入，或在磁盘上伪造 `steam_appid.txt`。这是 M6.0 "对 `:sdk` 改动 0" 的唯一反例，需在 v0.2 前补 `add(exe, rootDir, detectedAppId: Long? = null)` 一个可选参数（§5 P1）。
+   - **`GameLibrary.add(exe, rootDir)` 没有来源/AppID 参数**：`detectedAppId` 只从 exe 旁的 `steam_appid.txt` 推断。15 §一.3 写的"`GameLibrary.add(...)`（已含 `detectedAppId`）"**不准确**：`:steam` 下载完一个 depot 后要让 `SteamGameId` 修正链路生效，只能靠 `settings.setGame(game, STEAM_APP_ID, …)` 二次写入，或在磁盘上伪造 `steam_appid.txt`。这是 M6.0 "对 `:sdk` 改动 0" 的唯一反例，需在 v0.2 前补 `add(exe, rootDir, detectedAppId: Long? = null)` 一个可选参数（§5 P1）。**已落地**：签名与语义同 §4.2，传入正值优先于文件推断。
    - **`:sdk` POM 强依赖 `amphora-ui`**：`SessionActivity` / `SessionOverlay` / `SessionHudOverlay` / `VirtualGamepadOverlay` 四个 `internal` 文件 import `app.amphora.ui`，所以"零 `:ui` 宿主" `:sample` 的 APK 仍带 Compose + `:ui`。这不是 API 泄漏，是**体积与主题约束**（宿主必须接受 `Theme.Amphora.Session` 及 Compose 运行时）。12 §2.2 已明确"暂不拆出（D1）"，本文维持该决定，只要求写进嵌入约定。
 4. **KDoc 覆盖率 50%**（259 个公开声明中 129 个无文档；68 个顶层类型中 20 个无文档），不达"全部带 KDoc"。缺口集中在 sealed 子类与数据类字段，补齐是纯文档工作（§5 P2）。
 5. **`DiagnosticReport` 与 `AmphoraLocale` 是两个边缘公开对象**：前者是纯函数（`format(logText, …): String`）且 `:app` 在用，可留；后者是宿主级语言切换工具，和引擎无关，但 `:app` 的 5 处调用都依赖它，且它控制 SDK 字符串资源（错误文案、`labelRes`）的本地化，**留在 v0.2 但标记为"宿主辅助"**，不算引擎契约。
@@ -69,7 +71,7 @@
 
 | # | 现象 | 影响 | 处置 |
 |---|---|---|---|
-| R1 | `GameLibrary.add(exe, rootDir)` 不能传 `detectedAppId`，只从 `steam_appid.txt` 推断 | `:steam`（M6.0）注册下载好的游戏时必须二次 `setGame(STEAM_APP_ID)` 或写假文件，与 15 §一.3 "0 改动" 矛盾 | v0.2 前加可选参数（§5 P1）。**不**加 `source` 枚举或 `GameOrigin` 接口：第二来源落地前只需要一个 `Long?` |
+| R1 | `GameLibrary.add(exe, rootDir)` 不能传 `detectedAppId`，只从 `steam_appid.txt` 推断 | `:steam`（M6.0）注册下载好的游戏时必须二次 `setGame(STEAM_APP_ID)` 或写假文件，与 15 §一.3 "0 改动" 矛盾 | ~~v0.2 前加可选参数（§5 P1）~~ **已落地**：`add(exe, rootDir, detectedAppId: Long? = null)`，正值优先于文件推断。**不**加 `source` 枚举或 `GameOrigin` 接口：第二来源落地前只需要一个 `Long?` |
 | R2 | `:sdk` POM `implementation(project(":ui"))` → `amphora-ui` 成为传递依赖；会话内菜单/HUD/虚拟手柄皮肤不可替换 | 零 `:ui` 宿主仍打包 Compose 与 `:ui`（体积、主题继承 `Theme.Amphora.Session`） | 维持 12 §2.2 "暂不拆出（D1）"，在嵌入约定表加一行"传递依赖与体积"。不加 `SessionOverlayFactory` |
 | R3 | `LaunchPresentation` 的 `floodColor`/`awaitReadyToPresent` 只有 `:app` 用；`awaitReadyToPresent` 在哪个线程/调度器调用、超时行为未写 | 第三方宿主不知道何时该用；误用会卡住启动 | 保留字段，补 KDoc：调用方 `SessionController.launch` 的协程上下文、无超时、宿主需自行 `withTimeout`。形态定型即满足 G1 |
 | R4 | 英文 `label` 与 `labelRes` 双轨 | 宿主可能直接显示英文 `label`，绕过本地化 | KDoc 标注 `label` 仅用于日志；不删字段（`DiagnosticReport`、测试在用） |
@@ -114,6 +116,8 @@ public suspend fun add(exe: File, rootDir: File? = null, detectedAppId: Long? = 
 
 传入值优先于文件推断，字段名与语义不变（"启动前已知的 AppID"）。**不**加 `source: GameSource` 枚举、**不**加 `GameProvider` 接口——`:steam` 需要"这款游戏是 Steam 装的"这一事实时，用它自己的 app-private 目录（`files/amphora/steam/<appid>/`，15 §2.2）即可反查，`:sdk` 不必知道。
 
+**已落地（2026-12-05）**：按上述签名实现，非正值回退到文件推断；`GameLibraryTest` 新增三条（无文件时存传入值、传入值盖过文件、非正值回退），并有 `resolve → EffectiveConfig.steamAppId` 一致的单测。
+
 ### 4.3 `MonoManager` vs `AddonManager`
 
 `AddonState`/`AddonResult`/`AddonArtifact` 已经是泛化命名，`MonoManager` 类名是唯一 Mono 专属的地方。按 D1，G4 的 `vc_redist` 落地前不抽象。到时的改动路径：`MonoManager` → `AddonManager(artifact: AddonArtifact?, …)`，`AmphoraSdk.mono` 保留为 `addons[Mono]` 的别名；`PrefixStore.syncMono()` 推广为按组件链接。这不影响 v0.2 冻结：类名变更可以用 `typealias MonoManager = AddonManager` 过渡一个版本。
@@ -122,12 +126,12 @@ public suspend fun add(exe: File, rootDir: File? = null, detectedAppId: Long? = 
 
 ## 五、v0.2 稳定前的最小改动（按优先级）
 
-| 优先级 | 改动 | 判据（完成即过） | 工作量 |
+| 优先级 | 改动 | 判据（完成即过） | 状态 |
 |---|---|---|---|
-| **P1** | `GameLibrary.add(exe, rootDir, detectedAppId: Long? = null)`，传入优先于 `steam_appid.txt`；同步修正 15 §一.3 的表述 | `:sdk` 单测：传 AppID 的 `add` 结果 `detectedAppId` 等于传入值且 `resolve(game)` 的 `EffectiveConfig.steamAppId` 一致；`:app`/`:sample` 不改仍编译 | 0.5 天 |
-| **P2** | 补齐 129 处缺失 KDoc，重点：20 个无文档顶层类型、`LaunchPresentation` 线程/超时约束（§4.1）、所有 `label` 标注"仅日志用，界面用 `labelRes`"、`DiagnosticReport.format` 输出格式不稳定声明 | `rg` 复查公开声明前两行内含 `*/` 或 `/**` 的比例 = 100%；Dokka 不必引入 | 1 天 |
-| **P3** | 12 §2.2 嵌入约定表补两行：① API 31–33 JobScheduler 保留 ID 段 `0x414D0000..0x414DFFFF`；② `amphora-sdk` 传递依赖 `amphora-ui` + Compose，宿主必须接受 `Theme.Amphora.Session` | 文档行存在，与 `ShaderUploadJobService` 常量一致 | 0.5 小时 |
-| **P4** | `:sample` 增加 `minifyEnabled = true` 的 release 变体并进 CI 嵌入性门禁（`:sample:assembleRelease -Pamphora.sample.useMavenLocal=true`） | 混淆后 APK 在 Y700 或 FTL 跑通现有 E2E（`SampleActivity` 启动 Notepad 到 `Running` 并退出） | 0.5 天（含一次 FTL） |
+| **P1** | `GameLibrary.add(exe, rootDir, detectedAppId: Long? = null)`，传入优先于 `steam_appid.txt`；同步修正 15 §一.3 的表述 | `:sdk` 单测：传 AppID 的 `add` 结果 `detectedAppId` 等于传入值且 `resolve(game)` 的 `EffectiveConfig.steamAppId` 一致；`:app`/`:sample` 不改仍编译 | ✅ 2026-12-05 |
+| **P2** | 补齐 129 处缺失 KDoc，重点：20 个无文档顶层类型、`LaunchPresentation` 线程/超时约束（§4.1）、所有 `label` 标注"仅日志用，界面用 `labelRes`"、`DiagnosticReport.format` 输出格式不稳定声明 | `rg` 复查公开声明前两行内含 `*/` 或 `/**` 的比例 = 100%；Dokka 不必引入 | ✅ 2026-12-05 |
+| **P3** | 12 §2.2 嵌入约定表补两行：① API 31–33 JobScheduler 保留 ID 段 `0x414D0000..0x414DFFFF`；② `amphora-sdk` 传递依赖 `amphora-ui` + Compose，宿主必须接受 `Theme.Amphora.Session` | 文档行存在，与 `ShaderUploadJobService` 常量一致 | ✅ 2026-12-05 |
+| **P4** | `:sample` 增加 `minifyEnabled = true` 的 release 变体并进 CI 嵌入性门禁（`:sample:assembleRelease -Pamphora.sample.useMavenLocal=true`） | 混淆后 APK 在 Y700 或 FTL 跑通现有 E2E（`SampleActivity` 启动 Notepad 到 `Running` 并退出） | ✅ 2026-12-05（构建门禁；FTL 首跑另记） |
 | **P5** | `PUBLISH_VERSION` 由 `0.1.3-SNAPSHOT` 升到 `0.2.0`；在 `docs/TRACKING.md` 记录 v0.2 冻结的 68 个顶层声明清单哈希（`rg` 输出的 sha256） | 后续 PR 改动公开签名时 CI 比对哈希失败即提示 | 0.5 小时 |
 
 **不做**（D1/D5 判定为过度设计）：`SessionOverlay` 皮肤接口、`AddonManager` 抽象、`GameSource`/`GameProvider`、`LaunchPresentation` builder、错误类型统一为 sealed、Dokka 站点、Kotlin Binary Compatibility Validator（公开面只有 68 个类型，P5 的哈希比对够用；若 v0.3 公开面翻倍再引入）。

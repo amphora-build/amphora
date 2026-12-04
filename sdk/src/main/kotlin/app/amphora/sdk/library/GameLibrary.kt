@@ -25,11 +25,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
+/** How [GameLibrary.add] ended. */
 public sealed interface AddResult {
+    /** The exe was added; [game] is the new entry. */
     public data class Added(val game: Game) : AddResult
 
+    /** The exe is already in the library (same canonical path); [game] is the existing entry. */
     public data class AlreadyAdded(val game: Game) : AddResult
 
+    /** The exe cannot be added; [reason] is a localized message for the user. */
     public data class Rejected(val reason: String) : AddResult
 }
 
@@ -57,6 +61,7 @@ public class GameLibrary internal constructor(
         scope.launch { load() }
     }
 
+    /** The game with [id], or null. */
     public fun find(id: String): Game? = _games.value?.firstOrNull { it.id == id }
 
     /** Expected cache location for [game]'s extracted cover icon. */
@@ -83,8 +88,12 @@ public class GameLibrary internal constructor(
      * Adds [exe]: checks it is a PE executable, hashes it, picks a title. A
      * game is its file, however the path to it is spelled: `/sdcard/…` and
      * `/storage/emulated/0/…` are the same game.
+     *
+     * [detectedAppId] is the Steam AppID the caller already knows (e.g. from
+     * an installed depot); a positive value wins over `steam_appid.txt`
+     * auto-detection. Null (default) keeps file detection.
      */
-    public suspend fun add(exe: File, rootDir: File? = null): AddResult {
+    public suspend fun add(exe: File, rootDir: File? = null, detectedAppId: Long? = null): AddResult {
         load()
         val path = withContext(io) { canonicalPath(exe) }
         _games.value?.firstOrNull { it.exePath == path }?.let { return AddResult.AlreadyAdded(it) }
@@ -123,7 +132,8 @@ public class GameLibrary internal constructor(
                         exeSha256 = sha256(exe),
                         exeSize = exe.length(),
                         arch = arch,
-                        detectedAppId = detectAppId(File(path).parentFile, root),
+                        detectedAppId =
+                        detectedAppId?.takeIf { it > 0 } ?: detectAppId(File(path).parentFile, root),
                         addedAt = System.currentTimeMillis(),
                         // A prefix of its own (12 §3.3): thin prefixes make that cheap.
                         prefixId = id,

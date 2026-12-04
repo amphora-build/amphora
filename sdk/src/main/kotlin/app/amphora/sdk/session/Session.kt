@@ -14,10 +14,12 @@ import kotlinx.serialization.Serializable
 public sealed interface LaunchTarget {
     public val title: String
 
+    /** A game from the library. */
     public data class Play(val game: Game) : LaunchTarget {
         override val title: String get() = game.title
     }
 
+    /** A program that ships with Wine (cmd, notepad, winecfg…). */
     public data class Tool(val tool: BuiltinTool) : LaunchTarget {
         override val title: String get() = tool.title
     }
@@ -36,10 +38,20 @@ public sealed interface LaunchTarget {
  *   starts, the session gets its own task instead.
  */
 public class LaunchPresentation(
-    /** ARGB the session window starts flooded with, continuing the host's own transition; no window animations. */
+    /**
+     * ARGB the session window starts flooded with, continuing the host's own
+     * transition; no window animations. Null (the default) uses the
+     * `Theme.Amphora.Session` window background and the SDK's enter animation.
+     */
     public val floodColor: Int? = null,
     hostActivity: Activity? = null,
-    /** Suspends right before the session activity starts, e.g. until the host's transition covers the screen. */
+    /**
+     * Suspends right before the session activity starts, e.g. until the host's
+     * transition covers the screen. It runs in the coroutine context of the
+     * [SessionController.launch] caller and has no built-in timeout: callers
+     * should bound it themselves (`withTimeout`) — a suspending block that
+     * never returns stalls the launch in `Launching` forever.
+     */
     public val awaitReadyToPresent: (suspend () -> Unit)? = null,
     /** When the user asked for the launch (wall clock); the session's timer counts from it. */
     public val launchStartedAt: Long? = null,
@@ -51,21 +63,34 @@ public class LaunchPresentation(
         get() = host?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
 }
 
+/** Where a live session is in its life. */
 @Serializable
-public enum class SessionPhase(public val label: String, @get:StringRes public val labelRes: Int) {
+public enum class SessionPhase(
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
+    public val label: String,
+    /** The localized form of [label]. */
+    @get:StringRes public val labelRes: Int,
+) {
     /** The session process is up; Wine has not shown its desktop yet. */
     Starting("Starting", R.string.amphora_session_phase_starting),
+
+    /** Wine's desktop is up; the session is usable. */
     Running("Running", R.string.amphora_session_phase_running),
+
+    /** Being ended. */
     Ending("Ending", R.string.amphora_session_phase_ending),
 }
 
 /** What a launch is doing before the session process takes over. */
 public enum class LaunchStep(
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
     public val label: String,
+    /** The localized form of [label]. */
     @get:StringRes public val labelRes: Int,
     /** Takes long enough to be worth explaining. */
     public val slow: Boolean = false,
 ) {
+    /** Resolving settings and planning the launch. */
     Planning("Preparing launch", R.string.amphora_launch_step_planning),
 
     /** Wine initializes the template prefix: once per installed runtime. */
@@ -79,6 +104,8 @@ public enum class LaunchStep(
 
     /** Fossilize replays saved or pooled pipelines into Turnip's shader cache. */
     Shaders("Preparing shaders", R.string.amphora_launch_step_shaders, slow = true),
+
+    /** The session spec is handed to the `:wine` process. */
     Starting("Starting session", R.string.amphora_launch_step_starting),
 }
 
@@ -90,23 +117,34 @@ public sealed interface SessionState {
     /** Between "launch" and the session process reporting in; [step] says what is being done. */
     public data class Launching(val title: String, val step: LaunchStep = LaunchStep.Planning) : SessionState
 
+    /** A session is running (or ending) in `:wine`; [session] describes it. */
     public data class Live(val session: LiveSession) : SessionState
 }
 
+/** A running session, as `sessions/current.json` last reported it. */
 public data class LiveSession(
     val id: String,
     val title: String,
+    /** The library game it plays; null for built-in tools. */
     val gameId: String?,
+    /** The `:wine` process id. */
     val pid: Int,
+    /** When the session process reported in (wall clock). */
     val startedAt: Long,
     val phase: SessionPhase,
     /** Wine desktop size, "1280x720", once it exists. */
     val desktop: String?,
+    /** Its session log (see [app.amphora.sdk.logs.LogStore]). */
     val logFile: File,
 )
 
 /** Deterministic cause of an abnormal session end; null when no known fatal signal was observed. */
-public enum class SessionProblem(public val label: String, @get:StringRes public val labelRes: Int) {
+public enum class SessionProblem(
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
+    public val label: String,
+    /** The localized form of [label]. */
+    @get:StringRes public val labelRes: Int,
+) {
     OutOfMemory("Killed by Android (out of memory)", R.string.amphora_problem_oom),
     NativeCrash("Engine or GPU driver crashed", R.string.amphora_problem_native_crash),
     Anr("Session stopped responding", R.string.amphora_problem_anr),
@@ -116,9 +154,11 @@ public enum class SessionProblem(public val label: String, @get:StringRes public
     VulkanFailed("Turnip Vulkan driver failed to initialize", R.string.amphora_problem_vulkan),
 }
 
+/** A session that ended: how long it ran, whether it reached the desktop, and why it failed. */
 public data class EndedSession(
     val id: String,
     val title: String,
+    /** The library game it played; null for built-in tools. */
     val gameId: String?,
     val startedAt: Long,
     val endedAt: Long,
@@ -128,17 +168,22 @@ public data class EndedSession(
     /** Non-null when OS exit metadata or a closed set of deterministic Wine fatal lines explains an abnormal end. */
     val problem: SessionProblem? = null,
 ) {
+    /** How long the session ran, in whole seconds. */
     val seconds: Long get() = ((endedAt - startedAt) / 1000).coerceAtLeast(0)
 }
 
+/** How [SessionController.launch] ended. */
 public sealed interface LaunchResult {
+    /** The session process was started; [warnings] are non-fatal things worth telling the user. */
     public data class Started(val sessionId: String, val warnings: List<String>) : LaunchResult
 
     /** Another session is running; end it first. */
     public data class Busy(val session: LiveSession) : LaunchResult
 
+    /** No runtime is installed; install one first. */
     public data object RuntimeNotReady : LaunchResult
 
+    /** The launch could not be prepared or started. */
     public data class Failed(val message: String) : LaunchResult
 }
 

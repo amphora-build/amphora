@@ -34,6 +34,7 @@ public data class EffectiveConfig(
     /** Shared cloud Fossilize cache mode: `sync`, `download`, or `off`. */
     val shaderCloud: String = "download",
 ) {
+    /** [env] as a name → value map. */
     public fun envMap(): Map<String, String> = env.associate { it.name to it.value }
 
     /** Copyable text for bug reports. */

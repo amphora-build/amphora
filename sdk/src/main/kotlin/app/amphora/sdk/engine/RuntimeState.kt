@@ -18,6 +18,7 @@ public sealed interface RuntimeState {
     public data class Missing(val artifact: RuntimeArtifact, val sideloaded: Boolean, val downloaded: Long) :
         RuntimeState
 
+    /** An install is running: [phase], progress [done] of [total], smoothed rate [bytesPerSecond]. */
     public data class Working(
         val artifact: RuntimeArtifact,
         val phase: InstallPhase,
@@ -30,12 +31,20 @@ public sealed interface RuntimeState {
         val fraction: Float get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
     }
 
+    /** Installed and checked; [runtime] is ready to launch. */
     public data class Ready(val runtime: InstalledRuntime) : RuntimeState
 
+    /** The last install failed; [error] says why. */
     public data class Failed(val artifact: RuntimeArtifact, val error: RuntimeError) : RuntimeState
 }
 
-public enum class InstallPhase(public val label: String, @get:StringRes public val labelRes: Int) {
+/** What an install is doing. */
+public enum class InstallPhase(
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
+    public val label: String,
+    /** The localized form of [label]. */
+    @get:StringRes public val labelRes: Int,
+) {
     Downloading("Downloading", R.string.amphora_phase_downloading),
     Verifying("Verifying", R.string.amphora_phase_verifying),
     Extracting("Extracting", R.string.amphora_phase_extracting),
@@ -56,6 +65,7 @@ public data class InstalledRuntime(val manifest: RuntimeManifest, val dir: File)
 public sealed interface RuntimeError {
     public val message: String
 
+    /** The localized explanation, for display to the user; [message] is the canonical English for logs. */
     public fun message(context: Context): String = message
 
     /** Connection problems; retrying resumes the download. */
@@ -70,6 +80,7 @@ public sealed interface RuntimeError {
             context.getString(R.string.amphora_err_runtime_integrity, expected.take(12), actual.take(12))
     }
 
+    /** Not enough free space for the archive and its extracted contents. */
     public data class Storage(val needed: Long, val available: Long) : RuntimeError {
         override val message: String get() = "Insufficient storage space"
 
@@ -79,5 +90,6 @@ public sealed interface RuntimeError {
     /** The archive or its manifest is malformed or does not match the recipe. */
     public data class Corrupt(override val message: String) : RuntimeError
 
+    /** Any other I/O failure while downloading or extracting. */
     public data class Io(override val message: String) : RuntimeError
 }

@@ -74,21 +74,35 @@ public data class DeviceInfo(
     }
 }
 
+/**
+ * The D4 device verdict for [DeviceInfo.support]. `reason` fields are canonical
+ * English for logs and tests; host UIs should display `reason(context)` (or
+ * `reasonRes`), which is localized.
+ */
 public sealed interface Support {
+    /** Adreno 8xx, or a device-verified Adreno 7xx (730/735/740/750). */
     public data object Supported : Support
 
+    /** An Adreno 7xx that should work in principle but has not been verified on a device. */
     public data class Untested(
+        /** Canonical English explanation, for logs and tests; UIs use [reasonRes]. */
         val reason: String,
+        /** The localized form of [reason]. */
         @get:StringRes val reasonRes: Int = R.string.amphora_device_adreno_7xx_untested,
     ) : Support {
+        /** The localized explanation, for display to the user. */
         public fun reason(context: Context): String = context.getString(reasonRes)
     }
 
+    /** The device cannot run the runtime. */
     public data class Unsupported(
+        /** Canonical English explanation, for logs and tests; UIs use [reasonRes] with [reasonArgs]. */
         val reason: String,
+        /** The localized form of [reason], formatted with [reasonArgs]. */
         @get:StringRes val reasonRes: Int,
         val reasonArgs: List<Any> = emptyList(),
     ) : Support {
+        /** The localized explanation, for display to the user. */
         @SuppressLint("StringFormatInvalid")
         public fun reason(context: Context): String = if (reasonArgs.isEmpty()) {
             context.getString(reasonRes)

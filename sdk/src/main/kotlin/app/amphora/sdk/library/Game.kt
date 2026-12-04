@@ -19,7 +19,10 @@ public data class Game(
     val exeSha256: String,
     val exeSize: Long,
     val arch: PeArch,
-    /** From steam_appid.txt next to the exe. */
+    /**
+     * The Steam AppID known before launch: passed to [GameLibrary.add] or read
+     * from `steam_appid.txt` next to the exe (explicitly passed wins).
+     */
     val detectedAppId: Long? = null,
     val addedAt: Long,
     val lastPlayedAt: Long? = null,
@@ -44,6 +47,7 @@ public data class Game(
     /** Game root directory mounted as drive `D:` so `../data` paths resolve inside `D:`. */
     val directory: File get() = rootPath?.let(::File) ?: inferRoot(File(exePath))
 
+    /** Shared helpers and the [DEFAULT_PREFIX] tools run in. */
     public companion object {
         /** The prefix built-in tools run in. */
         public const val DEFAULT_PREFIX: String = "default"
@@ -96,6 +100,7 @@ public data class Game(
 /** Machine type from the PE header. */
 @Serializable
 public enum class PeArch(
+    /** Canonical English machine name ("x64", "ARM64EC"), for logs and tests. */
     public val label: String,
     /** Runs without x86 translation. */
     public val native: Boolean,
@@ -112,9 +117,13 @@ public enum class PeArch(
  * quickest way to see the runtime work and to poke at a prefix.
  */
 public enum class BuiltinTool(
+    /** Canonical English name, for logs and tests; host UIs use [titleRes]. */
     public val title: String,
+    /** The localized form of [title]. */
     @get:StringRes public val titleRes: Int,
+    /** Canonical English description, for logs and tests; host UIs use [detailRes]. */
     public val detail: String,
+    /** The localized form of [detail]. */
     @get:StringRes public val detailRes: Int,
     /** Command line given to explorer /desktop. */
     public val command: List<String>,

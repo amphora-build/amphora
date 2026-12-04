@@ -1,6 +1,12 @@
 package app.amphora.sdk.library
 
+import app.amphora.sdk.engine.Component
+import app.amphora.sdk.engine.Recipe
+import app.amphora.sdk.engine.RuntimeArtifact
 import app.amphora.sdk.internal.AmphoraPaths
+import app.amphora.sdk.settings.EffectiveConfig
+import app.amphora.sdk.settings.SettingsRepository
+import app.amphora.sdk.settings.SettingsStore
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -115,6 +121,48 @@ class GameLibraryTest {
     }
 
     @Test
+    fun `a passed AppID is stored even without steam_appid and wins over it`() = runTest {
+        val dir = temp.newFolder("Games", "TeamFortress2")
+        val exe = File(dir, "hl2.exe").apply { writeBytes(pe()) }
+        val library = library(backgroundScope)
+
+        val added = library.add(exe, detectedAppId = 440L) as AddResult.Added
+        assertEquals(440L, added.game.detectedAppId)
+
+        File(dir, "steam_appid.txt").writeText("70\n")
+        val exe2 = File(dir, "tf2.exe").apply { writeBytes(pe()) }
+        val added2 = library.add(exe2, detectedAppId = 440L) as AddResult.Added
+        assertEquals(440L, added2.game.detectedAppId)
+    }
+
+    @Test
+    fun `a non-positive passed AppID falls back to steam_appid detection`() = runTest {
+        val dir = temp.newFolder("Games", "Portal")
+        File(dir, "steam_appid.txt").writeText("400\n")
+        val exe = File(dir, "portal.exe").apply { writeBytes(pe()) }
+        val library = library(backgroundScope)
+
+        val added = library.add(exe, detectedAppId = 0L) as AddResult.Added
+        assertEquals(400L, added.game.detectedAppId)
+    }
+
+    @Test
+    fun `a passed AppID resolves into the effective config`() = runTest {
+        val dir = temp.newFolder("Games", "TeamFortress2")
+        val exe = File(dir, "hl2.exe").apply { writeBytes(pe()) }
+        val paths = AmphoraPaths(temp.newFolder("files"), temp.newFolder("cache"), null)
+        val library = GameLibrary(paths, EmptyCoroutineContext, backgroundScope) { _, _ -> }
+
+        val added = library.add(exe, detectedAppId = 440L) as AddResult.Added
+
+        val repo = SettingsRepository(SettingsStore(paths, EmptyCoroutineContext), recipe())
+        val config = EffectiveConfig.build(repo.resolve(added.game), emptyMap(), added.game.detectedAppId)
+        assertEquals(440L, config.steamAppId)
+        assertEquals("440", config.envMap()["SteamAppId"])
+        assertEquals("440", config.envMap()["SteamGameId"])
+    }
+
+    @Test
     fun `the same file under another spelling of its path is the same game`() = runTest {
         val dir = temp.newFolder("storage", "Games")
         val exe = File(dir, "Game.exe").apply { writeBytes(pe()) }
@@ -161,6 +209,13 @@ class GameLibraryTest {
             _,
         ->
     }
+
+    private fun recipe() = Recipe(
+        format = Recipe.FORMAT,
+        id = "test",
+        runtime = RuntimeArtifact("runtime", "https://example.invalid/runtime.tar.gz", "0".repeat(64), 1, 1, 1),
+        components = setOf(Component.Wine),
+    )
 
     /** The least PeInfo takes for an x86_64 executable. */
     private fun pe(): ByteArray {

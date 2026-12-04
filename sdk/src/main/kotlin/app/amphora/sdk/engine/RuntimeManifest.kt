@@ -34,12 +34,17 @@ public data class RuntimeManifest(
     val files: Int,
     val bytes: Long,
 ) {
+    /** Manifest file name and schema constants. */
     public companion object {
+        /** The file's name at the runtime root. */
         public const val FILE_NAME: String = "amphora-runtime.json"
+
+        /** The manifest schema version this SDK reads. */
         public const val FORMAT: Int = 1
     }
 }
 
+/** The Wine build in the runtime: its version, our source commit, the upstream tag, and the DLL archs it holds. */
 @Serializable
 public data class WineInfo(val version: String, val commit: String, val upstreamTag: String, val archs: List<String>)
 
@@ -92,6 +97,7 @@ public data class WglInfo(
  */
 @Serializable
 public data class FexInfo(val version: String, val commit: String) {
+    /** Layout constants. */
     public companion object {
         /** Holds `Config.json`, relative to the runtime root. */
         public const val CONFIG_DIR: String = "share/fex-emu"

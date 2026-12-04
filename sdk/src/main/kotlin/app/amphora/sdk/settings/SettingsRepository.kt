@@ -20,6 +20,7 @@ public class SettingsRepository internal constructor(
     private val recipe: Recipe,
     private val context: Context? = null,
 ) {
+    /** The whole catalog, in display order. */
     public val specs: List<SettingSpec> get() = SettingsCatalog.all
 
     /** Global context: recipe default < user global. */
@@ -94,6 +95,7 @@ public class SettingsRepository internal constructor(
         store.updateGlobal { values -> if (ids == null) emptyMap() else values - ids.toSet() }
     }
 
+    /** Clears per-game values: all, or only [ids] (one setting, one group). */
     public suspend fun resetGame(game: Game, ids: Collection<String>? = null) {
         store.updateGame(game.id) { values -> if (ids == null) emptyMap() else values - ids.toSet() }
     }

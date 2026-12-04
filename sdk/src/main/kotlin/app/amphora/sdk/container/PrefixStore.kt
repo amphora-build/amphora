@@ -55,6 +55,7 @@ public data class PrefixRecord(
     }
 }
 
+/** What is on disk for one prefix, and its `C:\users` kept outside it (12 §3.3). */
 public data class PrefixInfo(
     val id: String,
     val dir: File,
@@ -134,6 +135,7 @@ public class PrefixStore internal constructor(
     /** One change to prefixes or the template at a time. */
     private val lock = Mutex()
 
+    /** What is on disk for prefix [id]: its record, real vs linked bytes, and its `C:\users`. */
     public suspend fun info(id: String): PrefixInfo = withContext(io) { inspect(id, templates.current()) }
 
     /** Every prefix on disk, and user data whose prefix was deleted; the default prefix first. */

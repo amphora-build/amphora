@@ -25,10 +25,15 @@ public enum class AppLanguage(public val tag: String) {
  * - Android 11–12 (API 30–32): persists the language tag in `noBackupFilesDir`
  *   (shared between the main and `:wine` processes), wraps contexts via [wrap],
  *   updates [Locale.setDefault], and recreates the activity.
+ *
+ * A host convenience helper, not an engine contract: a host that manages its
+ * own locale does not have to call this, but the SDK's own strings (error
+ * messages, `labelRes`) are localized through it.
  */
 public object AmphoraLocale {
     private const val FILE_NAME = "amphora-locale"
 
+    /** The language the user picked, or [AppLanguage.System]. */
     public fun current(context: Context): AppLanguage {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val locales =
@@ -39,6 +44,10 @@ public object AmphoraLocale {
         return languageForTag(readTag(context))
     }
 
+    /**
+     * Applies [language]: persists it (per platform, see above), recreates
+     * [activity], and takes effect in `:wine` on the next session.
+     */
     public fun set(activity: Activity, language: AppLanguage) {
         if (current(activity) == language) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -85,6 +94,7 @@ public object AmphoraLocale {
         return base.createConfigurationContext(config)
     }
 
+    /** Best-matching [AppLanguage] for a BCP 47 tag ("zh-Hans-CN" → [AppLanguage.SimplifiedChinese]). */
     public fun languageForTag(tag: String): AppLanguage = when {
         tag.isBlank() -> AppLanguage.System
         tag.lowercase(Locale.ROOT).startsWith("zh") -> AppLanguage.SimplifiedChinese

@@ -7,26 +7,32 @@ import app.amphora.sdk.engine.GameFix
 
 /** Which layer a value came from (13 §2, D15), lowest first. */
 public sealed interface ValueSource {
+    /** Canonical English name, for logs and tests; host UIs use [labelRes]. */
     public val label: String
 
+    /** The localized form of [label]. */
     @get:StringRes
     public val labelRes: Int
 
+    /** The recipe's default; the user did not change it. */
     public data object Default : ValueSource {
         override val label: String = "Recipe default"
         override val labelRes: Int = R.string.amphora_source_default
     }
 
+    /** The user's global value. */
     public data object Global : ValueSource {
         override val label: String = "Global setting"
         override val labelRes: Int = R.string.amphora_source_global
     }
 
+    /** A maintained per-game fix; [fix] says why and where it comes from. */
     public data class Fix(val fix: GameFix) : ValueSource {
         override val label: String = "Built-in game fix"
         override val labelRes: Int = R.string.amphora_source_fix
     }
 
+    /** The user's per-game value. */
     public data object Game : ValueSource {
         override val label: String = "Per-game override"
         override val labelRes: Int = R.string.amphora_source_game
@@ -76,8 +82,10 @@ public data class ResolvedSettings(
 ) {
     private val byId = items.associateBy { it.spec.id }
 
+    /** The resolved setting with [id]; every catalog id is present. */
     public operator fun get(id: String): ResolvedSetting = byId[id] ?: error("unknown setting $id")
 
+    /** The final value of setting [id]. */
     public fun value(id: String): String = get(id).value
 
     /** Whether [spec] should be shown, given visibleWhen conditions. */

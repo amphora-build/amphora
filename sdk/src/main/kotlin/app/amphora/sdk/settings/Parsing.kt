@@ -6,7 +6,9 @@ import app.amphora.sdk.R
 public data class Resolution(val width: Int, val height: Int) {
     override fun toString(): String = "${width}x$height"
 
+    /** Parsing and the `"screen"`/`"custom"` resolution modes. */
     public companion object {
+        /** `"1280x720"` → a [Resolution], or null for text that is not a sane size. */
         public fun parse(text: String): Resolution? {
             val match = Regex("""(\d{3,4})\s*[xX×]\s*(\d{3,4})""").matchEntire(text.trim()) ?: return null
             val r = Resolution(match.groupValues[1].toInt(), match.groupValues[2].toInt())

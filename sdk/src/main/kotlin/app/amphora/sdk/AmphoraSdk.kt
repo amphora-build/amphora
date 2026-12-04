@@ -51,6 +51,7 @@ public class AmphoraSdk private constructor(context: Context) {
 
     private val downloader = Downloader(userAgent(app), io)
 
+    /** The runtime the recipe pins: disk state, install progress, verification. */
     public val runtime: RuntimeManager =
         RuntimeManager(
             recipe = recipe,
@@ -63,6 +64,7 @@ public class AmphoraSdk private constructor(context: Context) {
             context = app,
         )
 
+    /** The settings catalog, the user's global and per-game layers, and resolution (13 §2). */
     public val settings: SettingsRepository = SettingsRepository(SettingsStore(paths, io), recipe, context = app)
 
     /** Wine Mono for .NET Framework programs: optional, installed on demand, outside the runtime. */
@@ -78,6 +80,7 @@ public class AmphoraSdk private constructor(context: Context) {
             onChanged = { prefixes.syncMono() },
         )
 
+    /** Wine prefixes: inspect, reset and delete; building one is part of launching (12 §3.3). */
     public val prefixes: PrefixStore =
         PrefixStore(
             paths,
@@ -88,6 +91,7 @@ public class AmphoraSdk private constructor(context: Context) {
             mono = { mono.installedDir() },
         )
 
+    /** The games the user added. */
     public val library: GameLibrary =
         GameLibrary(paths, io, scope, sessionBusy = { sessions.isBusy() }, context = app) { game, remaining ->
             settings.forget(game.id)
@@ -99,8 +103,10 @@ public class AmphoraSdk private constructor(context: Context) {
             }
         }
 
+    /** One log per session: Wine's output plus `amphora:` lines from the SDK. */
     public val logs: LogStore = LogStore(app, paths, io)
 
+    /** Starts, watches and ends sessions; there is at most one ([SessionController.state]). */
     public val sessions: SessionController =
         SessionController(
             context = app,
@@ -139,6 +145,7 @@ public class AmphoraSdk private constructor(context: Context) {
         DeviceProbe.probe(app, paths.root)
     }
 
+    /** Entry point: [get]. */
     public companion object {
         private const val RECIPE_ASSET = "amphora/recipe.json"
 
@@ -147,6 +154,10 @@ public class AmphoraSdk private constructor(context: Context) {
         @Volatile
         private var instance: AmphoraSdk? = null
 
+        /**
+         * The process-wide instance, created on first call. Must not be called
+         * from the `:wine` session process.
+         */
         public fun get(context: Context): AmphoraSdk = instance ?: synchronized(this) {
             instance ?: AmphoraSdk(context).also { instance = it }
         }

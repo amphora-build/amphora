@@ -79,6 +79,8 @@ sample = 第二宿主：只依赖 :sdk（不依赖 :ui），纯 View
 | 合并权限 | `INTERNET`、`ACCESS_NETWORK_STATE`（runtime 下载、DNS）、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS`、`VIBRATE`（手柄震动）。`POST_NOTIFICATIONS` 的运行时请求由宿主做，不授权时服务照常运行、只是通知不显示 |
 | 宿主自己的权限 | 游戏在共享存储里时宿主要声明并引导授予 `MANAGE_EXTERNAL_STORAGE`（Wine 要真实路径，D: 映射游戏目录）；SDK 不声明 |
 | 其他清单项 | `ShaderUploadJobService`（JobScheduler）和 `LogFileProvider`（authority `${applicationId}.amphora.logs`，按应用 ID 区分，不会冲突） |
+| JobScheduler ID | 预编译着色器上传走 `ShaderUploadJobService`：API 34+ 用命名空间 `amphora_shader_upload`，job ID 是 gameId 哈希全 32 位；API 31–33 落在保留段 `0x414D0000..0x414DFFFF`（`'A''M' << 16`），宿主自己的 job 不得使用该段 |
+| 传递依赖与体积 | `amphora-sdk` 的 POM 传递依赖 `amphora-ui` 与 Compose（会话内菜单/HUD/虚拟手柄由 SDK 画，暂不拆出，D1）：宿主继承 `Theme.Amphora.Session` 与 Compose 运行时体积 |
 | 设备与 ABI | 只有 `arm64-v8a`，`minSdk 31`，Adreno 7xx/8xx（D4）；同时只有一个会话（wineandroid 驱动每台设备绑一个 socket） |
 | 备份 | runtime 和前缀以 GB 计，宿主应排除备份（`:app` 和 `:sample` 都用 `data_extraction_rules.xml` 全部排除） |
 

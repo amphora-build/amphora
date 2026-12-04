@@ -59,6 +59,8 @@ jobs:
         run: |
           ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal
           ./gradlew --console=plain :sample:assembleDebug -Pamphora.sample.useMavenLocal=true
+          # R8-minified release against the published AAR (G1: shrink must keep the SDK whole).
+          ./gradlew --console=plain :sample:assembleRelease -Pamphora.sample.useMavenLocal=true
 
       - name: Upload reports
         if: failure()
