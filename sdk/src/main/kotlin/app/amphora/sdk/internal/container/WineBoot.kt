@@ -74,15 +74,46 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
      * wineboot once it finds Mono: install `support\winemono-support.msi`
      * from the Mono directory. Prefixes are copies of a template built before
      * Mono was installed, so this runs once per prefix instead.
+     *
+     * `addons/mono/<ver>/` is extracted read-only so prefixes can safely share
+     * it, but Wine's `msiexec` copies the `.msi` to `C:\windows\Installer\`
+     * preserving `FILE_ATTRIBUTE_READONLY` and then fails `MSI_OpenDatabaseW`
+     * with `0x80030005` (`STG_E_ACCESSDENIED`, exit 1627 / 91). Stage a
+     * writable copy of `support/` (~1.4 MiB) in `C:\windows\temp` for the
+     * install and remove it afterwards.
      */
     override suspend fun installMonoSupport(prefix: File, runtime: InstalledRuntime, log: File) {
         log.parentFile?.mkdirs()
-        val args = listOf("msiexec.exe", "/i", MONO_SUPPORT_MSI, "/qn")
-        val code = runCommand(prefix, runtime, args, MONO_TIMEOUT_MS, "msiexec", log)
-        if (code != 0) {
-            throw IOException(
-                context.sdkString(R.string.amphora_err_msiexec_exit, "msiexec exited with code $code", code),
-            )
+        val supportSrc = File(prefix, MONO_SUPPORT_DIR)
+        val stageDir = File(prefix, MONO_SUPPORT_STAGE)
+        stageDir.deleteRecursively()
+        try {
+            if (!stageDir.mkdirs()) throw IOException("cannot create $stageDir")
+            supportSrc.listFiles().orEmpty().forEach { src ->
+                if (!src.isFile) return@forEach
+                val dst = File(stageDir, src.name)
+                src.copyTo(dst, overwrite = true)
+                dst.setWritable(true, true)
+                if (src.canExecute()) dst.setExecutable(true, true)
+            }
+            val args = listOf("msiexec.exe", "/i", MONO_SUPPORT_STAGE_MSI, "/qn")
+            val code =
+                runCommand(
+                    prefix,
+                    runtime,
+                    args,
+                    MONO_TIMEOUT_MS,
+                    "msiexec",
+                    log,
+                    wineDebug = "fixme-all,warn+msi,err+msi",
+                )
+            if (code != 0) {
+                throw IOException(
+                    context.sdkString(R.string.amphora_err_msiexec_exit, "msiexec exited with code $code", code),
+                )
+            }
+        } finally {
+            stageDir.deleteRecursively()
         }
     }
 
@@ -93,6 +124,7 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
         timeoutMs: Long,
         what: String,
         log: File,
+        wineDebug: String = "fixme-all",
     ): Int {
         paths.home.mkdirs()
         paths.tmp.mkdirs()
@@ -101,7 +133,7 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
                 mapOf(
                     // Menu entries and file associations mean nothing here.
                     "WINEDLLOVERRIDES" to "winemenubuilder.exe=d",
-                    "WINEDEBUG" to "fixme-all",
+                    "WINEDEBUG" to wineDebug,
                     // Keep headless registry updates independent of the device locale;
                     // sessions apply the effective locale via LC_ALL / LANG.
                     "LC_ALL" to "en_US.UTF-8",
@@ -169,7 +201,9 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
         const val BOOT_TIMEOUT_MS = 300_000L
         const val VERSION_TIMEOUT_MS = 60_000L
         const val MONO_TIMEOUT_MS = 120_000L
-        const val MONO_SUPPORT_MSI = "C:\\windows\\mono\\mono-2.0\\support\\winemono-support.msi"
+        const val MONO_SUPPORT_DIR = "drive_c/windows/mono/mono-2.0/support"
+        const val MONO_SUPPORT_STAGE = "drive_c/windows/temp/winemono-support"
+        const val MONO_SUPPORT_STAGE_MSI = "C:\\windows\\temp\\winemono-support\\winemono-support.msi"
         const val SERVER_TIMEOUT_MS = 60_000L
         const val KILL_TIMEOUT_MS = 5_000L
     }

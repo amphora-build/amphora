@@ -22,7 +22,7 @@
   - **`setFrameTimeline` 判决**：暂不引入（见 [`research/12-REWRITE-DESIGN.md`](research/12-REWRITE-DESIGN.md) §3.1）。
 - **云着色器信任模型**：`amphora-cache` `651034b` 离线 Ed25519 签名全部 14 个线上池，`:sdk` `469fe9c` 客户端验签 + 计费网络 4 MiB 保护 + API 34+ JobScheduler namespace + 安全默认 `download`。FTL `20261205-070850-ed25519-mono`（S24 `e1q`/34）实测 `ShaderCacheCloudTest#runLiveCloudCacheEndToEnd` 通过：直连 `https://cache.amphora.build` 验签下载 `1,107,222 B`（1,133 ms）→ 预热 `315/315`（1,005 ms）→ 实跑新增编译 **`0 B`** + `off` 零请求 + 上传调度正常。
 - **M4 SDK 可嵌入**：`publishToMavenLocal` 发 `app.amphora:amphora-{ui,sdk}:0.1.3-SNAPSHOT`，CI 已加 `:sample:assembleDebug -Pamphora.sample.useMavenLocal=true` 门禁，且 **FTL `20261205-071626-sample-aar`**（Galaxy S24 `e1q`/34）实测消费 `~/.m2` AAR 构建的独立零 `:ui` 宿主 `:sample` **1/1 PASS（88.9 s）**：在线装 `m3.22` + 启动 Wine Notepad 至 `Running` + 干净退出返回 `SampleActivity`。
-- **前缀重建注册表保留 & Wine Mono 10.4.1**：`bb195db` 落地纯 Kotlin `WineRegistry` v2 三方差异重放（自动重建保留游戏写入的 `Software\...` 与 `Wow6432Node` 键，隔离 Wine/OS 键，手动 `reset()` 仍全清）；Wine Mono `10.4.1` 实机验证（`20261205-070850-ed25519-mono`）完成 WineHQ 下载 / SHA-256 / `@LongLink` 解包（236.2 MB，14.5 s）/ 符号链接与卸载，`winemono-support.msi` `msiexec` 退出码 91（`1627`）排查中。
+- **前缀重建注册表保留 & Wine Mono 10.4.1**：`bb195db` 落地纯 Kotlin `WineRegistry` v2 三方差异重放（自动重建保留游戏写入的 `Software\...` 与 `Wow6432Node` 键，隔离 Wine/OS 键，手动 `reset()` 仍全清）；Wine Mono `10.4.1` 实机全链路验证通过（FTL Galaxy S24 `20261205-072922-mono-msi-fix`）：WineHQ 下载 / SHA-256 / `@LongLink` 解包（236.2 MB，17.6 s）/ 符号链接 / `winemono-support.msi` 静默注册（暂存可写副本修复只读 `.msi` `STG_E_ACCESSDENIED`，产出 `mscorlib.dll` 桩 + `.NETFramework` + `XNA\Framework\v4.0` 注册表）及 `sdk.mono.remove()` 清理全绿。
 - **待本地真机补测项**：Y700 纯净 `m3.22` 41 项全量与拔电瓦数、实体手柄外设、触摸软键盘与拼音输入。
 
 ## 里程碑 1：Bionic 构建 + 出画（完成，2026-11-15 更新）

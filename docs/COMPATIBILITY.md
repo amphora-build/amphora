@@ -1,6 +1,6 @@
 # 兼容性矩阵（按引擎）
 
-> 结论（2026-12-05）：Y700（Adreno 830）上已实测 **15 款**真游戏 / 真负载基准（另有 AIO 合成测试）；下面的队列再补 12 款，合计 27 款，覆盖 Unity、Unreal Engine 5、RE Engine、Godot 4（C#）、.NET、商业 DX11/DX12 与 DDraw / D3D9 / OpenGL。**唯一的引擎级阻塞是 .NET Framework 程序缺 Wine Mono**（经典 osu!），已由按需组件 Wine Mono `10.4.1` 解决：FTL Galaxy S24（`20261205-070850-ed25519-mono`）已验证 WineHQ 下载 / SHA-256 / `@LongLink` 解包 / 符号链接与卸载，`winemono-support.msi` `msiexec` 退出码 91（`1627`）排查中，osu! 复测待该项修复。其余问题都限于单个游戏，有按游戏修正（`recipe.json` `fixes`）或已在 runtime 修掉。
+> 结论（2026-12-05）：Y700（Adreno 830）上已实测 **15 款**真游戏 / 真负载基准（另有 AIO 合成测试）；下面的队列再补 12 款，合计 27 款，覆盖 Unity、Unreal Engine 5、RE Engine、Godot 4（C#）、.NET、商业 DX11/DX12 与 DDraw / D3D9 / OpenGL。**唯一的引擎级阻塞是 .NET Framework 程序缺 Wine Mono**（经典 osu!），已由按需组件 Wine Mono `10.4.1` 解决：FTL Galaxy S24（`20261205-072922-mono-msi-fix`）全链路通过 WineHQ 下载 / SHA-256 / `@LongLink` 解包 / 符号链接 / `winemono-support.msi` 注册（`mscorlib.dll` 桩 + `.NETFramework` + `XNA\Framework\v4.0`）与卸载，待经典 osu! 实机复测。其余问题都限于单个游戏，有按游戏修正（`recipe.json` `fixes`）或已在 runtime 修掉。
 >
 > 数据全部来自 [`TRACKING.md`](TRACKING.md) 里的实测记录；这里只做按引擎的归档，不新增证据。新结果先进 `TRACKING.md`，再同步到这里。
 
