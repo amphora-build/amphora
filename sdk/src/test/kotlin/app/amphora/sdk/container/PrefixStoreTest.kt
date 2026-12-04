@@ -18,6 +18,7 @@ import app.amphora.sdk.internal.container.PrefixMonoSetup
 import app.amphora.sdk.internal.container.PrefixVersionSetter
 import app.amphora.sdk.internal.container.PrepareStep
 import app.amphora.sdk.internal.container.TemplateRecord
+import app.amphora.sdk.internal.container.WineRegistry
 import app.amphora.sdk.internal.container.linkDirect3d
 import app.amphora.sdk.internal.container.linkFonts
 import app.amphora.sdk.internal.container.linkIdenticalFiles
@@ -158,7 +159,7 @@ class PrefixStoreTest {
             assertEquals(path, File(runtime.dir, source).canonicalFile, file.canonicalFile)
             assertFalse("$path is a relative link", Files.readSymbolicLink(file.toPath()).isAbsolute)
         }
-        assertEquals("REGEDIT4 system", File(dir, "system.reg").readText())
+        assertEquals(systemReg(1), File(dir, "system.reg").readText())
         assertEquals("[windows]", File(dir, "drive_c/windows/win.ini").readText())
         assertEquals(
             "C: is this prefix's",
@@ -244,7 +245,7 @@ class PrefixStoreTest {
         assertEquals("level 7", File(paths.userdata("g1"), "steamuser/Documents/save.dat").readText())
 
         store.prepare("g1", runtime, defaultMounts)
-        assertEquals("REGEDIT4 system", File(dir, "system.reg").readText())
+        assertEquals(systemReg(1), File(dir, "system.reg").readText())
         assertEquals("level 7", File(dir, "drive_c/users/steamuser/Documents/save.dat").readText())
         assertTrue("the runtime is untouched", File(runtime.dir, "lib/wine/aarch64-windows/kernel32.dll").isFile)
     }
@@ -281,7 +282,7 @@ class PrefixStoreTest {
         assertEquals(listOf(PrepareStep.Template, PrepareStep.Prefix), steps)
         assertEquals(2, wine.runs)
         assertEquals("the old template is gone", listOf("test-2"), paths.templates.list()!!.toList())
-        assertEquals("REGEDIT4 system", File(dir, "system.reg").readText())
+        assertEquals(systemReg(1), File(dir, "system.reg").readText())
         assertEquals(
             File(next.dir, "lib/wine/aarch64-windows/kernel32.dll").canonicalFile,
             File(dir, "drive_c/windows/system32/kernel32.dll").canonicalFile,
@@ -300,8 +301,165 @@ class PrefixStoreTest {
         store.prepare("g1", runtime, defaultMounts)
 
         assertEquals(2, wine.runs)
-        assertEquals("REGEDIT4 system", File(dir, "system.reg").readText())
+        assertEquals(systemReg(1), File(dir, "system.reg").readText())
     }
+
+    @Test
+    fun `a stale-prefix rebuild replays game registry keys, and the new template still wins`() = runTest {
+        val store = store()
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        assertTrue(File(dir, WineRegistry.BASELINE_FILE).isFile)
+
+        // What a game writes: its own vendor keys in both views, extra values
+        // into a template vendor key, and keys Wine and the OS own, which must
+        // never be replayed.
+        File(dir, "system.reg").appendText(
+            """
+            |[Software\\Capcom\\SF6] 2
+            |"Installed"="yes"
+            |"Renderer"="vulkan"
+            |[Software\\Capcom\\DMC5] 2
+            |"Serial"="ABCD-1234"
+            |[Software\\Wine\\Private] 2
+            |"x"="y"
+            |[Software\\Classes\\CLSID\\{game}] 2
+            |@="noise"
+            |[Software\\Microsoft\\Windows NT\\CurrentVersion\\GDR] 2
+            |"x"="y"
+            |[System\\CurrentControlSet\\Game] 2
+            |"x"="y"
+            |
+            """.trimMargin() + "\n",
+        )
+        File(dir, "user.reg").appendText(
+            "\n[Software\\\\Wow6432Node\\\\Unigine\\\\Heaven] 2\n\"Preset\"=\"high\"\n",
+        )
+
+        wine.generation = 2
+        File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+        store.prepare("g1", runtime, defaultMounts)
+
+        val system = WineRegistry.parse(File(dir, "system.reg").readText())
+        val sf6 = regSection(system, "Software\\Capcom\\SF6")!!
+        assertEquals("the game's own change wins", "vulkan", szOf(sf6, "renderer"))
+        assertEquals("what the game did not touch follows the new template", "pack2", szOf(sf6, "texture"))
+        assertEquals("yes", szOf(sf6, "installed"))
+        assertEquals("ABCD-1234", szOf(regSection(system, "Software\\Capcom\\DMC5"), "serial"))
+        for (
+        gone in listOf(
+            "Software\\Wine\\Private",
+            "Software\\Classes\\CLSID\\{game}",
+            "Software\\Microsoft\\Windows NT\\CurrentVersion\\GDR",
+            "System\\CurrentControlSet\\Game",
+        )
+        ) {
+            assertNull(gone, regSection(system, gone))
+        }
+        assertEquals(
+            "the OS's own key stays the template's",
+            "Microsoft Windows 10",
+            szOf(regSection(system, "Software\\Microsoft\\Windows NT\\CurrentVersion"), "productname"),
+        )
+        val user = WineRegistry.parse(File(dir, "user.reg").readText())
+        assertEquals("high", szOf(regSection(user, "Software\\Wow6432Node\\Unigine\\Heaven"), "preset"))
+
+        // The baseline was rewritten from the new template's scope.
+        val scope =
+            WineRegistry.decodeBaseline(File(dir, WineRegistry.BASELINE_FILE).readText())
+                .scope("system.reg")!!
+        assertEquals("dx12", szString(scope["software\\capcom\\sf6"]?.get("renderer")))
+        assertEquals(2, wine.runs)
+    }
+
+    @Test
+    fun `a pre-baseline prefix replays vendor keys via the two-way fallback`() = runTest {
+        val store = store()
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        assertTrue(File(dir, WineRegistry.BASELINE_FILE).delete())
+
+        File(dir, "system.reg").appendText(
+            """
+            |[Software\\Capcom\\SF6] 2
+            |"Installed"="yes"
+            |[Software\\Capcom\\SF6\\DLC] 2
+            |"Id"=dword:0000002a
+            |[Software\\Microsoft\\Xbox\\Games] 2
+            |"Id"="1"
+            |[Software\\Wine\\Private] 2
+            |"x"="y"
+            |
+            """.trimMargin() + "\n",
+        )
+        File(dir, "user.reg").appendText(
+            "\n[Software\\\\Wow6432Node\\\\Unigine\\\\Heaven] 2\n\"Preset\"=\"high\"\n",
+        )
+
+        wine.generation = 2
+        File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+        store.prepare("g1", runtime, defaultMounts)
+
+        val system = WineRegistry.parse(File(dir, "system.reg").readText())
+        // A whole section that exists in the new template is template noise: the
+        // game's extra values there cannot be told apart without a baseline.
+        val sf6 = regSection(system, "Software\\Capcom\\SF6")!!
+        assertNull(szOf(sf6, "installed"))
+        assertEquals("dx12", szOf(sf6, "renderer"))
+        assertNotNull(regSection(system, "Software\\Capcom\\SF6\\DLC"))
+        for (gone in listOf("Software\\Microsoft\\Xbox\\Games", "Software\\Wine\\Private")) {
+            assertNull(gone, regSection(system, gone))
+        }
+        val user = WineRegistry.parse(File(dir, "user.reg").readText())
+        assertEquals("high", szOf(regSection(user, "Software\\Wow6432Node\\Unigine\\Heaven"), "preset"))
+    }
+
+    @Test
+    fun `reset throws the game's registry keys away with the prefix`() = runTest {
+        val store = store()
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        File(dir, "system.reg").appendText("\n[Software\\\\Capcom\\\\DMC5] 2\n\"Serial\"=\"ABCD\"\n")
+
+        store.reset("g1")
+        store.prepare("g1", runtime, defaultMounts)
+
+        val system = WineRegistry.parse(File(dir, "system.reg").readText())
+        assertNull(regSection(system, "Software\\Capcom\\DMC5"))
+    }
+
+    @Test
+    fun `a corrupt registry or baseline never fails a rebuild`() = runTest {
+        val store = store()
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        File(dir, "system.reg").writeText("this is not a registry file")
+        File(dir, WineRegistry.BASELINE_FILE).writeText("{corrupt")
+        File(dir, "user.reg").appendText("\n[Software\\\\Unigine\\\\Heaven] 2\n\"Preset\"=\"high\"\n")
+
+        wine.generation = 2
+        File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+        store.prepare("g1", runtime, defaultMounts)
+
+        assertEquals(
+            "the template's clean copy wins over a corrupt file",
+            systemReg(2),
+            File(dir, "system.reg").readText(),
+        )
+        val user = WineRegistry.parse(File(dir, "user.reg").readText())
+        assertEquals(
+            "a corrupt baseline still falls back",
+            "high",
+            szOf(regSection(user, "Software\\Unigine\\Heaven"), "preset"),
+        )
+    }
+
+    private fun regSection(file: WineRegistry.RegistryFile, path: String): WineRegistry.RegistrySection? =
+        file.sections.find { it.components.joinToString("\\").equals(path, ignoreCase = true) }
+
+    private fun valueOf(section: WineRegistry.RegistrySection?, name: String): WineRegistry.RegistryValue? =
+        section?.values?.get(name.lowercase())?.value
+
+    private fun szOf(section: WineRegistry.RegistrySection?, name: String): String? = szString(valueOf(section, name))
+
+    private fun szString(value: WineRegistry.RegistryValue?): String? =
+        value?.data?.toString(Charsets.UTF_16LE)?.removeSuffix("\u0000")
 
     @Test
     fun `a prefix Wine filled itself is replaced, and its users are kept`() = runTest {
@@ -387,7 +545,7 @@ class PrefixStoreTest {
 
         assertTrue(after.initialized)
         assertFalse(after.stale)
-        assertEquals("registry, timestamp, win.ini and the record", 6, after.files)
+        assertEquals("registry, timestamp, win.ini and the records", 7, after.files)
         // System files, fonts, C:, Z:, D: and users.
         assertEquals(SYSTEM_FILES.size + FONT_FILES.size + 4, after.links)
         assertEquals(paths.userdata("g1"), after.userdata)
@@ -664,7 +822,7 @@ class PrefixStoreTest {
         // Linked right away by a sync (no runtime needed); the support package waits for the next prepare.
         mono = fakeMono("10.5.0")
         store.syncMono()
-        assertEquals(mono!!.canonicalFile, File(g1, PrefixStore.MONO_LINK).canonicalFile)
+        assertEquals(mono.canonicalFile, File(g1, PrefixStore.MONO_LINK).canonicalFile)
         assertEquals(listOf("g1", "g2"), setups)
         store.prepare("g1", runtime, defaultMounts)
         assertEquals(listOf("g1", "g2", "g1"), setups)
@@ -779,6 +937,9 @@ class PrefixStoreTest {
         var failure: String? = null
         var fontsAtInit: Set<String> = emptySet()
 
+        /** Which "version" of the registry Wine writes; bumping it simulates a template update. */
+        var generation = 1
+
         override suspend fun initialize(prefix: File, runtime: InstalledRuntime, log: File) {
             runs++
             fontsAtInit =
@@ -792,9 +953,9 @@ class PrefixStoreTest {
             for ((path, source) in SYSTEM_FILES) {
                 File(runtime.dir, source).copyTo(File(prefix, path).apply { parentFile!!.mkdirs() })
             }
-            File(prefix, "system.reg").writeText("REGEDIT4 system")
-            File(prefix, "user.reg").writeText("REGEDIT4 user")
-            File(prefix, "userdef.reg").writeText("REGEDIT4 userdef")
+            File(prefix, "system.reg").writeText(systemReg(generation))
+            File(prefix, "user.reg").writeText(userReg(generation))
+            File(prefix, "userdef.reg").writeText(USERDEF_REG)
             File(prefix, ".update-timestamp").writeText("1794516340\n")
             File(prefix, "drive_c/windows/win.ini").writeText("[windows]")
             for (dir in listOf("steamuser/Documents", "steamuser/Saved Games", "Public")) {
@@ -810,6 +971,51 @@ class PrefixStoreTest {
 
     private companion object {
         const val RUNTIME = "amphora-wine-11.0-test"
+
+        /** A `system.reg` like Wine writes it; [generation] marks the template "version". */
+        fun systemReg(generation: Int) = """WINE REGISTRY Version 2
+;; All keys relative to \\Machine
+
+#arch=win64
+[Software\\Wine] 1700000000
+#time=1dc9a1c8a2c3bb0
+"Version"="11.0"
+
+[Software\\Microsoft\\Windows NT\\CurrentVersion] 1700000000
+#time=1dc9a1c8a2c3bb0
+"ProductName"="Microsoft Windows 10"
+"CurrentBuild"="19045"
+
+[Software\\Capcom\\SF6] 1700000000
+#time=1dc9a1c8a2c3bb0
+"Renderer"="dx${10 + generation}"
+"Texture"="pack$generation"
+
+[System\\CurrentControlSet] 1700000000
+#time=1dc9a1c8a2c3bb0
+"Start"=dword:00000002
+"""
+
+        fun userReg(generation: Int) = """WINE REGISTRY Version 2
+;; All keys relative to \\User\\S-1-5-21-test
+
+#arch=win64
+[Software\\Wine] 1700000000
+#time=1dc9a1c8a2c3bb0
+"Theme"="dark"
+
+[Environment] 1700000000
+#time=1dc9a1c8a2c3bb0
+"WINEARCH"="win64"
+
+[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion] 1700000000
+#time=1dc9a1c8a2c3bb0
+"BuildGuid"="build-$generation"
+"""
+
+        val USERDEF_REG = """WINE REGISTRY Version 2
+;; All keys relative to \\User\\.Default
+"""
 
         /** Prefix path → the runtime file Wine copies there. */
         val SYSTEM_FILES =
