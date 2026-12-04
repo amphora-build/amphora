@@ -4,7 +4,7 @@
   "shaderCacheUrl": "https://cache.amphora.build",
   "runtime": {
     "name": "amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774",
-    "url": "https://github.com/amphora-dev/amphora-engine/releases/download/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774.tar.xz",
+    "url": "https://github.com/amphora-build/amphora-engine/releases/download/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774/amphora-wine-11.0-ef4ea8d32f17-fex-727948a-gfx-9c31f774.tar.xz",
     "sha256": "c3bb34eb8df43a6223c19e4bb8c27dd78a1d3f1f912921974e4225f378675b8b",
     "size": 86259176,
     "files": 1801,
