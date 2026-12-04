@@ -35,6 +35,10 @@ internal const val SDK_TARGET = 36
 // VibratorManager, and ASurfaceControl_acquire / setEnableBackPressure.
 internal const val SDK_MIN = 31
 
+// Maven coordinates of the published AARs; the version follows :app's versionName.
+internal const val PUBLISH_GROUP = "app.amphora"
+internal const val PUBLISH_VERSION = "0.1.3-SNAPSHOT"
+
 internal val Project.libs: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
 

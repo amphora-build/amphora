@@ -21,6 +21,10 @@ gradlePlugin {
             id = "amphora.android.library"
             implementationClass = "app.amphora.buildlogic.AndroidLibraryConventionPlugin"
         }
+        register("androidPublishing") {
+            id = "amphora.android.publishing"
+            implementationClass = "app.amphora.buildlogic.AndroidPublishingConventionPlugin"
+        }
         register("androidCompose") {
             id = "amphora.android.compose"
             implementationClass = "app.amphora.buildlogic.AndroidComposeConventionPlugin"
