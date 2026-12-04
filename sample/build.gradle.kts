@@ -20,8 +20,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            testProguardFile("proguard-androidTest.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    if (providers.gradleProperty("amphora.sample.testRelease").orNull == "true") {
+        testBuildType = "release"
     }
 }
 
