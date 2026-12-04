@@ -7,6 +7,7 @@ import android.view.Display
 import app.amphora.sdk.container.PrefixStore
 import app.amphora.sdk.engine.DeviceInfo
 import app.amphora.sdk.engine.DeviceProbe
+import app.amphora.sdk.engine.MonoManager
 import app.amphora.sdk.engine.Recipe
 import app.amphora.sdk.engine.RuntimeManager
 import app.amphora.sdk.internal.AmphoraJson
@@ -48,13 +49,15 @@ public class AmphoraSdk private constructor(context: Context) {
     /** The single combination of runtime and fixes this build runs (12 §2.1). */
     public val recipe: Recipe = loadRecipe(app)
 
+    private val downloader = Downloader(userAgent(app), io)
+
     public val runtime: RuntimeManager =
         RuntimeManager(
             recipe = recipe,
             paths = paths,
             scope = scope,
             io = io,
-            downloader = Downloader(userAgent(app), io),
+            downloader = downloader,
             installer = RuntimeInstaller(paths.runtimes),
             sessionBusy = { sessions.isBusy() },
             context = app,
@@ -62,8 +65,28 @@ public class AmphoraSdk private constructor(context: Context) {
 
     public val settings: SettingsRepository = SettingsRepository(SettingsStore(paths, io), recipe, context = app)
 
+    /** Wine Mono for .NET Framework programs: optional, installed on demand, outside the runtime. */
+    public val mono: MonoManager =
+        MonoManager(
+            artifact = recipe.mono,
+            paths = paths,
+            scope = scope,
+            io = io,
+            downloader = downloader,
+            sessionBusy = { sessions.isBusy() },
+            context = app,
+            onChanged = { prefixes.syncMono() },
+        )
+
     public val prefixes: PrefixStore =
-        PrefixStore(paths, recipe, io, context = app, sessionBusy = { sessions.isBusy() })
+        PrefixStore(
+            paths,
+            recipe,
+            io,
+            context = app,
+            sessionBusy = { sessions.isBusy() },
+            mono = { mono.installedDir() },
+        )
 
     public val library: GameLibrary =
         GameLibrary(paths, io, scope, sessionBusy = { sessions.isBusy() }, context = app) { game, remaining ->

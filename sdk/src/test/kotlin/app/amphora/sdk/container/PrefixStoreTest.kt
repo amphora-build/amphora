@@ -14,6 +14,7 @@ import app.amphora.sdk.internal.AmphoraPaths
 import app.amphora.sdk.internal.container.DriveMount
 import app.amphora.sdk.internal.container.PrefixDrives
 import app.amphora.sdk.internal.container.PrefixInitializer
+import app.amphora.sdk.internal.container.PrefixMonoSetup
 import app.amphora.sdk.internal.container.PrefixVersionSetter
 import app.amphora.sdk.internal.container.PrepareStep
 import app.amphora.sdk.internal.container.TemplateRecord
@@ -600,6 +601,137 @@ class PrefixStoreTest {
             store.prepare("g1", runtime, defaultMounts, windowsVersion = "win7")
             assertEquals(listOf("win7", "winxp", "win10", "win7"), applied)
         }
+
+    @Test
+    fun `without Wine Mono a prefix has no mono link and its setup never runs`() = runTest {
+        val setups = ArrayList<String>()
+        val store = monoStore({ null }) { prefix, _, _ -> setups += prefix.name }
+
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        store.syncMono()
+
+        val link = File(dir, PrefixStore.MONO_LINK).toPath()
+        assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS))
+        assertFalse(File(dir, "drive_c/windows/mono").exists())
+        assertFalse(File(dir, PrefixStore.MONO_FILE).exists())
+        assertEquals(emptyList<String>(), setups)
+    }
+
+    @Test
+    fun `installed Wine Mono is linked where mscoree looks, and its support package registered once`() = runTest {
+        val mono = fakeMono("10.4.1")
+        val setups = ArrayList<String>()
+        val store = monoStore({ mono }) { prefix, _, log ->
+            // The package installs from the linked directory, so the link must be in place first.
+            assertTrue(File(prefix, "${PrefixStore.MONO_LINK}/support/winemono-support.msi").isFile)
+            assertEquals(File(prefix, PrefixStore.MONO_LOG), log)
+            setups += prefix.name
+        }
+
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        val link = File(dir, PrefixStore.MONO_LINK)
+        assertTrue(Files.isSymbolicLink(link.toPath()))
+        assertFalse("relative, like every link into app data", Files.readSymbolicLink(link.toPath()).isAbsolute)
+        assertEquals(mono.canonicalFile, link.canonicalFile)
+        assertTrue(File(link, "bin/libmono-2.0-x86_64.dll").isFile)
+        assertEquals("10.4.1", File(dir, PrefixStore.MONO_FILE).readText())
+
+        store.prepare("g1", runtime, defaultMounts)
+        store.prepare("g2", runtime, defaultMounts)
+        assertEquals("once per prefix", listOf("g1", "g2"), setups)
+        assertEquals(
+            "the template never sees Mono",
+            false,
+            File(paths.template("test"), "tree/drive_c/windows/mono").exists(),
+        )
+    }
+
+    @Test
+    fun `removing Wine Mono unlinks it from every prefix, and a new version is relinked`() = runTest {
+        var mono: File? = fakeMono("10.4.1")
+        val setups = ArrayList<String>()
+        val store = monoStore({ mono }) { prefix, _, _ -> setups += prefix.name }
+        val g1 = store.prepare("g1", runtime, defaultMounts)
+        val g2 = store.prepare("g2", runtime, defaultMounts)
+
+        mono = null
+        store.syncMono()
+        for (dir in listOf(g1, g2)) {
+            assertFalse(Files.exists(File(dir, PrefixStore.MONO_LINK).toPath(), LinkOption.NOFOLLOW_LINKS))
+            assertFalse("the empty mono directory goes too", File(dir, "drive_c/windows/mono").exists())
+        }
+
+        // Linked right away by a sync (no runtime needed); the support package waits for the next prepare.
+        mono = fakeMono("10.5.0")
+        store.syncMono()
+        assertEquals(mono!!.canonicalFile, File(g1, PrefixStore.MONO_LINK).canonicalFile)
+        assertEquals(listOf("g1", "g2"), setups)
+        store.prepare("g1", runtime, defaultMounts)
+        assertEquals(listOf("g1", "g2", "g1"), setups)
+        assertEquals("10.5.0", File(g1, PrefixStore.MONO_FILE).readText())
+    }
+
+    @Test
+    fun `a Mono installed into the prefix by hand is left alone`() = runTest {
+        val mono = fakeMono("10.4.1")
+        var setups = 0
+        val store = monoStore({ mono }) { _, _, _ -> setups++ }
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        assertEquals(1, setups)
+        File(dir, PrefixStore.MONO_LINK).let {
+            Files.delete(it.toPath())
+            File(it, "bin").mkdirs()
+        }
+        File(dir, PrefixStore.MONO_FILE).delete()
+
+        store.prepare("g1", runtime, defaultMounts)
+        store.syncMono()
+
+        val own = File(dir, PrefixStore.MONO_LINK).toPath()
+        assertTrue(Files.isDirectory(own, LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.isSymbolicLink(own))
+        assertEquals("no support package for a Mono we did not link", 1, setups)
+    }
+
+    @Test
+    fun `a failed support package does not fail the launch and is not retried every launch`() = runTest {
+        val mono = fakeMono("10.4.1")
+        var runs = 0
+        val store = monoStore({ mono }) { _, _, _ ->
+            runs++
+            throw IOException("msiexec exited with code 1603")
+        }
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        store.prepare("g1", runtime, defaultMounts)
+
+        assertEquals(1, runs)
+        assertTrue(Files.isSymbolicLink(File(dir, PrefixStore.MONO_LINK).toPath()))
+        assertEquals("10.4.1 failed", File(dir, PrefixStore.MONO_FILE).readText())
+
+        store.reset("g1")
+        store.prepare("g1", runtime, defaultMounts)
+        assertEquals("a rebuilt prefix tries again", 2, runs)
+    }
+
+    private fun monoStore(mono: () -> File?, setup: PrefixMonoSetup) = PrefixStore(
+        paths,
+        recipe("test", RUNTIME),
+        EmptyCoroutineContext,
+        wine,
+        versionSetter = { _, _, _, _ -> },
+        freeSpace = { Long.MAX_VALUE },
+        mono = mono,
+        monoSetup = setup,
+    )
+
+    /** An installed add-on directory with the files mscoree probes for. */
+    private fun fakeMono(version: String): File {
+        val dir = paths.mono(version)
+        for (path in listOf("bin/libmono-2.0-x86_64.dll", "bin/libmono-2.0-x86.dll", "support/winemono-support.msi")) {
+            File(dir, path).apply { parentFile!!.mkdirs() }.writeText(path)
+        }
+        return dir
+    }
 
     private fun runBlockingPrepare(store: PrefixStore, id: String = "default") {
         runBlocking { store.prepare(id, runtime, defaultMounts) }

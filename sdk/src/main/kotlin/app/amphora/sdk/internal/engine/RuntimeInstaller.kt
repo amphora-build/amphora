@@ -5,17 +5,9 @@ import app.amphora.sdk.engine.RuntimeArtifact
 import app.amphora.sdk.engine.RuntimeManifest
 import app.amphora.sdk.internal.AmphoraJson
 import app.amphora.sdk.internal.io.deleteTree
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.FilterInputStream
 import java.io.IOException
-import java.io.InputStream
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerializationException
-import org.tukaani.xz.XZInputStream
 
 /** The archive or the tree it produced does not match what the recipe pins. */
 internal class RuntimeMismatchException(message: String) : IOException(message)
@@ -33,7 +25,16 @@ internal class RuntimeInstaller(private val runtimes: File) {
         deleteTree(staging)
         staging.mkdirs()
         try {
-            val counted = extract(archive, staging, artifact, onProgress)
+            // Generous ceilings: an archive that keeps going past the recipe's totals is not ours.
+            val counted =
+                TarXz.extract(
+                    archive,
+                    staging,
+                    maxFiles = artifact.files + 1,
+                    maxBytes = artifact.bytes + MANIFEST_SLACK,
+                    counts = { it != RuntimeManifest.FILE_NAME },
+                    onProgress = onProgress,
+                )
             val manifest =
                 readManifest(staging) ?: throw RuntimeMismatchException("archive has no ${RuntimeManifest.FILE_NAME}")
             check(manifest, artifact)
@@ -79,70 +80,6 @@ internal class RuntimeInstaller(private val runtimes: File) {
     /** Runtimes on disk other than [keep], plus leftovers of interrupted installs. */
     fun stale(keep: String): List<File> = runtimes.listFiles()?.filter { it.name != keep }.orEmpty()
 
-    private data class Totals(val files: Int, val bytes: Long)
-
-    private suspend fun extract(
-        archive: File,
-        into: File,
-        artifact: RuntimeArtifact,
-        onProgress: (Long) -> Unit,
-    ): Totals {
-        val context = currentCoroutineContext()
-        var files = 0
-        var bytes = 0L
-        // Generous ceilings: an archive that keeps going past the recipe's totals is not ours.
-        val maxFiles = artifact.files + 1
-        val maxBytes = artifact.bytes + MANIFEST_SLACK
-        val buffer = ByteArray(256 * 1024)
-        CountingInputStream(BufferedInputStream(FileInputStream(archive), 1 shl 20), onProgress).use { raw ->
-            XZInputStream(raw).use { xz ->
-                val tar = TarReader(xz)
-                while (true) {
-                    context.ensureActive()
-                    val entry = tar.next() ?: break
-                    val dest = File(into, entry.path)
-                    when (entry.type) {
-                        TarEntryType.Directory -> if (!dest.isDirectory &&
-                            !dest.mkdirs()
-                        ) {
-                            throw IOException("cannot create ${entry.path}")
-                        }
-                        TarEntryType.File -> {
-                            val isManifest = entry.path == RuntimeManifest.FILE_NAME
-                            if (!isManifest) {
-                                files++
-                                bytes += entry.size
-                                if (files > maxFiles ||
-                                    bytes > maxBytes
-                                ) {
-                                    throw RuntimeMismatchException("archive is larger than the recipe says")
-                                }
-                            }
-                            dest.parentFile?.let {
-                                if (!it.isDirectory &&
-                                    !it.mkdirs()
-                                ) {
-                                    throw IOException("cannot create $it")
-                                }
-                            }
-                            FileOutputStream(dest).use { out ->
-                                while (true) {
-                                    val n = tar.data.read(buffer)
-                                    if (n < 0) break
-                                    out.write(buffer, 0, n)
-                                }
-                            }
-                            // Installed files are read-only; Wine never writes into its own tree.
-                            if (entry.executable) dest.setExecutable(true, true)
-                            dest.setWritable(false, false)
-                        }
-                    }
-                }
-            }
-        }
-        return Totals(files, bytes)
-    }
-
     private fun readManifest(dir: File): RuntimeManifest? {
         val file = File(dir, RuntimeManifest.FILE_NAME)
         if (!file.isFile) return null
@@ -179,26 +116,6 @@ internal class RuntimeInstaller(private val runtimes: File) {
             } catch (_: TarFormatException) {
                 fail("path $path")
             }
-        }
-    }
-
-    private class CountingInputStream(input: InputStream, private val onProgress: (Long) -> Unit) :
-        FilterInputStream(input) {
-        private var count = 0L
-
-        override fun read(): Int = super.read().also { if (it >= 0) report(1) }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also {
-            if (it >
-                0
-            ) {
-                report(it.toLong())
-            }
-        }
-
-        private fun report(n: Long) {
-            count += n
-            onProgress(count)
         }
     }
 

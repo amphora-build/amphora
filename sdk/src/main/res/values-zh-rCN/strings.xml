@@ -139,6 +139,8 @@
     <string name="amphora_err_runtime_integrity">校验失败：期望 %1$s…，实际 %2$s…</string>
     <string name="amphora_err_runtime_storage">存储空间不足</string>
     <string name="amphora_err_runtime_busy_uninstall">会话运行中，无法卸载运行时</string>
+    <string name="amphora_err_mono_busy_remove">会话运行中，无法移除 Wine Mono</string>
+    <string name="amphora_err_mono_archive">Wine Mono 压缩包内容与配方不符</string>
     <string name="amphora_verify_not_installed">运行时未安装</string>
     <string name="amphora_verify_file_mismatch">文件数 %1$d，应为 %2$d</string>
     <string name="amphora_verify_size_mismatch">总大小 %1$d，应为 %2$d</string>
@@ -156,6 +158,7 @@
     <string name="amphora_err_wineboot_exit">wineboot 退出码 %1$d</string>
     <string name="amphora_err_wineboot_no_reg">wineboot 没有写出注册表</string>
     <string name="amphora_err_winecfg_exit">winecfg 退出码 %1$d</string>
+    <string name="amphora_err_msiexec_exit">msiexec 退出码 %1$d</string>
     <string name="amphora_err_process_timeout">%1$s 在 %2$d 秒内没有结束</string>
     <string name="amphora_err_file_unreadable">找不到文件，或没有读取权限</string>
     <string name="amphora_err_root_mismatch">游戏根目录不包含该可执行文件</string>

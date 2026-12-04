@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,8 @@ import app.amphora.sdk.AmphoraLocale
 import app.amphora.sdk.AppLanguage
 import app.amphora.sdk.container.PrefixInfo
 import app.amphora.sdk.container.TemplateInfo
+import app.amphora.sdk.engine.AddonArtifact
+import app.amphora.sdk.engine.AddonState
 import app.amphora.sdk.engine.Component
 import app.amphora.sdk.engine.DeviceInfo
 import app.amphora.sdk.engine.InstalledRuntime
@@ -78,6 +81,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
     val runtime by model.runtime.collectAsStateWithLifecycle()
     val session by model.session.collectAsStateWithLifecycle()
     val games by model.games.collectAsStateWithLifecycle()
+    val mono by model.mono.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf<Danger?>(null) }
     LifecycleResumeEffect(model) {
         model.refresh()
@@ -106,6 +110,11 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
                 else -> RuntimePanel(state, model.sideloadDir, model::install, model::cancelInstall)
             }
         }
+        val addonsPanel: @Composable () -> Unit = {
+            model.monoArtifact?.let { artifact ->
+                AddonsPanel(artifact, mono, idle, model::installMono) { confirm = Danger.RemoveMono }
+            }
+        }
         val prefixPanel: @Composable () -> Unit = {
             PrefixPanel(ui.prefixes, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
         }
@@ -120,6 +129,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         runtimePanel()
+                        addonsPanel()
                         logsPanel()
                         languagePanel()
                         aboutPanel()
@@ -133,6 +143,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
             }
         } else {
             item(key = "runtime") { runtimePanel() }
+            if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
             item(key = "storage") { storagePanel() }
@@ -159,6 +170,18 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
                 confirmLabel = stringResource(R.string.btn_rebuild),
                 danger = true,
                 onConfirm = model::resetPrefix,
+                onDismiss = { confirm = null },
+            )
+        Danger.RemoveMono ->
+            ConfirmDialog(
+                title = stringResource(R.string.system_mono_remove_title),
+                message = stringResource(
+                    R.string.system_mono_remove_body,
+                    Formats.bytes(model.monoArtifact?.bytes ?: 0),
+                ),
+                confirmLabel = stringResource(R.string.btn_remove),
+                danger = true,
+                onConfirm = model::removeMono,
                 onDismiss = { confirm = null },
             )
         Danger.ClearLogs ->
@@ -199,7 +222,81 @@ private fun formatDeviceTitle(manufacturer: String, model: String): String {
     return "$displayMaker $cleanModel"
 }
 
-private enum class Danger { Uninstall, ResetPrefix, ClearLogs }
+private enum class Danger { Uninstall, ResetPrefix, RemoveMono, ClearLogs }
+
+/** Optional components outside the runtime; today only Wine Mono. */
+@Composable
+private fun AddonsPanel(
+    artifact: AddonArtifact,
+    state: AddonState,
+    idle: Boolean,
+    onInstall: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = Amphora.colors
+    val context = LocalContext.current
+    Panel(Modifier.fillMaxWidth()) {
+        SectionHeader(stringResource(R.string.system_section_addons), tag = "Add-ons")
+        Text(
+            stringResource(R.string.system_addons_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+        )
+        Spacer(Modifier.height(6.dp))
+        ListRow(
+            stringResource(R.string.system_mono_title, artifact.version),
+            detail = stringResource(
+                R.string.system_mono_detail,
+                Formats.bytes(artifact.size),
+                Formats.bytes(artifact.bytes),
+            ),
+            trailing = {
+                when (state) {
+                    is AddonState.Installed -> StatusPill(stringResource(R.string.pill_installed), Tone.Ok)
+                    is AddonState.Downloading, is AddonState.Installing ->
+                        StatusPill(stringResource(R.string.pill_installing), Tone.Accent, pulse = true)
+                    is AddonState.Failed -> StatusPill(stringResource(R.string.pill_failed), Tone.Danger)
+                    is AddonState.NotInstalled -> StatusPill(stringResource(R.string.pill_not_installed), Tone.Neutral)
+                    AddonState.Unavailable, AddonState.Checking -> Unit
+                }
+            },
+        )
+        when (state) {
+            is AddonState.Downloading -> {
+                Spacer(Modifier.height(8.dp))
+                ProgressTrack(state.progress, ticks = false, height = 4.dp)
+            }
+            is AddonState.Installing -> {
+                Spacer(Modifier.height(8.dp))
+                ProgressTrack(null, ticks = false, height = 4.dp)
+            }
+            is AddonState.Failed -> {
+                Spacer(Modifier.height(8.dp))
+                Text("✗ " + state.error.message(context), style = Amphora.type.mono, color = colors.danger)
+            }
+            else -> Unit
+        }
+        Spacer(Modifier.height(14.dp))
+        when (state) {
+            is AddonState.Installed ->
+                AmphoraButton(
+                    stringResource(R.string.btn_remove),
+                    onRemove,
+                    kind = ButtonKind.Danger,
+                    icon = Icons.Outlined.DeleteOutline,
+                    enabled = idle,
+                )
+            is AddonState.NotInstalled, is AddonState.Failed ->
+                AmphoraButton(
+                    stringResource(R.string.btn_install),
+                    onInstall,
+                    kind = ButtonKind.Primary,
+                    icon = Icons.Outlined.Download,
+                )
+            else -> Unit
+        }
+    }
+}
 
 @Composable
 private fun RuntimeReady(

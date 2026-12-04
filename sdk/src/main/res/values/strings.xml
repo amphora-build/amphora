@@ -145,6 +145,8 @@
     <string name="amphora_err_runtime_integrity">Checksum mismatch: expected %1$s…, got %2$s…</string>
     <string name="amphora_err_runtime_storage">Insufficient storage space</string>
     <string name="amphora_err_runtime_busy_uninstall">Cannot uninstall runtime while a session is running</string>
+    <string name="amphora_err_mono_busy_remove">Cannot remove Wine Mono while a session is running</string>
+    <string name="amphora_err_mono_archive">Wine Mono archive contents do not match recipe</string>
     <string name="amphora_verify_not_installed">Runtime is not installed</string>
     <string name="amphora_verify_file_mismatch">File count mismatch: found %1$d, expected %2$d</string>
     <string name="amphora_verify_size_mismatch">Total size mismatch: found %1$d B, expected %2$d B</string>
@@ -163,6 +165,7 @@
     <string name="amphora_err_wineboot_exit">wineboot exited with code %1$d</string>
     <string name="amphora_err_wineboot_no_reg">wineboot did not create the registry</string>
     <string name="amphora_err_winecfg_exit">winecfg exited with code %1$d</string>
+    <string name="amphora_err_msiexec_exit">msiexec exited with code %1$d</string>
     <string name="amphora_err_process_timeout">%1$s timed out after %2$ds</string>
     <string name="amphora_err_file_unreadable">File not found or unreadable</string>
     <string name="amphora_err_root_mismatch">Game root directory does not contain this executable</string>

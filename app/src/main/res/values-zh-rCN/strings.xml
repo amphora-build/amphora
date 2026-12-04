@@ -448,4 +448,22 @@
     <string name="kv_data">数据</string>
     <string name="kv_engine">引擎</string>
     <string name="msg_runtime_uninstalled">运行时已删除</string>
+
+    <!-- Wine Mono add-on -->
+    <string name="mono_btn_install">安装 Wine Mono（%1$s）</string>
+    <string name="mono_downloading">正在下载 Wine Mono · %1$s</string>
+    <string name="mono_installing">正在校验并安装 Wine Mono…</string>
+    <string name="mono_installed_relaunch">Wine Mono 已安装 · 请重新启动游戏</string>
+    <string name="mono_failed">Wine Mono 安装失败：%1$s</string>
+    <string name="msg_mono_installed">Wine Mono 已安装</string>
+    <string name="msg_mono_removed">Wine Mono 已移除</string>
+    <string name="system_section_addons">附加组件</string>
+    <string name="system_addons_desc">可选组件，按需从上游下载，由配方锁定校验值。不在运行时里；所有前缀链接同一份。</string>
+    <string name="system_mono_detail">.NET Framework · XNA / FNA · 下载 %1$s · 安装后 %2$s</string>
+    <string name="pill_installed">已安装</string>
+    <string name="pill_not_installed">未安装</string>
+    <string name="pill_installing">安装中</string>
+    <string name="btn_install">安装</string>
+    <string name="system_mono_remove_title">移除 Wine Mono？</string>
+    <string name="system_mono_remove_body">删除 %1$s，并移除所有前缀里的链接。重新安装之前，.NET Framework 程序无法启动。</string>
 </resources>

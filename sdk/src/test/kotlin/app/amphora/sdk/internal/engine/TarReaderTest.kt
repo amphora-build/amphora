@@ -157,6 +157,46 @@ class TarReaderTest {
     }
 
     @Test
+    fun `GNU long names name the next entry when enabled`() {
+        val long = "wine-mono-10.4.1/lib/mono/" + "x".repeat(120) + "/Assembly.dll"
+        val tar =
+            TarWriter()
+                .entry("././@LongLink", type = 'L', content = (long + "\u0000").encodeToByteArray())
+                .file(long.take(100), "dll")
+                .file("short", "s")
+                .end()
+                .bytes()
+
+        val reader = TarReader(ByteArrayInputStream(tar), gnuLongNames = true)
+        val entry = reader.next()!!
+        assertEquals(long, entry.path)
+        assertEquals("dll", reader.data.readBytes().decodeToString())
+        assertEquals("short", reader.next()!!.path)
+        assertNull(reader.next())
+
+        val strict = TarReader(ByteArrayInputStream(tar))
+        val e = assertThrows(TarFormatException::class.java) { strict.next() }
+        assertEquals("././@LongLink: unsupported entry type 'L'", e.message)
+    }
+
+    @Test
+    fun `GNU long names are still normalized and must name an entry`() {
+        fun read(writer: TarWriter): TarFormatException = assertThrows(TarFormatException::class.java) {
+            val reader = TarReader(ByteArrayInputStream(writer.end().bytes()), gnuLongNames = true)
+            while (reader.next() != null) Unit
+        }
+        fun longLink(path: String) = TarWriter().entry("././@LongLink", type = 'L', content = path.encodeToByteArray())
+
+        assertEquals("../escape: illegal path component", read(longLink("../escape").file("x", "x")).message)
+        assertEquals("dangling: GNU long name without an entry", read(longLink("dangling")).message)
+        assertEquals(
+            "a: two GNU long names in a row",
+            read(longLink("a").entry("././@LongLink", type = 'L', content = "b".encodeToByteArray())).message,
+        )
+        assertEquals("././@LongLink: 0 bytes", read(TarWriter().entry("././@LongLink", type = 'L')).message)
+    }
+
+    @Test
     fun `a header without the ustar magic is rejected`() {
         val tar = TarWriter().entry("a") { TarWriter.put(it, 257, 8, "") }.end().reader()
         val e = assertThrows(TarFormatException::class.java) { tar.next() }

@@ -128,6 +128,7 @@ fun LibraryScreen(onOpenGame: (String) -> Unit, onAddGame: () -> Unit, onOpenLog
     val graph = LocalAppGraph.current
     val model = viewModel { LibraryViewModel(graph) }
     val ui by model.state.collectAsStateWithLifecycle()
+    val mono by model.mono.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var hasNotifications by remember { mutableStateOf(hasNotificationPermission(context)) }
@@ -257,9 +258,13 @@ fun LibraryScreen(onOpenGame: (String) -> Unit, onAddGame: () -> Unit, onOpenLog
                 is SessionState.Idle ->
                     ui.ended?.takeIf { !it.reachedDesktop || it.problem != null }?.let { ended ->
                         item(key = "ended:${ended.id}", contentType = "ended") {
-                            EndedSessionBanner(ended, {
-                                onOpenLog(ended.id)
-                            }, { model.dismissEnded(ended.id) }, Modifier.animateItem())
+                            EndedSessionBanner(
+                                ended,
+                                { onOpenLog(ended.id) },
+                                { model.dismissEnded(ended.id) },
+                                Modifier.animateItem(),
+                                mono = MonoOffer(mono, model.monoSize, model::installMono),
+                            )
                         }
                     }
             }

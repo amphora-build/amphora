@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.MaterialTheme
@@ -20,14 +21,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.amphora.R
+import app.amphora.sdk.engine.AddonState
 import app.amphora.sdk.session.EndedSession
 import app.amphora.sdk.session.LaunchStep
 import app.amphora.sdk.session.LiveSession
 import app.amphora.sdk.session.SessionPhase
+import app.amphora.sdk.session.SessionProblem
 import app.amphora.shell.rememberNow
 import app.amphora.ui.components.AmphoraButton
 import app.amphora.ui.components.ButtonKind
@@ -149,6 +153,7 @@ fun EndedSessionBanner(
     onOpenLog: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    mono: MonoOffer? = null,
 ) {
     val colors = Amphora.colors
     val now by rememberNow(periodMillis = 30_000)
@@ -213,6 +218,64 @@ fun EndedSessionBanner(
             )
             Spacer(Modifier.width(6.dp))
             IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
+        }
+        if (problem == SessionProblem.MissingMono && mono?.size != null) {
+            MonoAction(mono, Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp))
+        }
+    }
+}
+
+/** Wine Mono as a `MissingMono` session end offers it: where it is, its download size, how to get it. */
+data class MonoOffer(val state: AddonState, val size: Long?, val onInstall: () -> Unit)
+
+/** One click from "requires Wine Mono" to having it: install, progress, then "launch again". */
+@Composable
+private fun MonoAction(offer: MonoOffer, modifier: Modifier = Modifier) {
+    val colors = Amphora.colors
+    Column(modifier.fillMaxWidth()) {
+        when (val state = offer.state) {
+            AddonState.Unavailable, AddonState.Checking -> Unit
+            is AddonState.Downloading -> {
+                Text(
+                    stringResource(R.string.mono_downloading, Formats.percent(state.progress)),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                ProgressTrack(state.progress, ticks = false, height = 4.dp)
+            }
+            is AddonState.Installing -> {
+                Text(
+                    stringResource(R.string.mono_installing),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                ProgressTrack(null, ticks = false, height = 4.dp)
+            }
+            is AddonState.Installed ->
+                Text(
+                    stringResource(R.string.mono_installed_relaunch),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ok,
+                )
+            is AddonState.NotInstalled, is AddonState.Failed -> {
+                if (state is AddonState.Failed) {
+                    Text(
+                        stringResource(R.string.mono_failed, state.error.message(LocalContext.current)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.danger,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                AmphoraButton(
+                    stringResource(R.string.mono_btn_install, Formats.bytes(offer.size ?: 0)),
+                    offer.onInstall,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Download,
+                )
+            }
         }
     }
 }

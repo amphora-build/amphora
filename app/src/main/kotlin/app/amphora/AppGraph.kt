@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.edit
 import app.amphora.sdk.AmphoraLocale
 import app.amphora.sdk.AmphoraSdk
+import app.amphora.sdk.engine.AddonResult
+import app.amphora.sdk.engine.AddonState
 import app.amphora.sdk.engine.Component
 import app.amphora.sdk.session.LaunchPresentation
 import app.amphora.sdk.session.LaunchResult
@@ -49,6 +51,26 @@ class AppGraph(val app: Application) {
 
     /** Resolves a string resource using the currently active in-app language. */
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)
+
+    private var monoJob: Job? = null
+
+    /** Installs Wine Mono in the app scope (leaving the screen must not stop it) and says how it ended. */
+    fun installMono() {
+        val state = sdk.mono.state.value
+        if (monoJob?.isActive == true || state is AddonState.Downloading || state is AddonState.Installing) return
+        monoJob =
+            scope.launch {
+                when (val result = sdk.mono.install()) {
+                    is AddonResult.Installed -> messages.show(string(R.string.msg_mono_installed), Message.Tone.Ok)
+                    is AddonResult.Failed ->
+                        messages.show(
+                            string(R.string.mono_failed, result.error.message(AmphoraLocale.wrap(app))),
+                            Message.Tone.Error,
+                        )
+                    AddonResult.Unavailable -> Unit
+                }
+            }
+    }
 }
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("no AppGraph") }

@@ -472,4 +472,23 @@
     <string name="kv_data">Data</string>
     <string name="kv_engine">Engine</string>
     <string name="msg_runtime_uninstalled">Runtime uninstalled</string>
+
+    <!-- Wine Mono add-on -->
+    <string name="mono_btn_install">Install Wine Mono (%1$s)</string>
+    <string name="mono_downloading">Downloading Wine Mono · %1$s</string>
+    <string name="mono_installing">Verifying and installing Wine Mono…</string>
+    <string name="mono_installed_relaunch">Wine Mono installed · launch the game again</string>
+    <string name="mono_failed">Wine Mono install failed: %1$s</string>
+    <string name="msg_mono_installed">Wine Mono installed</string>
+    <string name="msg_mono_removed">Wine Mono removed</string>
+    <string name="system_section_addons">Add-ons</string>
+    <string name="system_addons_desc">Optional components downloaded on demand from upstream and checksum-pinned by the recipe. Not part of the runtime; every prefix links to one shared copy.</string>
+    <string name="system_mono_title" translatable="false">Wine Mono %1$s</string>
+    <string name="system_mono_detail">.NET Framework · XNA / FNA · %1$s download · %2$s installed</string>
+    <string name="pill_installed">Installed</string>
+    <string name="pill_not_installed">Not installed</string>
+    <string name="pill_installing">Installing</string>
+    <string name="btn_install">Install</string>
+    <string name="system_mono_remove_title">Remove Wine Mono?</string>
+    <string name="system_mono_remove_body">Deletes %1$s and its links from every prefix. .NET Framework programs will not start until it is installed again.</string>
 </resources>

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.amphora.AppGraph
 import app.amphora.sdk.container.PrefixInfo
+import app.amphora.sdk.engine.AddonState
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.engine.Support
 import app.amphora.sdk.library.Game
@@ -163,6 +164,12 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
         )
 
     val sideloadDir = sdk.sideloadDir
+
+    /** Wine Mono, for the one-click install a `MissingMono` session end offers. */
+    val mono: StateFlow<AddonState> = sdk.mono.state
+    val monoSize: Long? = sdk.mono.artifact?.size
+
+    fun installMono() = graph.installMono()
 
     fun setSort(mode: LibrarySort) {
         sort.value = mode

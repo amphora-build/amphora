@@ -6,16 +6,20 @@ import app.amphora.sdk.R
 import app.amphora.sdk.engine.InstalledRuntime
 import app.amphora.sdk.engine.Recipe
 import app.amphora.sdk.internal.AmphoraJson
+import app.amphora.sdk.internal.AmphoraLog
 import app.amphora.sdk.internal.AmphoraPaths
 import app.amphora.sdk.internal.container.DriveMount
 import app.amphora.sdk.internal.container.PrefixBuilder
 import app.amphora.sdk.internal.container.PrefixDrives
 import app.amphora.sdk.internal.container.PrefixInitializer
+import app.amphora.sdk.internal.container.PrefixMonoSetup
 import app.amphora.sdk.internal.container.PrefixTemplates
 import app.amphora.sdk.internal.container.PrefixVersionSetter
 import app.amphora.sdk.internal.container.PrepareStep
 import app.amphora.sdk.internal.container.TemplateRecord
 import app.amphora.sdk.internal.container.WineBoot
+import app.amphora.sdk.internal.io.linkTarget
+import app.amphora.sdk.internal.io.linkTo
 import app.amphora.sdk.internal.io.measureTree
 import app.amphora.sdk.internal.io.moveToTrashAndDelete
 import app.amphora.sdk.internal.io.readTextOrNull
@@ -95,6 +99,9 @@ public data class TemplateInfo(
  *
  * Ids are separate from game ids, so games can share a prefix: each game has
  * its own, built-in tools run in [app.amphora.sdk.library.Game.DEFAULT_PREFIX].
+ *
+ * Wine Mono, once installed ([app.amphora.sdk.engine.MonoManager]), is linked
+ * into every prefix rather than copied ([syncMono]).
  */
 public class PrefixStore internal constructor(
     private val paths: AmphoraPaths,
@@ -104,11 +111,15 @@ public class PrefixStore internal constructor(
     versionSetter: PrefixVersionSetter? = null,
     freeSpace: (File) -> Long = { StatFs(it.path).availableBytes },
     private val context: Context? = null,
+    /** The installed Wine Mono directory, or null; read at every prepare. */
+    private val mono: () -> File? = { null },
+    monoSetup: PrefixMonoSetup? = null,
     private val defaultDrives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
     private val sessionBusy: suspend () -> Boolean = { false },
 ) {
     private val wineBoot: WineBoot? = if (initializer == null ||
-        versionSetter == null
+        versionSetter == null ||
+        monoSetup == null
     ) {
         WineBoot(paths, context)
     } else {
@@ -117,6 +128,7 @@ public class PrefixStore internal constructor(
     private val templates =
         PrefixTemplates(paths, recipe, initializer ?: requireNotNull(wineBoot), freeSpace, context)
     private val versionSetter: PrefixVersionSetter = versionSetter ?: requireNotNull(wineBoot)
+    private val monoSetup: PrefixMonoSetup = monoSetup ?: requireNotNull(wineBoot)
     private val builder = PrefixBuilder(paths)
 
     /** One change to prefixes or the template at a time. */
@@ -211,9 +223,70 @@ public class PrefixStore internal constructor(
                 }
                 syncDrives(dir, drives)
                 applyWindowsVersion(dir, runtime, windowsVersion)
+                applyMono(dir, runtime)
                 dir
             }
         }
+    }
+
+    /**
+     * Links (or unlinks) Wine Mono in every prefix on disk, e.g. right after it
+     * was installed or removed, so no prefix keeps a link to nothing. Its
+     * support package is registered at the prefix's next [prepare].
+     */
+    internal suspend fun syncMono() {
+        lock.withLock {
+            withContext(io) {
+                val target = mono()
+                names(paths.prefixes).forEach { linkMono(paths.prefix(it), target) }
+            }
+        }
+    }
+
+    /**
+     * Wine's mscoree looks for Mono first in `C:\windows\mono\mono-2.0`
+     * (`get_mono_path_local`, then the registry, `WINEDATADIR` and fixed unix
+     * paths; there is no environment variable for it), so that is where the
+     * installed add-on is linked. The first time a prefix sees a Mono version,
+     * its support package is registered too, as wineboot would have; a failure
+     * there is logged, recorded and not retried until the prefix is rebuilt:
+     * Mono itself runs without it.
+     */
+    private suspend fun applyMono(prefix: File, runtime: InstalledRuntime) {
+        val target = mono()
+        linkMono(prefix, target)
+        if (target == null || !Files.isSymbolicLink(File(prefix, MONO_LINK).toPath())) return
+        val stamp = File(prefix, MONO_FILE)
+        val version = target.name
+        if (stamp.readTextOrNull()?.trim()?.substringBefore(' ') == version) return
+        val ok =
+            try {
+                monoSetup.installMonoSupport(prefix, runtime, File(prefix, MONO_LOG))
+                true
+            } catch (e: IOException) {
+                AmphoraLog.w("wine-mono support package failed in ${prefix.name}", e)
+                false
+            }
+        writeTextAtomically(stamp, if (ok) version else "$version failed")
+    }
+
+    /** Points `C:\windows\mono\mono-2.0` at [target], or removes our link when there is none. */
+    private fun linkMono(prefix: File, target: File?) {
+        val link = File(prefix, MONO_LINK)
+        val path = link.toPath()
+        val linked = Files.isSymbolicLink(path)
+        if (target == null) {
+            if (!linked) return
+            Files.delete(path)
+            link.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
+            return
+        }
+        if (linked && linkTarget(path) == target.absoluteFile.toPath().normalize()) return
+        // A Mono installed into the prefix by hand is a real directory: it wins.
+        if (!linked && Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
+        if (!File(prefix, "drive_c/windows").isDirectory) return
+        link.parentFile?.mkdirs()
+        linkTo(link, target)
     }
 
     private suspend fun applyWindowsVersion(prefix: File, runtime: InstalledRuntime, version: String) {
@@ -314,6 +387,9 @@ public class PrefixStore internal constructor(
         const val DEFAULT_WINDOWS_VERSION = "win10"
         const val WINVER_FILE = ".amphora/winver"
         const val WINVER_LOG = ".amphora/winver.log"
+        const val MONO_LINK = "drive_c/windows/mono/mono-2.0"
+        const val MONO_FILE = ".amphora/mono"
+        const val MONO_LOG = ".amphora/mono.log"
         val SUPPORTED_WINDOWS_VERSIONS = setOf("win10", "win7", "winxp")
 
         /** A single path component that cannot be hidden or climb out of the directory. */

@@ -25,8 +25,13 @@ internal class TarEntry(
  * no `./` prefix; anything else (links, devices, pax or GNU extensions,
  * absolute or `..` paths, bad checksums) is rejected rather than interpreted,
  * because an archive that surprises us is not the one we built.
+ *
+ * [gnuLongNames] additionally accepts GNU `L` (`././@LongLink`) entries, which
+ * carry the path of the entry that follows. Upstream archives we only verify by
+ * checksum (Wine Mono, written by GNU tar) use them for paths over 100 bytes;
+ * the path they carry is normalized like any other.
  */
-internal class TarReader(private val input: InputStream) {
+internal class TarReader(private val input: InputStream, private val gnuLongNames: Boolean = false) {
     private val header = ByteArray(BLOCK)
     private var remaining = 0L
     private var padding = 0L
@@ -39,20 +44,29 @@ internal class TarReader(private val input: InputStream) {
         remaining = 0
         padding = 0
 
-        if (!readBlock(header)) throw TarFormatException("archive ends without an end-of-archive marker")
-        if (header.all { it == 0.toByte() }) {
-            // End of archive is two zero blocks; tolerate a missing second one only at EOF.
-            readBlock(header)
-            finished = true
-            return null
+        var longName: String? = null
+        while (true) {
+            if (!readBlock(header)) throw TarFormatException("archive ends without an end-of-archive marker")
+            if (header.all { it == 0.toByte() }) {
+                if (longName != null) throw TarFormatException("$longName: GNU long name without an entry")
+                // End of archive is two zero blocks; tolerate a missing second one only at EOF.
+                readBlock(header)
+                finished = true
+                return null
+            }
+            verifyChecksum()
+            val magic = String(header, 257, 6, Charsets.US_ASCII)
+            if (magic != "ustar\u0000" && magic != "ustar ") {
+                throw TarFormatException("not a ustar header (magic '$magic')")
+            }
+            if (!gnuLongNames || header[156] != 'L'.code.toByte()) break
+            if (longName != null) throw TarFormatException("$longName: two GNU long names in a row")
+            longName = readLongName()
         }
-        verifyChecksum()
-        val magic = String(header, 257, 6, Charsets.US_ASCII)
-        if (magic != "ustar\u0000" && magic != "ustar ") throw TarFormatException("not a ustar header (magic '$magic')")
 
         val name = field(0, 100)
         val prefix = field(345, 155)
-        val rawPath = if (prefix.isEmpty()) name else "$prefix/$name"
+        val rawPath = longName ?: if (prefix.isEmpty()) name else "$prefix/$name"
         val type =
             when (val flag = header[156].toInt().toChar()) {
                 '0', '\u0000' -> TarEntryType.File
@@ -87,6 +101,22 @@ internal class TarReader(private val input: InputStream) {
                 return n
             }
         }
+
+    /** The data of an `L` entry: a NUL-terminated path, padded to whole blocks. */
+    private fun readLongName(): String {
+        val size = octal(124, 12, LONG_LINK)
+        if (size !in 1..MAX_LONG_NAME) throw TarFormatException("$LONG_LINK: $size bytes")
+        val bytes = ByteArray(size.toInt())
+        var off = 0
+        while (off < bytes.size) {
+            val n = input.read(bytes, off, bytes.size - off)
+            if (n < 0) throw EOFException("archive truncated inside a GNU long name")
+            off += n
+        }
+        skipFully((BLOCK - size % BLOCK) % BLOCK)
+        val end = bytes.indexOf(0).let { if (it < 0) bytes.size else it }
+        return String(bytes, 0, end, Charsets.UTF_8)
+    }
 
     private fun verifyChecksum() {
         val stored = octal(148, 8, "header")
@@ -135,6 +165,10 @@ internal class TarReader(private val input: InputStream) {
 
     companion object {
         const val BLOCK = 512
+        private const val LONG_LINK = "././@LongLink"
+
+        /** Longer than any path [normalize] accepts, so an oversized name fails there with its text. */
+        private const val MAX_LONG_NAME = 4096L
 
         /**
          * Validates and normalizes an entry path: relative, no empty, `.` or

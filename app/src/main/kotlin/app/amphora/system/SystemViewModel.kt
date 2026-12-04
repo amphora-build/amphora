@@ -9,6 +9,7 @@ import app.amphora.Message
 import app.amphora.R
 import app.amphora.sdk.container.PrefixInfo
 import app.amphora.sdk.container.TemplateInfo
+import app.amphora.sdk.engine.AddonState
 import app.amphora.sdk.engine.DeviceInfo
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.engine.VerifyResult
@@ -59,6 +60,8 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     val recipe = sdk.recipe
     val dataDir = sdk.dataDir
     val sideloadDir = sdk.sideloadDir
+    val mono: StateFlow<AddonState> = sdk.mono.state
+    val monoArtifact = sdk.mono.artifact
 
     init {
         loadDevice()
@@ -90,6 +93,10 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
         sdk.runtime.uninstall()
         _ui.update { it.copy(verify = null) }
     }
+
+    fun installMono() = graph.installMono()
+
+    fun removeMono() = busy(R.string.msg_mono_removed) { sdk.mono.remove() }
 
     fun resetPrefix() = busy(R.string.msg_prefix_reset) {
         sdk.prefixes.reset(Game.DEFAULT_PREFIX)

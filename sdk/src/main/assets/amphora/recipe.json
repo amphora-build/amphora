@@ -10,6 +10,15 @@
     "files": 1801,
     "bytes": 603684192
   },
+  "mono": {
+    "name": "wine-mono",
+    "version": "10.4.1",
+    "url": "https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-x86.tar.xz",
+    "sha256": "a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb",
+    "size": 39590692,
+    "files": 2921,
+    "bytes": 236185939
+  },
   "components": [
     "wine",
     "fex",

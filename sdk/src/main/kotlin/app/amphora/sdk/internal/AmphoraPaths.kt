@@ -9,6 +9,7 @@ import java.io.File
  * ```
  * files/amphora/
  * ├── runtimes/<name>/            installed runtime (read-only once installed)
+ * ├── addons/mono/<version>/      Wine Mono, installed on demand (read-only); prefixes link to it
  * ├── templates/<recipe>/         the prefix every prefix is made from, built once per runtime
  * ├── prefixes/<id>/              Wine prefixes: links into the runtime, own registry
  * ├── userdata/<prefix-id>/       C:\users of a prefix, kept when the prefix is rebuilt
@@ -22,6 +23,7 @@ import java.io.File
  * └── trash/                      directories being deleted
  * cache/amphora/
  * ├── downloads/                  partial and complete runtime archives
+ * ├── addon-downloads/            partial add-on archives (Wine Mono)
  * ├── games/<id>/                 per-game Mesa / DXVK / vkd3d-proton shader caches
  * └── tmp/                        $TMPDIR for Wine
  * ```
@@ -41,6 +43,8 @@ internal class AmphoraPaths(
     val root: File = File(files, "amphora")
     val covers: File = File(files, "covers")
     val runtimes: File = File(root, "runtimes")
+    val addons: File = File(root, "addons")
+    val monoAddons: File = File(addons, "mono")
     val templates: File = File(root, "templates")
     val prefixes: File = File(root, "prefixes")
     val userdata: File = File(root, "userdata")
@@ -57,10 +61,13 @@ internal class AmphoraPaths(
 
     val cacheRoot: File = File(cache, "amphora")
     val downloads: File = File(cacheRoot, "downloads")
+    val addonDownloads: File = File(cacheRoot, "addon-downloads")
     val gamesCache: File = File(cacheRoot, "games")
     val tmp: File = File(cacheRoot, "tmp")
 
     fun runtime(name: String): File = File(runtimes, name)
+
+    fun mono(version: String): File = File(monoAddons, version)
 
     fun template(recipeId: String): File = File(templates, recipeId)
 

@@ -26,14 +26,24 @@ internal fun interface PrefixVersionSetter {
 }
 
 /**
- * Headless Wine maintenance (`wineboot --init`, `winecfg /v <ver>`) without a
+ * Registers Wine Mono's support package (`.NET Framework` registry keys and
+ * stub files) in a prefix whose `C:\windows\mono\mono-2.0` now links to it.
+ */
+internal fun interface PrefixMonoSetup {
+    /** Runs the package's installer and waits for the registry to be flushed; throws [IOException] on failure. */
+    suspend fun installMonoSupport(prefix: File, runtime: InstalledRuntime, log: File)
+}
+
+/**
+ * Headless Wine maintenance (`wineboot --init`, `winecfg /v <ver>`, `msiexec`) without a
  * display: no display driver is loaded, so this runs in the app process,
  * outside any session. The registry is flushed when the wineserver exits,
  * hence the `wineserver -w` afterwards.
  */
 internal class WineBoot(private val paths: AmphoraPaths, private val context: Context? = null) :
     PrefixInitializer,
-    PrefixVersionSetter {
+    PrefixVersionSetter,
+    PrefixMonoSetup {
     override suspend fun initialize(prefix: File, runtime: InstalledRuntime, log: File) {
         val code = runCommand(prefix, runtime, listOf("wineboot.exe", "--init"), BOOT_TIMEOUT_MS, "wineboot", log)
         if (code != 0) {
@@ -55,6 +65,23 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
         if (code != 0) {
             throw IOException(
                 context.sdkString(R.string.amphora_err_winecfg_exit, "winecfg exited with code $code", code),
+            )
+        }
+    }
+
+    /**
+     * What mscoree's `DllRegisterServer` (`install_wine_mono`) does during
+     * wineboot once it finds Mono: install `support\winemono-support.msi`
+     * from the Mono directory. Prefixes are copies of a template built before
+     * Mono was installed, so this runs once per prefix instead.
+     */
+    override suspend fun installMonoSupport(prefix: File, runtime: InstalledRuntime, log: File) {
+        log.parentFile?.mkdirs()
+        val args = listOf("msiexec.exe", "/i", MONO_SUPPORT_MSI, "/qn")
+        val code = runCommand(prefix, runtime, args, MONO_TIMEOUT_MS, "msiexec", log)
+        if (code != 0) {
+            throw IOException(
+                context.sdkString(R.string.amphora_err_msiexec_exit, "msiexec exited with code $code", code),
             )
         }
     }
@@ -141,6 +168,8 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
         const val POLL_MS = 200L
         const val BOOT_TIMEOUT_MS = 300_000L
         const val VERSION_TIMEOUT_MS = 60_000L
+        const val MONO_TIMEOUT_MS = 120_000L
+        const val MONO_SUPPORT_MSI = "C:\\windows\\mono\\mono-2.0\\support\\winemono-support.msi"
         const val SERVER_TIMEOUT_MS = 60_000L
         const val KILL_TIMEOUT_MS = 5_000L
     }

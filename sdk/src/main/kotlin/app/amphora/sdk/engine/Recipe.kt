@@ -24,6 +24,12 @@ public data class Recipe(
     val fixes: List<GameFix> = emptyList(),
     /** Optional shared Fossilize shader cache base URL (e.g. Cloudflare Worker + R2). */
     val shaderCacheUrl: String? = null,
+    /**
+     * Wine Mono, the .NET Framework replacement: pinned to the version the
+     * runtime's Wine expects but kept out of the runtime archive and installed
+     * only on demand ([MonoManager]). Null when the recipe offers none.
+     */
+    val mono: AddonArtifact? = null,
 ) {
     public companion object {
         public const val FORMAT: Int = 1
@@ -44,6 +50,27 @@ public data class RuntimeArtifact(
 ) {
     /** Expected archive filename for downloads and side-loading. */
     public val archiveName: String get() = "$name.tar.xz"
+}
+
+/**
+ * An upstream archive the SDK downloads on demand and verifies only by its
+ * checksum, e.g. WineHQ's `wine-mono-<version>-x86.tar.xz`. Everything in it
+ * sits under one top-level directory, [root], which is stripped on extraction.
+ */
+@Serializable
+public data class AddonArtifact(
+    val name: String,
+    val version: String,
+    val url: String,
+    val sha256: String,
+    /** Archive size in bytes. */
+    val size: Long,
+    /** Regular files and their bytes once extracted. */
+    val files: Int,
+    val bytes: Long,
+) {
+    /** The archive's single top-level directory: `wine-mono-10.4.1`. */
+    public val root: String get() = "$name-$version"
 }
 
 /** Parts of the stack a recipe can contain. */

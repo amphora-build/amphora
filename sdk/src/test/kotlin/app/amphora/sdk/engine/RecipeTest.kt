@@ -74,6 +74,28 @@ class RecipeTest {
         )
         assertEquals(emptyList<GameFix>(), recipe.fixes)
         assertEquals(setOf(Component.Wine), recipe.components)
+        assertNull("a recipe without mono offers none", recipe.mono)
+    }
+
+    @Test
+    fun `parses an optional Wine Mono add-on`() {
+        val recipe = decode(
+            """
+            {
+              "format": 1, "id": "x", "components": ["wine"],
+              "runtime": { "name": "n", "url": "u", "sha256": "s", "size": 1, "files": 1, "bytes": 1 },
+              "mono": {
+                "name": "wine-mono", "version": "1.2.3", "url": "https://example.invalid/m.tar.xz",
+                "sha256": "ab", "size": 10, "files": 2, "bytes": 30
+              }
+            }
+            """,
+        )
+        assertEquals(
+            AddonArtifact("wine-mono", "1.2.3", "https://example.invalid/m.tar.xz", "ab", 10, 2, 30),
+            recipe.mono,
+        )
+        assertEquals("wine-mono-1.2.3", recipe.mono!!.root)
     }
 
     @Test
@@ -123,6 +145,19 @@ class RecipeTest {
         assertTrue(runtime.size > 0)
         assertTrue(runtime.files > 0)
         assertTrue(runtime.bytes > 0)
+    }
+
+    @Test
+    fun `the shipped recipe pins WineHQ's Wine Mono that Wine expects, outside the runtime`() {
+        val mono = checkNotNull(shippedRecipe().mono)
+        // wine dlls/mscoree/mscoree_private.h WINE_MONO_VERSION and dlls/appwiz.cpl/addons.c MONO_VERSION.
+        assertEquals("wine-mono", mono.name)
+        assertEquals("10.4.1", mono.version)
+        assertEquals("https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-x86.tar.xz", mono.url)
+        assertEquals("a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb", mono.sha256)
+        assertEquals(39_590_692L, mono.size)
+        assertEquals(2921, mono.files)
+        assertEquals(236_185_939L, mono.bytes)
     }
 
     @Test
