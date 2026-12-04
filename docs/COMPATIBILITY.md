@@ -1,10 +1,10 @@
 # 兼容性矩阵（按引擎）
 
-> 结论（2026-12-05）：Y700（Adreno 830）上已实测 **15 款**真游戏 / 真负载基准（另有 AIO 合成测试）；下面的队列再补 12 款，合计 27 款，覆盖 Unity、Unreal Engine 5、RE Engine、Godot 4（C#）、.NET、商业 DX11/DX12 与 DDraw / D3D9 / OpenGL。**唯一的引擎级阻塞是 .NET Framework 程序缺 Wine Mono**（经典 osu!），已由按需组件 Wine Mono `10.4.1` 解决，**待真机复测**。其余问题都限于单个游戏，有按游戏修正（`recipe.json` `fixes`）或已在 runtime 修掉。
+> 结论（2026-12-05）：Y700（Adreno 830）上已实测 **15 款**真游戏 / 真负载基准（另有 AIO 合成测试）；下面的队列再补 12 款，合计 27 款，覆盖 Unity、Unreal Engine 5、RE Engine、Godot 4（C#）、.NET、商业 DX11/DX12 与 DDraw / D3D9 / OpenGL。**唯一的引擎级阻塞是 .NET Framework 程序缺 Wine Mono**（经典 osu!），已由按需组件 Wine Mono `10.4.1` 解决：FTL Galaxy S24（`20261205-070850-ed25519-mono`）已验证 WineHQ 下载 / SHA-256 / `@LongLink` 解包 / 符号链接与卸载，`winemono-support.msi` `msiexec` 退出码 91（`1627`）排查中，osu! 复测待该项修复。其余问题都限于单个游戏，有按游戏修正（`recipe.json` `fixes`）或已在 runtime 修掉。
 >
 > 数据全部来自 [`TRACKING.md`](TRACKING.md) 里的实测记录；这里只做按引擎的归档，不新增证据。新结果先进 `TRACKING.md`，再同步到这里。
 
-**列说明**：配方 = 当时的 `recipe.json` `id`；GPU 默认 Y700 Adreno 830（`HA262AAH`），其他设备另注；FPS 为原文数字（分辨率 / 画质见备注）；**修正 / 阻塞** 写需要的设置或剩下的问题；**`.foz` 池** = `cache.amphora.build` 云端合并着色器池状态（`ShaderCacheSync`）。
+**列说明**：配方 = 当时的 `recipe.json` `id`；GPU 默认 Y700 Adreno 830（`HA262AAH`），其他设备另注；FPS 为原文数字（分辨率 / 画质见备注）；**修正 / 阻塞** 写需要的设置或剩下的问题；**`.foz` 池** = `https://cache.amphora.build/v1/foz/dxvk3-vkd3d3/index.json` 云端合并着色器池状态（`ShaderCacheSync`，Ed25519 `keyId=amphora-cache-2026-12`）。线上共 **14 个已签名池**：除下表 4 款外，还有 `ULTRAKILL.exe`（292 KiB）与合成基准 `AIO`、`vktest`、`presentwait` 等。
 
 | 状态 | 含义 |
 |---|---|
@@ -30,7 +30,7 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ✅ Street Fighter 6 Benchmark Tool | DX12，1280×720 Normal，Borderless | `2026.12-m3.21` | 总分 **60/100**：Fighting Ground **54.99** / Battle Hub **40.76** / World Tour **34.63 FPS**；`DEVICE` + UBWC | 无 | **已发布**：`StreetFighter6.exe` 83.68 MiB（`dxvk3-vkd3d3`） |
+| ✅ Street Fighter 6 Benchmark Tool | DX12，1280×720 Normal，Borderless | `2026.12-m3.21` | 总分 **60/100**：Fighting Ground **54.99** / Battle Hub **40.76** / World Tour **34.63 FPS**；`DEVICE` + UBWC | 无 | **已签名发布**：`StreetFighter6.exe` 83.68 MiB / `87,740,636 B` |
 
 ## Godot
 
@@ -51,11 +51,11 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ✅ 最终幻想 XIV：Dawntrail Benchmark v1.1 | 商业 DX11，1280×720 最高品質 + FSR | `2026.11-m3.4`（+ `m3.5` fsync 复测） | 120 s 零崩溃，`SCORE` 65 s `222` → 120 s `1168`；日文 UI 正常；fsync 后 `wineserver` CPU `42.8%` → `0.0–3.8%` | 无 | 无 |
-| ✅ 最终幻想 XV Benchmark | DX11，720p Lite | `2026.12-m3.22`（`dev/push.sh` 换 `wineandroid.drv`） | **57.7–59.0 FPS** | 曾被 `WinVerifyTrust`（加载未签名 `ntoskrnl.exe`）1 秒退出，`wine-arm64ec` `18f8c8b0dbe` 已修 | 无 |
+| ✅ 最终幻想 XIV：Dawntrail Benchmark v1.1 | 商业 DX11，1280×720 最高品質 + FSR | `2026.11-m3.4`（+ `m3.5` fsync 复测） | 120 s 零崩溃，`SCORE` 65 s `222` → 120 s `1168`；日文 UI 正常；fsync 后 `wineserver` CPU `42.8%` → `0.0–3.8%` | 无 | **已签名发布**：`ffxiv_dx11.exe` 68.87 MiB / `72,219,641 B` |
+| ✅ 最终幻想 XV Benchmark | DX11，720p Lite | `2026.12-m3.22`（`dev/push.sh` 换 `wineandroid.drv`） | **57.7–59.0 FPS** | 曾被 `WinVerifyTrust`（加载未签名 `ntoskrnl.exe`）1 秒退出，`wine-arm64ec` `18f8c8b0dbe` 已修 | **已签名发布**：`ffxv.exe` 7.18 MiB / `7,530,914 B` |
 | ✅ Factorio 2.1.23 Demo | MSVC x64 DX11（DXVK）+ WASAPI | `2026.12-m3.17` | 最高画质 + 16K 图集稳 **59.9–60.0 FPS** | 无 | 无 |
 | 🟡 GravityMark 1.89 | Vulkan / D3D12 / D3D11，1280×720 + TAA | `2026.11-m3.4` | Vulkan **30.58** / D3D12 **28.62** / D3D11 **26.41 FPS**（均衡档 2.0 / 2.25 GHz） | D3D12 需 `d3d12.featureLevel=12_2`：**已进配方修正**（按 exe sha256） | 无 |
-| ✅ Unigine Heaven 4.0（64 位） | DX11，1280×720 High / Tess Normal | `2026.12-m3.18` | 热机 **70.31 / 71.97 FPS**、冷机 **75.58 FPS**（同场 DroidDeck 56.45、WinNative 45.63、GameNative 44.52）；FTL：小米 14（A750）40.6、Galaxy S23（A740，`m3.21`）46.4 | A740 UBWC 花屏已在 `m3.21` Turnip 补丁根治 | 首个云端池（Y700 + S24，`submissions: 2`，1,107,222 B）来自 `m3.20` 跨 GPU 验证，`TRACKING` 未写 exe 名，待补 |
+| ✅ Unigine Heaven 4.0（64 位） | DX11，1280×720 High / Tess Normal | `2026.12-m3.18` | 热机 **70.31 / 71.97 FPS**、冷机 **75.58 FPS**（同场 DroidDeck 56.45、WinNative 45.63、GameNative 44.52）；FTL：小米 14（A750）40.6、Galaxy S23（A740，`m3.21`）46.4 | A740 UBWC 花屏已在 `m3.21` Turnip 补丁根治 | **已签名发布**：`Heaven.exe` 1.06 MiB / `1,107,222 B`（FTL S24 / S25 Ultra / S23 实测 Ed25519 验签下载 + 0 B 新增编译） |
 | 🟡 Unigine Superposition 1.1 | DX11 vs OpenGL（Zink） | `2026.12-m3.17` | DX11 **35.91** / GL **34.92 FPS**（GL PSS +41.5%） | 两侧同现棋盘格阴影：Turnip 26.3.1 / A830 问题，未修 | 无 |
 | 🟡 Veloren | Rust + `wgpu`，Vulkan / DX12 | `2026.11-m3.4` | Vulkan ✅ 完整 3D 场景 | DX12 ⛔：Wine 内置 `d3dcompiler_47` 不支持 SM 5.1+ resource array（`E5017`），与 vkd3d-proton 无关 | 无 |
 | ✅ SuperTuxKart 1.5 | 原生 Vulkan / OpenGL（Zink） | `2026.12-m3.17` | Vulkan **120.00 FPS** 满帧（1% Low 120）；GL **66.96 FPS** | 无；暴露的 `D:` 挂载问题已改为 `PrefixDrives` | 无 |
