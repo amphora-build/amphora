@@ -353,13 +353,15 @@ public abstract class GameSourcePluginService : Service() {
     protected open fun onStartInstall(callerUid: Int, req: InstallRequest, sink: FileBroker, cb: InstallCallback): String = unsupported()
     protected open fun onAttachInstall(callerUid: Int, installId: String, sink: FileBroker, cb: InstallCallback): Unit = unsupported()
     protected open fun onControlInstall(callerUid: Int, installId: String, action: Int): Unit = unsupported()
-    protected open fun onHostDisconnected(callerUid: Int): Unit = Unit
+    protected open fun onHostDisconnected(callerUid: Int, installId: String): Unit = Unit
 
     public final override fun onBind(intent: Intent): IBinder = binder
 }
 ```
 
 `FileBroker`（Kotlin 包装）提供 `openChannel(relPath, mode): FileChannel`、`writeAt(relPath, offset, buf)`、`rename(from, to)`、`delete(rel, recursive)`、`stat(rel)`、`list(rel)`、`allocatableBytes()`——任何商店的流式解压或按 chunk 乱序写入都在标准 `FileChannel` 上完成。
+
+**同步调用的错误语义（P0-a 实现定稿）**：`ServiceSpecificException` 不在公开 SDK 中，插件无法构造。处理器抛出的 `PluginException(PluginError)` 由基类转成 Binder 原生可传的 `UnsupportedOperationException`（`CODE_UNSUPPORTED`）或 `IllegalStateException`，消息编码为 `[plugin-error:<code>:<retryable>] <userMessage>`，宿主用 `PluginException.fromRemote(e)` 还原（`debugMessage` 留在插件侧）。`pageSize < 1` 与未知 `action` 抛 `IllegalArgumentException`。`DeathRecipient` 按 `(callerUid, installId)` 登记，`attachInstall` 换新回调时先解除旧的登记，`FORGET` 后也解除。
 
 ---
 

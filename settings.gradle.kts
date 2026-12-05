@@ -29,3 +29,7 @@ include(":ui")
 include(":sdk")
 include(":app")
 include(":sample")
+// :plugin-api is the game-source plugin contract (17-PLUGIN-ARCHITECTURE): AIDL,
+// DTOs and the plugin-side base classes, published standalone with zero
+// :sdk / :ui / Compose / coroutines dependencies so Companion APKs stay lean.
+include(":plugin-api")

@@ -1,0 +1,39 @@
+// Game Source Plugin Protocol v1.0 (docs/research/17-PLUGIN-ARCHITECTURE.md §4.1).
+// Transaction codes follow declaration order: methods are only ever appended,
+// never removed, reordered or re-signed.
+package app.amphora.plugin;
+
+import android.os.ParcelFileDescriptor;
+import app.amphora.plugin.CatalogPage;
+import app.amphora.plugin.HostInfo;
+import app.amphora.plugin.IFileBroker;
+import app.amphora.plugin.IInstallCallback;
+import app.amphora.plugin.InstallRequest;
+import app.amphora.plugin.PluginInfo;
+import app.amphora.plugin.SourceGame;
+
+interface IGameSourcePlugin {
+    /** 1. Re-entrant handshake: negotiates the version and reports READY | NEEDS_SETUP plus setupIntent. */
+    PluginInfo handshake(in HostInfo host);
+
+    /** 2. Synchronous catalog page (<= 64 KB, pageSize <= 100); variants may be empty here. */
+    CatalogPage listGames(@nullable String pageToken, int pageSize);
+
+    /** 3. Game details with the full variants list; null when the id is unknown. */
+    @nullable SourceGame getGame(String sourceGameId);
+
+    /** 4. Read end of a createReliablePipe() streaming the image; the host closes it to cancel. kind: "cover" | "icon" | "hero". */
+    @nullable ParcelFileDescriptor openArtwork(String sourceGameId, String kind);
+
+    /**
+     * 5. Convergent install: brings sink to the requested variant build (fresh install, delta update or verify/repair).
+     * Returns an installId unique for the calling UID; progress and the terminal state arrive on cb.
+     */
+    String startInstall(in InstallRequest req, IFileBroker sink, IInstallCallback cb);
+
+    /** 6. Re-attaches to an existing task and immediately replays its current or cached terminal state. */
+    void attachInstall(String installId, IFileBroker sink, IInstallCallback cb);
+
+    /** 7. PAUSE=1 | RESUME=2 | CANCEL=3 | FORGET=4 (FORGET after the host deleted the game directory). */
+    void controlInstall(String installId, int action);
+}

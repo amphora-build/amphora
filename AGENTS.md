@@ -12,7 +12,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 
 | Directory | Role |
 |---|---|
-| `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell, `:sample` minimal second host (`:sdk` only); design docs; `tools/` device test harnesses |
+| `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell, `:sample` minimal second host (`:sdk` only), `:plugin-api` game-source plugin contract (17); design docs; `tools/` device test harnesses |
 | `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, and Turnip; CI publishes runtime Releases on `main` (see its `AGENTS.md`) |
 | `wine-arm64ec` | Wine source on branch `amphora/exp-11.0-20261123b` (Valve Experimental + our patches), pushed to `amphora-build/proton-wine` |
 
@@ -37,6 +37,7 @@ Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip
 ## Conventions
 
 - `:app` may only consume `:sdk`'s public API; keep engine internals in `app.amphora.sdk.internal` marked `internal`. `:sample` must never depend on `:ui`: it proves a non-Amphora-themed host can embed `:sdk`.
+- `:plugin-api` (AIDL contract, doc 17) depends on nothing but the Android SDK and Kotlin stdlib: no `:sdk`, `:ui`, Compose or coroutines (its build script strips the convention's coroutines dependency); AIDL methods and parcelable fields are append-only, and never use `Bundle`.
 - Do not add speculative extension points or interfaces until a second implementation exists (D1). Do not add Box64 or leave an interface for it (D5).
 - Every user-facing setting belongs in `SettingsCatalog` with group, description, default, and rationale (D6); override precedence is `Recipe Default < User Global < Maintained Per-Game Fix < User Per-Game` (D15).
 - Zero backwards compatibility with legacy implementations (`amphora_old`, `imagefs`); treat them as read-only reference (D11).
