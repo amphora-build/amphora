@@ -94,6 +94,7 @@ public class AmphoraSdk private constructor(context: Context) {
     /** The games the user added. */
     public val library: GameLibrary =
         GameLibrary(paths, io, scope, sessionBusy = { sessions.isBusy() }, context = app) { game, remaining ->
+            sessions.cancelShaderUploads(game.id)
             settings.forget(game.id)
             val shared = game.prefixId == Game.DEFAULT_PREFIX || remaining.any { it.prefixId == game.prefixId }
             if (!shared) prefixes.delete(game.prefixId)

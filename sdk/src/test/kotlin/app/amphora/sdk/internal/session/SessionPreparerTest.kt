@@ -11,8 +11,10 @@ import app.amphora.sdk.engine.RuntimeManifest
 import app.amphora.sdk.engine.WineInfo
 import app.amphora.sdk.internal.AmphoraPaths
 import app.amphora.sdk.internal.container.PrefixInitializer
+import app.amphora.sdk.library.AddResult
 import app.amphora.sdk.library.BuiltinTool
 import app.amphora.sdk.library.Game
+import app.amphora.sdk.library.GameLibrary
 import app.amphora.sdk.library.PeArch
 import app.amphora.sdk.logs.LogStore
 import app.amphora.sdk.session.LaunchStep
@@ -21,11 +23,20 @@ import app.amphora.sdk.settings.SettingsRepository
 import app.amphora.sdk.settings.SettingsStore
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +49,8 @@ import org.junit.rules.TemporaryFolder
 class SessionPreparerTest {
     @get:Rule
     val temp = TemporaryFolder()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private lateinit var paths: AmphoraPaths
     private lateinit var recipe: Recipe
@@ -76,19 +89,26 @@ class SessionPreparerTest {
         installed = fakeRuntime()
     }
 
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
     @Test
     fun `prepare reports prefix and shader steps in order`() = runTest {
         val steps = mutableListOf<LaunchStep>()
         val preparer =
             preparer(
-                syncShaderCache = { _, _, _, onStart, _ ->
-                    onStart()
-                    ShaderCacheSync.SyncOutcome("downloaded", bucket = "dxvk3-vkd3d3")
-                },
-                replayFossilize = { _, _, _, onStart ->
-                    onStart()
-                    FossilizeReplayer.ReplayOutcome(ran = true, replayedFiles = 1)
-                },
+                FakeShaderBackend(
+                    sync = { onStart, _ ->
+                        onStart()
+                        ShaderCacheSync.SyncOutcome("downloaded", bucket = "dxvk3-vkd3d3")
+                    },
+                    replay = { onStart ->
+                        onStart()
+                        FossilizeReplayer.ReplayOutcome(ran = true, replayedFiles = 1)
+                    },
+                ),
             )
         preparer.prepare(LaunchTarget.Play(game())) { steps += it }
         assertEquals(
@@ -101,26 +121,28 @@ class SessionPreparerTest {
     fun `prepare writes the shader sync and replay outcomes to the session log`() = runTest {
         val preparer =
             preparer(
-                syncShaderCache = { _, _, _, _, _ ->
-                    ShaderCacheSync.SyncOutcome(
-                        "downloaded",
-                        bucket = "dxvk3-vkd3d3",
-                        downloaded = true,
-                        bytes = 4096,
-                        sha256 = "abcdef0123456789",
-                        durationMs = 42,
-                    )
-                },
-                replayFossilize = { _, _, _, _ ->
-                    FossilizeReplayer.ReplayOutcome(
-                        ran = true,
-                        replayedFiles = 2,
-                        exitCode = 0,
-                        completed = 7,
-                        total = 9,
-                        durationMs = 12,
-                    )
-                },
+                FakeShaderBackend(
+                    sync = { _, _ ->
+                        ShaderCacheSync.SyncOutcome(
+                            "downloaded",
+                            bucket = "dxvk3-vkd3d3",
+                            downloaded = true,
+                            bytes = 4096,
+                            sha256 = "abcdef0123456789",
+                            durationMs = 42,
+                        )
+                    },
+                    replay = {
+                        FossilizeReplayer.ReplayOutcome(
+                            ran = true,
+                            replayedFiles = 2,
+                            exitCode = 0,
+                            completed = 7,
+                            total = 9,
+                            durationMs = 12,
+                        )
+                    },
+                ),
             )
         val prepared = preparer.prepare(LaunchTarget.Play(game()))
         val lines = File(prepared.spec.logFile).readLines()
@@ -136,10 +158,10 @@ class SessionPreparerTest {
     fun `shader sync and replay outcomes never fail the launch`() = runTest {
         val preparer =
             preparer(
-                syncShaderCache = { _, _, _, _, _ -> ShaderCacheSync.SyncOutcome("error", durationMs = 5) },
-                replayFossilize = { _, _, _, _ ->
-                    FossilizeReplayer.ReplayOutcome(ran = false, reason = "missing binary")
-                },
+                FakeShaderBackend(
+                    sync = { _, _ -> ShaderCacheSync.SyncOutcome("error", durationMs = 5) },
+                    replay = { FossilizeReplayer.ReplayOutcome(ran = false, reason = "missing binary") },
+                ),
             )
         val prepared = preparer.prepare(LaunchTarget.Play(game()))
         assertTrue(prepared.spec.id.isNotEmpty())
@@ -152,25 +174,9 @@ class SessionPreparerTest {
 
     @Test
     fun `prepare skips shader stages for built-in tools`() = runTest {
-        var syncs = 0
-        var replays = 0
-        var cancelled = 0
-        val preparer =
-            preparer(
-                cancelUploadJob = { cancelled++ },
-                syncShaderCache = { _, _, _, _, _ ->
-                    syncs++
-                    ShaderCacheSync.SyncOutcome("off")
-                },
-                replayFossilize = { _, _, _, _ ->
-                    replays++
-                    FossilizeReplayer.ReplayOutcome(ran = false, reason = "x")
-                },
-            )
-        val prepared = preparer.prepare(LaunchTarget.Tool(BuiltinTool.Notepad))
-        assertEquals(0, cancelled)
-        assertEquals(0, syncs)
-        assertEquals(0, replays)
+        val backend = FakeShaderBackend()
+        val prepared = preparer(backend).prepare(LaunchTarget.Tool(BuiltinTool.Notepad))
+        assertEquals(emptyList<String>(), backend.events)
         val text = File(prepared.spec.logFile).readText()
         assertFalse(text.contains("shader-cache sync"))
         assertFalse(text.contains("fossilize-replay"))
@@ -187,10 +193,70 @@ class SessionPreparerTest {
 
     @Test
     fun `prepare cancels a pending upload job for the game being launched`() = runTest {
-        val cancelled = mutableListOf<String>()
-        val preparer = preparer(cancelUploadJob = { cancelled += it.id })
-        preparer.prepare(LaunchTarget.Play(game()))
-        assertEquals(listOf("cool"), cancelled)
+        val backend = FakeShaderBackend()
+        preparer(backend).prepare(LaunchTarget.Play(game()))
+        assertEquals(listOf("cancel-scheduled:cool", "sync:cool", "replay"), backend.events)
+    }
+
+    @Test
+    fun `a launch cancelled during the shader sync skips the replay and writes no session log`() = runTest {
+        lateinit var launch: Job
+        val backend =
+            FakeShaderBackend(
+                sync = { _, _ ->
+                    launch.cancel()
+                    ShaderCacheSync.SyncOutcome("cancelled")
+                },
+            )
+        launch = launch { preparer(backend).prepare(LaunchTarget.Play(game())) }
+        launch.join()
+        assertTrue(launch.isCancelled)
+        assertEquals(listOf("cancel-scheduled:cool", "sync:cool"), backend.events)
+        assertTrue(paths.logs.listFiles().orEmpty().none { it.isFile })
+    }
+
+    @Test
+    fun `a relaunch cancels and joins the game's in-flight upload before syncing`() = runTest {
+        val library = GameLibrary(paths, Dispatchers.IO, scope) { _, _ -> }
+        val game = addGame(library)
+        val uploading = CountDownLatch(1)
+        val request =
+            ShaderCacheSync.UploadRequest(
+                baseUrl = "https://cache.test",
+                bucket = "vk",
+                gameId = game.id,
+                exeSha256 = game.exeSha256,
+                exeName = "Sample.exe",
+                runtimeName = "test-runtime",
+                cacheDirPath = paths.gameCache(game.id).path,
+            )
+        val backend =
+            FakeShaderBackend(
+                inspect = { ShaderCacheSync.PendingUpload("ready", request = request, fileCount = 1, totalBytes = 64) },
+                upload = { _, isCancelled ->
+                    uploading.countDown()
+                    // A transfer in flight polls for cancellation between chunks, like uploadDelta.
+                    while (!isCancelled()) Thread.sleep(1)
+                    ShaderCacheSync.UploadOutcome(status = "cancelled")
+                },
+            )
+        val shaders = coordinator(backend, library, baseUrl = "https://cache.test")
+        shaders.uploadAfterSession(game.id, File(temp.root, "ended.log")) {}
+        assertTrue(uploading.await(10, TimeUnit.SECONDS))
+        preparer(shaders = shaders).prepare(LaunchTarget.Play(game))
+        val id = game.id
+        assertEquals(
+            listOf(
+                "inspect:$id",
+                "schedule:$id",
+                "upload:$id",
+                "upload-done:$id",
+                "cancel-scheduled:$id",
+                "sync:$id",
+                "replay",
+            ),
+            backend.events,
+        )
     }
 
     @Test
@@ -215,16 +281,7 @@ class SessionPreparerTest {
 
     @Test
     fun `real sync and replay paths produce deterministic skipped lines`() = runTest {
-        val preparer = SessionPreparer(
-            context = null,
-            paths = paths,
-            planner = planner,
-            prefixes = prefixes,
-            logs = logs,
-            io = Dispatchers.IO,
-            recipe = recipe,
-            installedRuntime = { installed },
-        )
+        val preparer = preparer(ShaderCacheCoordinator.DefaultBackend(null))
         val prepared = preparer.prepare(LaunchTarget.Play(game()))
         val mode = prepared.config.shaderCloud
         val lines = File(prepared.spec.logFile).readLines()
@@ -238,13 +295,10 @@ class SessionPreparerTest {
     }
 
     private fun preparer(
+        backend: ShaderCacheCoordinator.Backend = FakeShaderBackend(),
         io: CoroutineContext = Dispatchers.IO,
         installedRuntime: () -> InstalledRuntime? = { installed },
-        cancelUploadJob: (Game) -> Unit = {},
-        syncShaderCache: (Plan, InstalledRuntime, Game, () -> Unit, () -> Boolean) -> ShaderCacheSync.SyncOutcome =
-            { _, _, _, _, _ -> ShaderCacheSync.SyncOutcome("off") },
-        replayFossilize: (InstalledRuntime, File, Map<String, String>, () -> Unit) -> FossilizeReplayer.ReplayOutcome =
-            { _, _, _, _ -> FossilizeReplayer.ReplayOutcome(ran = false, reason = "no fossilize") },
+        shaders: ShaderCacheCoordinator = coordinator(backend, installedRuntime = installedRuntime),
     ) = SessionPreparer(
         context = null,
         paths = paths,
@@ -252,12 +306,37 @@ class SessionPreparerTest {
         prefixes = prefixes,
         logs = logs,
         io = io,
-        recipe = recipe,
         installedRuntime = installedRuntime,
-        cancelUploadJob = cancelUploadJob,
-        syncShaderCache = syncShaderCache,
-        replayFossilize = replayFossilize,
+        shaders = shaders,
     )
+
+    private fun coordinator(
+        backend: ShaderCacheCoordinator.Backend,
+        library: GameLibrary = GameLibrary(paths, Dispatchers.IO, scope) { _, _ -> },
+        baseUrl: String? = recipe.shaderCacheUrl,
+        installedRuntime: () -> InstalledRuntime? = { installed },
+    ) = ShaderCacheCoordinator(
+        paths = paths,
+        library = library,
+        scope = scope,
+        io = Dispatchers.IO,
+        baseUrl = baseUrl,
+        installedRuntime = installedRuntime,
+        shaderCloudMode = { "sync" },
+        backend = backend,
+    )
+
+    private suspend fun addGame(library: GameLibrary): Game {
+        val exe = File(temp.newFolder("Games", "Sample"), "Sample.exe").apply { writeBytes(pe()) }
+        return (library.add(exe) as AddResult.Added).game
+    }
+
+    private fun pe(): ByteArray {
+        val buffer = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(0, 'M'.code.toByte()).put(1, 'Z'.code.toByte()).putInt(0x3c, 0x80)
+        buffer.put(0x80, 'P'.code.toByte()).put(0x81, 'E'.code.toByte()).putShort(0x84, 0x8664.toShort())
+        return buffer.array()
+    }
 
     private fun fakeRuntime(): InstalledRuntime {
         val dir = temp.newFolder("runtime")

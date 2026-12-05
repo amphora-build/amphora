@@ -105,10 +105,10 @@ class SessionFinalizerTest {
                 io = EmptyCoroutineContext,
                 library = library,
                 shaderCloudMode = { "sync" },
-                inspectPendingUpload = { _, _, _, _, _, _ ->
+                inspect = {
                     ShaderCacheSync.PendingUpload("ready", request = request, fileCount = 3, totalBytes = 987)
                 },
-                scheduleUpload = { req, bytes ->
+                schedule = { req, bytes ->
                     scheduled += req to bytes
                     true
                 },
@@ -132,11 +132,11 @@ class SessionFinalizerTest {
             io = EmptyCoroutineContext,
             library = library,
             shaderCloudMode = { "sync" },
-            inspectPendingUpload = { _, _, _, _, _, _ ->
+            inspect = {
                 ShaderCacheSync.PendingUpload("ready", request = uploadRequest(spec), fileCount = 1, totalBytes = 50)
             },
-            scheduleUpload = { _, _ -> false },
-            uploadNow = {
+            schedule = { _, _ -> false },
+            upload = { _, _ ->
                 ShaderCacheSync.UploadOutcome(
                     status = "ok",
                     uploaded = 4,
@@ -165,14 +165,14 @@ class SessionFinalizerTest {
             io = EmptyCoroutineContext,
             library = library,
             shaderCloudMode = { "sync" },
-            inspectPendingUpload = { _, _, _, _, _, _ ->
+            inspect = {
                 ShaderCacheSync.PendingUpload("up_to_date", oversized = 2)
             },
-            scheduleUpload = { _, _ ->
+            schedule = { _, _ ->
                 scheduled++
                 true
             },
-            uploadNow = {
+            upload = { _, _ ->
                 uploaded++
                 ShaderCacheSync.UploadOutcome()
             },
@@ -195,7 +195,7 @@ class SessionFinalizerTest {
                 this,
                 io = EmptyCoroutineContext,
                 library = library,
-                inspectPendingUpload = { _, _, _, _, _, _ ->
+                inspect = {
                     inspected++
                     ShaderCacheSync.PendingUpload("ready")
                 },
@@ -218,7 +218,7 @@ class SessionFinalizerTest {
             io = EmptyCoroutineContext,
             library = library,
             recipe = recipe.copy(shaderCacheUrl = null),
-            inspectPendingUpload = { _, _, _, _, _, _ ->
+            inspect = {
                 inspected++
                 ShaderCacheSync.PendingUpload("ready")
             },
@@ -240,11 +240,11 @@ class SessionFinalizerTest {
             io = EmptyCoroutineContext,
             library = library,
             shaderCloudMode = { "sync" },
-            inspectPendingUpload = { _, _, _, _, _, _ ->
+            inspect = {
                 ShaderCacheSync.PendingUpload("ready", request = uploadRequest(spec), fileCount = 1, totalBytes = 50)
             },
-            scheduleUpload = { _, _ -> false },
-            uploadNow = {
+            schedule = { _, _ -> false },
+            upload = { _, _ ->
                 // LogStore.prune ran while the upload was in flight.
                 assertTrue(logFile.delete())
                 ShaderCacheSync.UploadOutcome(status = "ok", uploaded = 1)
@@ -261,7 +261,7 @@ class SessionFinalizerTest {
         finalizer(
             this,
             io = EmptyCoroutineContext,
-            inspectPendingUpload = { _, _, _, _, _, _ ->
+            inspect = {
                 inspected++
                 ShaderCacheSync.PendingUpload("ready")
             },
@@ -276,29 +276,29 @@ class SessionFinalizerTest {
         io: CoroutineContext = Dispatchers.IO,
         recipe: Recipe = this.recipe,
         library: GameLibrary = GameLibrary(paths, Dispatchers.IO, scope) { _, _ -> },
-        installedRuntime: () -> InstalledRuntime? = { installed },
         shaderCloudMode: suspend (Game) -> String = { "off" },
         sweepProcesses: suspend (Long, ((String) -> Unit)?) -> Unit = { _, _ -> },
-        inspectPendingUpload: (String, String, InstalledRuntime, Game, File, String?) -> ShaderCacheSync.PendingUpload =
-            { _, _, _, _, _, _ -> ShaderCacheSync.PendingUpload("empty") },
-        scheduleUpload: (ShaderCacheSync.UploadRequest, Long) -> Boolean = { _, _ -> false },
-        uploadNow: (ShaderCacheSync.UploadRequest) -> ShaderCacheSync.UploadOutcome = {
+        inspect: () -> ShaderCacheSync.PendingUpload = { ShaderCacheSync.PendingUpload("empty") },
+        schedule: (ShaderCacheSync.UploadRequest, Long) -> Boolean = { _, _ -> false },
+        upload: (ShaderCacheSync.UploadRequest, () -> Boolean) -> ShaderCacheSync.UploadOutcome = { _, _ ->
             ShaderCacheSync.UploadOutcome(status = "ok")
         },
     ) = SessionFinalizer(
-        context = null,
-        paths = paths,
         library = library,
-        scope = scope,
-        io = io,
         finalizeDrainMs = 50L,
         sweepProcesses = sweepProcesses,
-        recipe = recipe,
-        installedRuntime = installedRuntime,
-        shaderCloudMode = shaderCloudMode,
-        inspectPendingUpload = inspectPendingUpload,
-        scheduleUpload = scheduleUpload,
-        uploadNow = uploadNow,
+        detectProblem = { pid, logFile, log -> SessionProblemDetector.detect(null, pid, logFile, log) },
+        shaders =
+        ShaderCacheCoordinator(
+            paths = paths,
+            library = library,
+            scope = scope,
+            io = io,
+            baseUrl = recipe.shaderCacheUrl,
+            installedRuntime = { installed },
+            shaderCloudMode = shaderCloudMode,
+            backend = FakeShaderBackend(inspect = inspect, schedule = schedule, upload = upload),
+        ),
     )
 
     private suspend fun addGame(library: GameLibrary): Game {

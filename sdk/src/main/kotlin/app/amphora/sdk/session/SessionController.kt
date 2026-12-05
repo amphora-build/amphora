@@ -24,6 +24,7 @@ import app.amphora.sdk.internal.session.SessionRecord
 import app.amphora.sdk.internal.session.SessionRecords
 import app.amphora.sdk.internal.session.SessionSpec
 import app.amphora.sdk.internal.session.SessionWarmup
+import app.amphora.sdk.internal.session.ShaderCacheCoordinator
 import app.amphora.sdk.internal.session.WineProcesses
 import app.amphora.sdk.internal.session.WineServer
 import app.amphora.sdk.library.Game
@@ -114,6 +115,17 @@ public class SessionController internal constructor(
     private val finalizeDrainMs: Long = FINALIZE_DRAIN_MS,
 ) {
     private val records = SessionRecords(paths.currentSession)
+    private val shaders =
+        ShaderCacheCoordinator(
+            paths = paths,
+            library = library,
+            scope = scope,
+            io = io,
+            baseUrl = recipe?.shaderCacheUrl,
+            installedRuntime = { runtime.current },
+            shaderCloudMode = shaderCloudMode,
+            backend = ShaderCacheCoordinator.DefaultBackend(context),
+        )
     private val preparer =
         SessionPreparer(
             context = context,
@@ -122,22 +134,16 @@ public class SessionController internal constructor(
             prefixes = prefixes,
             logs = logs,
             io = io,
-            recipe = recipe,
             installedRuntime = { runtime.current },
+            shaders = shaders,
         )
     private val finalizer =
         SessionFinalizer(
-            context = context,
-            paths = paths,
             library = library,
-            scope = scope,
-            io = io,
             finalizeDrainMs = finalizeDrainMs,
             sweepProcesses = sweepProcesses,
-            recipe = recipe,
-            installedRuntime = { runtime.current },
-            shaderCloudMode = shaderCloudMode,
             detectProblem = detectProblem,
+            shaders = shaders,
         )
     private val lock = Mutex()
     private val launching = MutableStateFlow<SessionState.Launching?>(null)
@@ -164,6 +170,9 @@ public class SessionController internal constructor(
                 else -> SessionState.Idle(ended)
             }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), SessionState.Idle(null))
+
+    /** Stops [gameId]'s shader-cache uploads and waits for them, e.g. before its cache is deleted. */
+    internal suspend fun cancelShaderUploads(gameId: String): Unit = shaders.cancelUploads(gameId)
 
     /** True while a session is starting, running, or ending. */
     internal suspend fun isBusy(): Boolean = launching.value != null || ending.value || observe() != null
