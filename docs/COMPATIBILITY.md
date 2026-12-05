@@ -16,7 +16,7 @@
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ✅ YARG v0.15.0 | Unity `6000.3.5f2` + MonoBleedingEdge + BASS，DX11 | `2026.12-m3.18` | 主菜单 **115.9 FPS**，`DEVICE` + `RGBA_8888_UBWC`，0 欠载 | `-force-d3d12` 需 `d3d12.featureLevel=12_1`（未进配方修正） | 无 |
+| ✅ YARG v0.15.0 | Unity `6000.3.5f2` + MonoBleedingEdge + BASS，DX11 | `2026.12-m3.18`（Y700）；FTL S24 `m3.22` 探针 | Y700 主菜单 **115.9 FPS**，`DEVICE` + `RGBA_8888_UBWC`，0 欠载；FTL S24（`20261205-081510`）无 launcher 环境下加载 DXVK 11.1 / MonoBleedingEdge / PhysX 后停于 `BassAudioManager.cs:104`（`Initializing BASS...`） | `-force-d3d12` 需 `d3d12.featureLevel=12_1`（未进配方修正）；FTL 无音频外设下 BASS 初始化提前退出 | 无 |
 
 Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
@@ -42,7 +42,7 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ⛔→？ 经典 osu! | 32 位 `.NET Framework 4.x` | `2026.12-m3.17` | 静默退出，`err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed`，横幅显示 `MissingMono` | **按需 Wine Mono `10.4.1`**（设置 › 附加组件，或 `MissingMono` 横幅一键安装）；**待真机复测** | 无 |
+| 🟡 经典 osu! | 32 位 `.NET Framework 4.x` | `2026.12-m3.17` → `m3.22` + Wine Mono `10.4.1` | 装 Wine Mono `10.4.1` 后自解压并起 CLR/WinForms/TLS（零 `MissingMono`）；FTL S24（`20261205-080250` → `081510`）借此挖出并修复上游 Wine `iphlpapi` 4-DNS 栈溢出（`SessionNetwork.MAX_SERVERS=3` + `wine-arm64ec` `5bd1d72eabc`），随后停于经典 `osu!.exe` 在 Wine Mono 下的已知混淆壳 DEP 执行限制（`0x012cf8e0`） | 按需 Wine Mono `10.4.1` 已解 `MissingMono` 与网络栈崩溃；经典 `osu!.exe` 需原生 `.NET 4.8` 或改用 `osu!lazer`（桌面 Wine Mono 同样限制） | 无 |
 | ✅ OpenRA 20250330 | x64 `.NET 6` + ANGLE / DXVK + OpenAL | `2026.12-m3.17`；FTL `m3.22` | **118.11 FPS**（GPU 14%），游戏内 HTTPS 下载正常；FTL 4-GPU `2026.12-m3.22` 全过（`20261205-074331-multigame-4gpu`）：A830 **119.8** / A750 **119.5** / A740 **119.4** / A730 **118.8 FPS**（p99 `10.4`–`18.1 ms`） | runtime 缺 `icuuc68.dll` → SDK 自动 `icu=` | 无 |
 
 `.NET 5+`（OpenRA、Thrive）自带 CoreCLR，不需要 Wine Mono；只有 `.NET Framework 1.x–4.x` 与 XNA 4 程序需要。Wine Mono 怎么接进前缀见 `PrefixStore.applyMono`：`C:\windows\mono\mono-2.0` 链接到 `files/amphora/addons/mono/10.4.1/`（mscoree `get_mono_path_local`，首选路径），每个前缀第一次见到时装一次 `support\winemono-support.msi`（`.NET` 注册表、`Microsoft.NET\Framework*` 桩文件、`XNA\Framework\v4.0`）。

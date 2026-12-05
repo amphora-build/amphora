@@ -3,7 +3,7 @@
 日期：2026-12-05
 范围：`app.amphora:amphora-sdk`（`sdk/src/main/kotlin/app/amphora/sdk/`，`-Xexplicit-api=strict`；审计基线 `0.1.3-SNAPSHOT`，P5 落地后冻结为 `0.2.0`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
 
-> 状态（2026-12-05）：§5 的 P1–P5 已全部落地，**门禁 G1 关闭**。`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；274 个公开声明 KDoc 补齐至 100%；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`:sample` 增加 R8 release 变体并进 CI 门禁（release APK 2.7 MB）；`PUBLISH_VERSION` 冻结为 `0.2.0`，`tools/check-sdk-api.sh` + `tools/sdk-api-surface.sha256`（`sha256:7edaf7481f8fde126762498977902513cc3993b006d558514f46a6c0302a13c4`，274 条）纳入 `android.yml` 守护公开面。唯一在途项：R8-minified `:sample` 的 FTL 复测确认（P4 的实机补证，不影响 G1 判定）。
+> 状态（2026-12-05）：§5 的 P1–P5 已全部落地并完成真机闭环，**门禁 G1 100% 关闭**。`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；274 个公开声明 KDoc 补齐至 100%；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`sdk/consumer-rules.pro` 补齐 `WineDriver.framePresented()` 并加 `WineDriverKeepRulesTest` 反射守门；`:sample` R8 release 变体进 CI 门禁（普通 release APK 2.87 MB）并在 Galaxy S24 FTL 实机验证通过（`20261205-084738-sample-r8-verified`，零 `app.amphora.sdk.**` 额外 keep，**1/1 PASS / 25.1 s**）；`PUBLISH_VERSION` 冻结为 `0.2.0`，`tools/check-sdk-api.sh` + `tools/sdk-api-surface.sha256`（`sha256:7edaf7481f8fde126762498977902513cc3993b006d558514f46a6c0302a13c4`，274 条）纳入 `android.yml` 守护公开面。
 
 ---
 
