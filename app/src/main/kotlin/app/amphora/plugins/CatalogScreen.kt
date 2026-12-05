@@ -210,6 +210,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                     sourceName = name,
                     accountName = info?.accountName,
                     onBack = onBack,
+                    inlineSearch = wideScreen,
                     setupIntent = if (ready) info?.setupIntent else null,
                     onOpenSetup = openSetup,
                     ready = ready,
@@ -349,6 +350,7 @@ private fun CompactCatalogHeader(
     sourceName: String,
     accountName: String?,
     onBack: () -> Unit,
+    inlineSearch: Boolean,
     setupIntent: PendingIntent?,
     onOpenSetup: (PendingIntent) -> Unit,
     ready: Boolean,
@@ -374,26 +376,64 @@ private fun CompactCatalogHeader(
 ) {
     val colors = Amphora.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val inlineSearch = maxWidth >= 480.dp
-            if (!inlineSearch && searchExpanded && !needsSetup) {
-                Row(
-                    Modifier.fillMaxWidth().height(40.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconAction(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        stringResource(R.string.nav_back),
-                        onClick = {
-                            onSearchExpanded(false)
-                            if (query.isNotEmpty()) onQuery("")
-                        },
+        if (!inlineSearch && searchExpanded && !needsSetup) {
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconAction(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    stringResource(R.string.nav_back),
+                    onClick = {
+                        onSearchExpanded(false)
+                        if (query.isNotEmpty()) onQuery("")
+                    },
+                )
+                CatalogSearchField(
+                    query = query,
+                    placeholder = stringResource(
+                        if (canSearch) R.string.catalog_search_remote_hint else R.string.catalog_search_local_hint,
+                        sourceName,
+                    ),
+                    enabled = ready,
+                    focusRequester = searchFocus,
+                    onQuery = onQuery,
+                    onSubmit = onSubmitSearch,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                Text(
+                    sourceName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text,
+                    maxLines = 1,
+                )
+                if (inlineSearch && !accountName.isNullOrBlank()) {
+                    Text(
+                        accountName,
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (!needsSetup && inlineSearch) {
                     CatalogSearchField(
                         query = query,
                         placeholder = stringResource(
-                            if (canSearch) R.string.catalog_search_remote_hint else R.string.catalog_search_local_hint,
+                            if (canSearch) {
+                                R.string.catalog_search_remote_hint
+                            } else {
+                                R.string.catalog_search_local_hint
+                            },
                             sourceName,
                         ),
                         enabled = ready,
@@ -402,69 +442,28 @@ private fun CompactCatalogHeader(
                         onSubmit = onSubmitSearch,
                         modifier = Modifier.weight(1f),
                     )
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().height(40.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
-                    Text(
-                        sourceName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.text,
-                        maxLines = 1,
-                    )
-                    if (inlineSearch && !accountName.isNullOrBlank()) {
-                        Text(
-                            accountName,
-                            style = Amphora.type.monoSmall,
-                            color = colors.textFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (!needsSetup && inlineSearch) {
-                        CatalogSearchField(
-                            query = query,
-                            placeholder = stringResource(
-                                if (canSearch) {
-                                    R.string.catalog_search_remote_hint
-                                } else {
-                                    R.string.catalog_search_local_hint
-                                },
-                                sourceName,
-                            ),
-                            enabled = ready,
-                            focusRequester = searchFocus,
-                            onQuery = onQuery,
-                            onSubmit = onSubmitSearch,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                        if (!needsSetup) {
-                            IconAction(
-                                Icons.Outlined.Search,
-                                stringResource(R.string.catalog_search_action, sourceName),
-                                onClick = { onSearchExpanded(true) },
-                            )
-                        }
-                    }
-                    if (setupIntent != null) {
+                } else {
+                    Spacer(Modifier.weight(1f))
+                    if (!needsSetup) {
                         IconAction(
-                            Icons.Outlined.Settings,
-                            stringResource(R.string.sources_menu_account),
-                            onClick = { onOpenSetup(setupIntent) },
+                            Icons.Outlined.Search,
+                            stringResource(R.string.catalog_search_action, sourceName),
+                            onClick = { onSearchExpanded(true) },
                         )
                     }
+                }
+                if (setupIntent != null) {
                     IconAction(
-                        Icons.Outlined.Refresh,
-                        stringResource(R.string.btn_refresh),
-                        onClick = { if (!refreshing) onRefresh() },
+                        Icons.Outlined.Settings,
+                        stringResource(R.string.sources_menu_account),
+                        onClick = { onOpenSetup(setupIntent) },
                     )
                 }
+                IconAction(
+                    Icons.Outlined.Refresh,
+                    stringResource(R.string.btn_refresh),
+                    onClick = { if (!refreshing) onRefresh() },
+                )
             }
         }
 
@@ -559,9 +558,9 @@ private fun CatalogSearchField(
         singleLine = true,
         textStyle = style,
         cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(
-            onSearch = {
+            onDone = {
                 keyboard?.hide()
                 onSubmit()
             },
