@@ -12,7 +12,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 
 | Directory | Role |
 |---|---|
-| `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell, `:sample` minimal second host (`:sdk` only), `:plugin-api` game-source plugin contract (17); design docs; `tools/` device test harnesses |
+| `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell, `:sample` minimal second host (`:sdk` only), `:plugin-api` / `:plugin-host` / `:plugin-fixture` / `:plugin-tck` game-source plugin stack (doc 17); design docs; `tools/` device test harnesses |
 | `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, and Turnip; CI publishes runtime Releases on `main` (see its `AGENTS.md`) |
 | `wine-arm64ec` | Wine source on branch `amphora/exp-11.0-20261123b` (Valve Experimental + our patches), pushed to `amphora-build/proton-wine` |
 
@@ -28,6 +28,7 @@ adb -s HA262AAH logcat           # Package: app.amphora
 tools/device/smoke.sh            # Fast on-device smoke (~20s): FEX, 3-arch Vulkan, 64-bit DX11, 32-bit DX9
 tools/device/smoke.sh full       # Full 39-item suite: all AIO backends x 64/32-bit, presentwait, audio, media, tls, dns, input, font, cow, maps, winver, fsyncstress, p0test
 tools/device/aio.sh 64 dx11      # Single-backend benchmark (8s); see tools/README.md for other scripts
+tools/device/plugin-tck.sh       # Run 7-test Plugin Protocol v1.0 TCK on device against :plugin-fixture (or PLUGIN_PKG=...)
 ```
 
 After editing Kotlin, run at least `spotlessCheck` and the relevant module's `testDebugUnitTest`; after changing UI or session lifecycle, verify on the Y700 tablet.

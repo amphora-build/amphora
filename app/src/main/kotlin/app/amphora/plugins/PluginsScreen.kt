@@ -124,8 +124,20 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                     PluginRow(
                         plugin = plugin,
                         games = ui.managedBy(plugin),
-                        onEnable = { trusting = plugin.packageName },
-                        onDisable = { disabling = plugin.packageName },
+                        onEnable = {
+                            if (plugin.trust == TrustStatus.SignatureChanged) {
+                                trusting = plugin.packageName
+                            } else {
+                                plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
+                            }
+                        },
+                        onDisable = {
+                            if (ui.managedBy(plugin) > 0) {
+                                disabling = plugin.packageName
+                            } else {
+                                model.disable(plugin, removeInstalledFiles = false)
+                            }
+                        },
                         onBrowse = { onOpenCatalog(plugin.pluginId) },
                     )
                 }

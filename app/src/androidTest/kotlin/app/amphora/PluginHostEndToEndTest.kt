@@ -20,6 +20,7 @@ import app.amphora.sdk.AmphoraSdk
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.session.LaunchResult
 import app.amphora.sdk.session.LaunchTarget
+import app.amphora.sdk.session.SessionPhase
 import app.amphora.sdk.session.SessionState
 import java.io.File
 import java.security.MessageDigest
@@ -228,6 +229,19 @@ class PluginHostEndToEndTest {
             val launched = sdk.sessions.launch(LaunchTarget.Play(game))
             assertTrue("launch: $launched", launched is LaunchResult.Started)
             val sessionId = (launched as LaunchResult.Started).sessionId
+            val settled =
+                withTimeout(SESSION_TIMEOUT_MS) {
+                    sdk.sessions.state.first { state ->
+                        (
+                            state is SessionState.Live && state.session.id == sessionId &&
+                                state.session.phase == SessionPhase.Running
+                            ) ||
+                            (state is SessionState.Idle && state.last?.id == sessionId)
+                    }
+                }
+            if (settled is SessionState.Live) {
+                sdk.sessions.end()
+            }
             val ended =
                 withTimeout(SESSION_TIMEOUT_MS) {
                     sdk.sessions.state

@@ -61,7 +61,7 @@ jobs:
       # The second build resolves amphora-sdk from ~/.m2, proving a real consumer embeds the AAR.
       - name: SDK sample host and Maven publish
         run: |
-          ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal
+          ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal :plugin-api:publishToMavenLocal :plugin-host:publishToMavenLocal :plugin-tck:publishToMavenLocal
           ./gradlew --console=plain :sample:assembleDebug -Pamphora.sample.useMavenLocal=true
           # R8-minified release against the published AAR (G1: shrink must keep the SDK whole).
           ./gradlew --console=plain :sample:assembleRelease -Pamphora.sample.useMavenLocal=true
