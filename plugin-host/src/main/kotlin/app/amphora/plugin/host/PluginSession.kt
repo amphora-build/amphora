@@ -1,0 +1,116 @@
+package app.amphora.plugin.host
+
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import app.amphora.plugin.Capability
+import app.amphora.plugin.CatalogPage
+import app.amphora.plugin.IGameSourcePlugin
+import app.amphora.plugin.PluginContract
+import app.amphora.plugin.PluginError
+import app.amphora.plugin.PluginException
+import app.amphora.plugin.SourceGame
+import app.amphora.plugin.UnsupportedCapabilityException
+import app.amphora.plugin.host.internal.ParcelSize
+import app.amphora.plugin.host.internal.PluginConnection
+import app.amphora.plugin.pluginError
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+
+/**
+ * A bound, handshaken plugin, from [PluginHost.connect]. Catalog calls are data-plane: at most
+ * [PluginHost.DATA_PLANE_PERMITS] run at once per plugin, leaving Binder threads for control calls.
+ * Failures arrive as [PluginException]; once the plugin process dies [isAlive] turns false and the
+ * next [PluginHost.connect] binds afresh.
+ */
+public class PluginSession internal constructor(
+    /** The plugin, as discovered when the session was bound. */
+    public val plugin: DiscoveredPlugin,
+    handshake: HandshakeResult,
+    private val connection: PluginConnection,
+    private val dataPlane: Semaphore,
+    private val io: CoroutineContext,
+    private val handshaker: (IGameSourcePlugin) -> HandshakeResult,
+    private val onDead: (PluginSession) -> Unit,
+) {
+    private val alive = AtomicBoolean(true)
+    private val _state = MutableStateFlow(handshake)
+
+    /** The latest handshake: setup state, account name and the verified `setupIntent`. */
+    public val state: StateFlow<HandshakeResult> = _state.asStateFlow()
+
+    /** False once the plugin process died or the session was closed. */
+    public val isAlive: Boolean get() = alive.get()
+
+    /** Handshakes again, e.g. after the plugin's setup activity returned; updates [state]. */
+    public suspend fun handshake(): HandshakeResult = call(handshaker).also { _state.value = it }
+
+    /**
+     * One catalog page. [pageSize] is clamped to `1..MAX_PAGE_SIZE`; a page whose estimated parcel
+     * exceeds `MAX_PAGE_BYTES` (64 KB) is rejected with `CODE_CORRUPT`.
+     */
+    public suspend fun listGames(
+        pageToken: String? = null,
+        pageSize: Int = PluginContract.DEFAULT_PAGE_SIZE,
+    ): CatalogPage {
+        requireCapability(Capability.CATALOG)
+        val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
+        val page = dataCall { it.listGames(pageToken, size) }
+        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+            ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
+        ) {
+            throw PluginException(
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized catalog page"),
+            )
+        }
+        return page
+    }
+
+    /** Details of [sourceGameId] with all variants, or null when the plugin does not know it. */
+    public suspend fun getGame(sourceGameId: String): SourceGame? {
+        requireCapability(Capability.CATALOG)
+        return dataCall { it.getGame(sourceGameId) }
+    }
+
+    /** Read end of a pipe streaming the artwork ([app.amphora.plugin.ArtworkKind]); close it to cancel. */
+    public suspend fun openArtwork(sourceGameId: String, kind: String): ParcelFileDescriptor? {
+        requireCapability(Capability.CATALOG)
+        return dataCall { it.openArtwork(sourceGameId, kind) }
+    }
+
+    internal fun requireCapability(bit: Int) {
+        if (_state.value.info.capabilities and bit == 0) {
+            throw UnsupportedCapabilityException("${plugin.pluginId} does not declare capability $bit")
+        }
+    }
+
+    internal suspend fun <T> dataCall(block: (IGameSourcePlugin) -> T): T = dataPlane.withPermit { call(block) }
+
+    /** Runs a Binder call on [io], mapping remote failures to [PluginException]. */
+    internal suspend fun <T> call(block: (IGameSourcePlugin) -> T): T = try {
+        withContext(io) { block(connection.plugin) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: PluginException) {
+        throw e
+    } catch (e: RemoteException) {
+        // DeadObjectException and friends: the plugin process is gone.
+        onDead(this)
+        throw PluginException(pluginError(PluginError.CODE_UNKNOWN, "The plugin stopped", retryable = true), e)
+    } catch (e: RuntimeException) {
+        throw PluginException.fromRemote(e)
+    }
+
+    /** Marks the session dead and unbinds; returns false when it already was. */
+    internal fun close(): Boolean {
+        if (!alive.compareAndSet(true, false)) return false
+        connection.unbind()
+        return true
+    }
+}

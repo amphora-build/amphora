@@ -33,6 +33,10 @@ include(":sample")
 // DTOs and the plugin-side base classes, published standalone with zero
 // :sdk / :ui / Compose / coroutines dependencies so Companion APKs stay lean.
 include(":plugin-api")
+// :plugin-host runs plugins on top of :sdk's public API: discovery, certificate
+// pinning, the host-side file broker and install orchestration. :app depends on
+// it; :sample must not (it guards the zero-plugin embeddability gate).
+include(":plugin-host")
 // :plugin-fixture is the in-tree Companion Plugin APK (built-in + optional HTTP
 // catalog) that doubles as the TCK target; :plugin-tck is the conformance suite
 // any plugin APK runs against. Both use :plugin-api alone.
