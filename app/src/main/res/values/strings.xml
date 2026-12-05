@@ -557,7 +557,6 @@
     <string name="btn_open_game">Open Game</string>
     <string name="msg_install_started">Installing %1$s</string>
     <string name="msg_install_cancelled">Install cancelled</string>
-    <string name="catalog_account">Signed in as %1$s</string>
     <string name="catalog_connecting">Connecting to %1$s…</string>
     <string name="catalog_unavailable_title">Plugin unavailable</string>
     <string name="catalog_unavailable_detail">It is no longer enabled, or Android could not start it. Some devices block apps from starting each other: allow the plugin to auto-start in the system settings, then retry.</string>
@@ -567,7 +566,6 @@
     <string name="catalog_setup_rejected">The plugin offered a setup screen that belongs to another app. Amphora blocked it.</string>
     <string name="catalog_setup_failed">Could not open the plugin\'s setup: %1$s</string>
     <string name="btn_open_setup">Open Setup</string>
-    <string name="catalog_overline">Source</string>
     <string name="catalog_section_search_query">Search “%1$s”</string>
     <string name="catalog_search_remote_hint">Search %1$s…</string>
     <string name="catalog_search_local_hint">Filter %1$s…</string>
