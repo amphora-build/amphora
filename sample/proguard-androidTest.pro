@@ -1,12 +1,16 @@
-# androidx.test references compile-only ErrorProne annotations when R8 runs on release androidTest.
--dontwarn com.google.errorprone.annotations.**
+# R8 rules for testing the minified release (-Pamphora.sample.testRelease=true).
+# build.gradle.kts applies this file to the test APK and, for that build only, to
+# the app APK too. A normal release never sees it. It keeps nothing from
+# app.amphora.sdk: SampleHostTest goes through SampleActivity's Views alone.
 
-# Applied to the release *app* build only for `-Pamphora.sample.testRelease=true`
-# (see build.gradle.kts): these classes ship inside the minified app APK, where
-# the test runner and JUnit reach them — R8 must not strip them for the runner
-# to boot on a minified host.
+# The runner and JUnit use these from the app APK, so R8 must not strip them.
 -keep class androidx.tracing.** { *; }
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
-# R8 inlines R.id / R.string constants into SampleActivity and deletes the empty R$* classes.
+
+# R8 inlines the R.id and R.string constants into SampleActivity and then deletes
+# R$*, but the test still references them.
 -keep class app.amphora.sample.R$* { *; }
+
+# androidx.test refers to ErrorProne annotations that are only needed at compile time.
+-dontwarn com.google.errorprone.annotations.**

@@ -7,134 +7,145 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionUxPrefsTest {
-    private val backing = InMemorySharedPreferences()
-    private val prefs = SessionUxPrefs(backing)
+    private val store = MapPreferences()
+    private val prefs = SessionUxPrefs(store)
 
     @Test
-    fun `defaults match the original per-key fallbacks`() {
+    fun `an empty file reads as the defaults`() {
         assertEquals(1f, prefs.hudXFraction, 0f)
         assertEquals(0f, prefs.hudYFraction, 0f)
-        assertEquals(0.5f, prefs.menuHandleFraction, 0f)
-        assertTrue(prefs.menuHandleVisible)
         assertEquals(HudOpacity.Balanced, prefs.hudOpacity)
         assertFalse(prefs.hudLocked)
-        assertFalse(prefs.trackpadGuideShown)
+        assertEquals(0.5f, prefs.menuHandleFraction, 0f)
+        assertTrue(prefs.menuHandleVisible)
         assertEquals(0, prefs.menuHintCount)
+        assertFalse(prefs.trackpadGuideShown)
     }
 
     @Test
-    fun `writes use the legacy key names so existing state survives`() {
+    fun `writes land under the persisted key names`() {
         prefs.hudXFraction = 0.25f
         prefs.hudYFraction = 0.75f
-        prefs.menuHandleFraction = 0.1f
-        prefs.menuHandleVisible = false
         prefs.hudOpacity = HudOpacity.Ghost
         prefs.hudLocked = true
-        prefs.trackpadGuideShown = true
+        prefs.menuHandleFraction = 0.1f
+        prefs.menuHandleVisible = false
         prefs.menuHintCount = 2
+        prefs.trackpadGuideShown = true
 
-        assertEquals(0.25f, backing.getFloat("hud_x_fraction", -1f), 0f)
-        assertEquals(0.75f, backing.getFloat("hud_y_fraction", -1f), 0f)
-        assertEquals(0.1f, backing.getFloat("menu_handle_x_fraction", -1f), 0f)
-        assertFalse(backing.getBoolean("menu_handle_visible", true))
-        assertEquals("ghost", backing.getString("hud_opacity", null))
-        assertTrue(backing.getBoolean("hud_locked", false))
-        assertTrue(backing.getBoolean("trackpad_guide_shown", false))
-        assertEquals(2, backing.getInt("menu_hint_count", -1))
+        assertEquals(
+            mapOf(
+                "hud_x_fraction" to 0.25f,
+                "hud_y_fraction" to 0.75f,
+                "hud_opacity" to "ghost",
+                "hud_locked" to true,
+                "menu_handle_x_fraction" to 0.1f,
+                "menu_handle_visible" to false,
+                "menu_hint_count" to 2,
+                "trackpad_guide_shown" to true,
+            ),
+            store.all,
+        )
     }
 
     @Test
-    fun `reads stored values back and clamps fractions into range`() {
-        backing.edit()
-            .putFloat("hud_x_fraction", 1.5f)
-            .putFloat("hud_y_fraction", -0.5f)
-            .putFloat("menu_handle_x_fraction", 0.9f)
-            .putString("hud_opacity", "solid")
-            .putBoolean("menu_handle_visible", false)
-            .putBoolean("hud_locked", true)
-            .putBoolean("trackpad_guide_shown", true)
-            .putInt("menu_hint_count", 3)
-            .apply()
+    fun `stored values read back`() {
+        store.values += mapOf(
+            "hud_opacity" to "solid",
+            "hud_locked" to true,
+            "menu_handle_x_fraction" to 0.9f,
+            "menu_handle_visible" to false,
+            "menu_hint_count" to 3,
+            "trackpad_guide_shown" to true,
+        )
+
+        assertEquals(HudOpacity.Solid, prefs.hudOpacity)
+        assertTrue(prefs.hudLocked)
+        assertEquals(0.9f, prefs.menuHandleFraction, 0f)
+        assertFalse(prefs.menuHandleVisible)
+        assertEquals(3, prefs.menuHintCount)
+        assertTrue(prefs.trackpadGuideShown)
+    }
+
+    @Test
+    fun `out-of-range fractions clamp into the screen`() {
+        store.values += mapOf(
+            "hud_x_fraction" to 1.5f,
+            "hud_y_fraction" to -0.5f,
+            "menu_handle_x_fraction" to 7f,
+        )
 
         assertEquals(1f, prefs.hudXFraction, 0f)
         assertEquals(0f, prefs.hudYFraction, 0f)
-        assertEquals(0.9f, prefs.menuHandleFraction, 0f)
-        assertEquals(HudOpacity.Solid, prefs.hudOpacity)
-        assertFalse(prefs.menuHandleVisible)
-        assertTrue(prefs.hudLocked)
-        assertTrue(prefs.trackpadGuideShown)
-        assertEquals(3, prefs.menuHintCount)
+        assertEquals(1f, prefs.menuHandleFraction, 0f)
     }
 
     @Test
-    fun `an unknown opacity key falls back to balanced`() {
-        backing.edit().putString("hud_opacity", "nonsense").apply()
+    fun `an unknown opacity key reads as balanced`() {
+        store.values["hud_opacity"] = "nonsense"
         assertEquals(HudOpacity.Balanced, prefs.hudOpacity)
     }
 
-    /** In-memory SharedPreferences: JVM unit tests have no Android runtime. */
-    private class InMemorySharedPreferences : SharedPreferences {
-        private val map = HashMap<String, Any?>()
+    /** Map-backed SharedPreferences: JVM unit tests have no Android runtime. Supports what SessionUxPrefs uses. */
+    private class MapPreferences : SharedPreferences {
+        val values = HashMap<String, Any>()
 
-        override fun getAll(): MutableMap<String, *> = HashMap(map)
+        override fun getAll(): Map<String, *> = HashMap(values)
 
-        override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
+        override fun getString(key: String, defValue: String?): String? = values[key] as String? ?: defValue
 
-        @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            (map[key] as? MutableSet<String>) ?: defValues
+        override fun getInt(key: String, defValue: Int): Int = values[key] as Int? ?: defValue
 
-        override fun getInt(key: String?, defValue: Int): Int = map[key] as? Int ?: defValue
+        override fun getFloat(key: String, defValue: Float): Float = values[key] as Float? ?: defValue
 
-        override fun getLong(key: String?, defValue: Long): Long = map[key] as? Long ?: defValue
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] as Boolean? ?: defValue
 
-        override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
-
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
-
-        override fun contains(key: String?): Boolean = map.containsKey(key)
+        override fun contains(key: String): Boolean = key in values
 
         override fun edit(): SharedPreferences.Editor = Editor()
 
+        override fun getLong(key: String, defValue: Long): Long = throw UnsupportedOperationException()
+
+        override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? =
+            throw UnsupportedOperationException()
+
         override fun registerOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
+            listener: SharedPreferences.OnSharedPreferenceChangeListener,
+        ) = throw UnsupportedOperationException()
 
         override fun unregisterOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
+            listener: SharedPreferences.OnSharedPreferenceChangeListener,
+        ) = throw UnsupportedOperationException()
 
         private inner class Editor : SharedPreferences.Editor {
-            private val staged = LinkedHashMap<String, Any?>()
-            private val removals = HashSet<String?>()
-            private var cleared = false
+            private val staged = HashMap<String, Any>()
 
-            override fun putString(key: String?, value: String?) = apply { staged[key!!] = value }
+            override fun putString(key: String, value: String?) = put(key, value)
 
-            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { staged[key!!] = values }
+            override fun putInt(key: String, value: Int) = put(key, value)
 
-            override fun putInt(key: String?, value: Int) = apply { staged[key!!] = value }
+            override fun putFloat(key: String, value: Float) = put(key, value)
 
-            override fun putLong(key: String?, value: Long) = apply { staged[key!!] = value }
+            override fun putBoolean(key: String, value: Boolean) = put(key, value)
 
-            override fun putFloat(key: String?, value: Float) = apply { staged[key!!] = value }
-
-            override fun putBoolean(key: String?, value: Boolean) = apply { staged[key!!] = value }
-
-            override fun remove(key: String?) = apply { removals += key }
-
-            override fun clear() = apply { cleared = true }
+            override fun apply() {
+                values += staged
+            }
 
             override fun commit(): Boolean {
                 apply()
                 return true
             }
 
-            override fun apply() {
-                if (cleared) map.clear()
-                removals.forEach(map::remove)
-                map.putAll(staged)
-            }
+            override fun putLong(key: String, value: Long) = throw UnsupportedOperationException()
+
+            override fun putStringSet(key: String, values: Set<String>?) = throw UnsupportedOperationException()
+
+            override fun remove(key: String) = throw UnsupportedOperationException()
+
+            override fun clear() = throw UnsupportedOperationException()
+
+            private fun put(key: String, value: Any?) = apply { staged[key] = checkNotNull(value) }
         }
     }
 }
