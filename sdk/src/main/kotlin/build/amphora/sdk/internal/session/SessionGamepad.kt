@@ -9,7 +9,7 @@ import android.os.VibrationEffect
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import app.amphora.sdk.internal.driver.WineDriver
+import build.amphora.sdk.internal.driver.WineDriver
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt

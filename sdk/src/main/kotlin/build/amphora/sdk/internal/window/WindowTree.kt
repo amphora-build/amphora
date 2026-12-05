@@ -22,8 +22,8 @@ import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import app.amphora.sdk.internal.driver.WineDriver
 import build.amphora.sdk.internal.AmphoraLog
+import build.amphora.sdk.internal.driver.WineDriver
 import kotlin.math.roundToInt
 
 /**

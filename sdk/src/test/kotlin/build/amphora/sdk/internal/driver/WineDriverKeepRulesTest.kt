@@ -1,4 +1,4 @@
-package app.amphora.sdk.internal.driver
+package build.amphora.sdk.internal.driver
 
 import android.view.Surface
 import java.io.File

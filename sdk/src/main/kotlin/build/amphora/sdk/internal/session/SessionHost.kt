@@ -10,10 +10,10 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.MainThread
 import androidx.annotation.StringRes
-import app.amphora.sdk.internal.driver.WineDriver
 import build.amphora.sdk.R
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.LocaleWrap
+import build.amphora.sdk.internal.driver.WineDriver
 import build.amphora.sdk.internal.window.DriverPort
 import build.amphora.sdk.internal.window.PresentMetrics
 import build.amphora.sdk.internal.window.ScaleMode

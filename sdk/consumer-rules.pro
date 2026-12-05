@@ -2,7 +2,7 @@
 # calls its callbacks by name and signature (createDesktopView, createWindow,
 # destroyWindow, windowPosChanged, setParent, setCursor, setPointerCapture,
 # gamepadRumble, framePresented).
--keep class app.amphora.sdk.internal.driver.WineDriver {
+-keep class build.amphora.sdk.internal.driver.WineDriver {
     native <methods>;
     public void createDesktopView();
     public void createWindow(int, boolean, boolean, int);

@@ -113,16 +113,21 @@ static void test_39bit_va(const char *exe_path)
 
     /* Check child process kernel32/ntdll base match */
     {
-        char cmd[512], out_path[] = "Z:/data/user/0/build.amphora/cache/p0_child.txt";
+        char cmd[1024], temp_dir[MAX_PATH], out_path[MAX_PATH + 32];
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         unsigned long long ck32 = 0, cntdll = 0;
         FILE *f;
 
+        if (!GetTempPathA(sizeof(temp_dir), temp_dir)) {
+            strcpy(temp_dir, "C:\\windows\\temp\\");
+        }
+        snprintf(out_path, sizeof(out_path), "%sp0_child.txt", temp_dir);
+
         DeleteFileA(out_path);
         ZeroMemory(&si, sizeof(si));
         si.cb = sizeof(si);
-        sprintf(cmd, "\"%s\" --child %s", exe_path, out_path);
+        snprintf(cmd, sizeof(cmd), "\"%s\" --child \"%s\"", exe_path, out_path);
         if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
             WaitForSingleObject(pi.hProcess, 10000);
             CloseHandle(pi.hThread);

@@ -1,4 +1,4 @@
-package app.amphora.sdk.internal.driver
+package build.amphora.sdk.internal.driver
 
 import android.annotation.SuppressLint
 import android.graphics.Rect
@@ -12,7 +12,7 @@ import java.io.File
  * The JNI surface of Wine's Android driver (`wineandroid.so`).
  *
  * The library binds itself to this class by name: `JNI_OnLoad` registers the
- * `wine_*` natives on `app/amphora/sdk/internal/driver/WineDriver`, and
+ * `wine_*` natives on `build/amphora/sdk/internal/driver/WineDriver`, and
  * [wine_init] keeps a reference to the object and calls its callbacks by name
  * and signature. Renaming anything here breaks the driver at runtime; R8 is
  * told to keep exactly those members (consumer-rules.pro). Kotlin `internal`

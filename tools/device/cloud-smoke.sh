@@ -98,8 +98,8 @@ CI_LOCK="/data/redroid/ci-work/ci.lock"
 LVP_RELEASE_URL="https://github.com/amphora-build/amphora-engine/releases/download/ci-lavapipe-mesa-26.3.1-r2"
 LVP_SHA256_LIB="2f459a54b293a2275abd5e5948d51c275d0e7a0c25e38f6dda0df04b401d758d"
 LVP_SHA256_HAL="524b782923946e6b6630db5340d352cd87fc33b9e62d09d41776cced602fb928"
-ASSETS_TAR_URL="https://github.com/amphora-build/amphora/releases/download/ci-test-assets-v2/ci-test-assets-v2.tar.gz"
-ASSETS_TAR_SHA256="6e68e3f33bdfc392d02d6600a701883cc80783c1626fded155dc4bc699d4246f"
+ASSETS_TAR_URL="https://github.com/amphora-build/amphora/releases/download/ci-test-assets-v3/ci-test-assets-v3.tar.gz"
+ASSETS_TAR_SHA256="a9dee82d70b109ec4a63d08131eccd730690a38f89048f58283caa3e7499667f"
 AIO_RELEASE_URL="https://cnb.cool/atowerlight/aio-graphics-test/-/releases/download/amphora"
 AIO_SHA256_64="236c5539869f942a218ba6f8486b0d395eb562dee8be612702c0f868cbf09623"
 AIO_SHA256_32="107dfbe80837e20b01118dde2da12fce63fd91ee30424ad2c5e63b836a48e1f0"
@@ -140,15 +140,15 @@ ensure_file() {
 ensure_file "$LVP_RELEASE_URL/libvulkan_lvp.so" "$LVP_SHA256_LIB" "$CI_LVP_DIR/libvulkan_lvp.so"
 ensure_file "$LVP_RELEASE_URL/vulkan.lvp.so" "$LVP_SHA256_HAL" "$CI_LVP_DIR/vulkan.lvp.so"
 
-# Test binaries: x86/vk/media/audio/cow/font/bench from ci-test-assets-v2, AIO from the Amphora CNB fork.
+# Test binaries: x86/vk/media/audio/cow/font/bench from ci-test-assets-v3, AIO from the Amphora CNB fork.
 if [ "$(cat "$CI_ASSETS_DIR/.ci-test-assets.sha256" 2>/dev/null || true)" != "$ASSETS_TAR_SHA256" ] \
    || [ ! -f "$CI_ASSETS_DIR/x86/hello64.exe" ] \
    || [ ! -f "$CI_ASSETS_DIR/vk/presentwait64.exe" ] \
    || [ ! -f "$CI_ASSETS_DIR/media/mediatest64.exe" ] \
    || [ ! -f "$CI_ASSETS_DIR/cow/cowtest64.exe" ]; then
-  ensure_file "$ASSETS_TAR_URL" "$ASSETS_TAR_SHA256" "$CI_ASSETS_DIR/ci-test-assets-v2.tar.gz"
-  tar -xzf "$CI_ASSETS_DIR/ci-test-assets-v2.tar.gz" -C "$CI_ASSETS_DIR"
-  rm -f "$CI_ASSETS_DIR/ci-test-assets-v2.tar.gz"
+  ensure_file "$ASSETS_TAR_URL" "$ASSETS_TAR_SHA256" "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz"
+  tar -xzf "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz" -C "$CI_ASSETS_DIR"
+  rm -f "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz"
   printf '%s\n' "$ASSETS_TAR_SHA256" > "$CI_ASSETS_DIR/.ci-test-assets.sha256"
 fi
 ensure_file "$AIO_RELEASE_URL/AIO-Graphics-Test-64bit.exe" "$AIO_SHA256_64" "$CI_ASSETS_DIR/aio/AIO-Graphics-Test-64bit.exe" 755

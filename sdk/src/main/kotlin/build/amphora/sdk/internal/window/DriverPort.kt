@@ -2,7 +2,7 @@ package build.amphora.sdk.internal.window
 
 import android.view.MotionEvent
 import android.view.Surface
-import app.amphora.sdk.internal.driver.WineDriver
+import build.amphora.sdk.internal.driver.WineDriver
 
 /**
  * Wire constants matching `enum android_pointer_event_type` and `enum android_pointer_button`
