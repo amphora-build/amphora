@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -34,8 +35,12 @@ class SampleHostTest {
     fun embeddableSampleInstallsAndRunsSession() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val probing = context.getString(R.string.sample_device_probing)
-        // "idle; %1$s ran %2$ds" — the prefix marks Idle with a recorded session.
-        val idlePrefix = context.getString(R.string.sample_session_idle_last).substringBefore("%1")
+        // "Session: idle; %1$s ran %2$ds" — the prefix marks Idle with a recorded session.
+        val idlePrefix =
+            context.getString(
+                R.string.sample_session,
+                context.getString(R.string.sample_session_idle_last).substringBefore("%1"),
+            )
         // "Running" lives in :sdk resources: look it up by name so the test keeps
         // zero references to library classes renamed by R8.
         val running =
@@ -72,8 +77,16 @@ class SampleHostTest {
             await(scenario, SETTLE_MS, "runtime ready (Notepad enabled)") { it.enabled(R.id.sample_notepad) }
 
             // 3. Open Notepad: the :wine SessionActivity joins this task and covers the host.
+            //    Keep SessionActivity visible until Wine actually creates its desktop and
+            //    publishes phase=Running in sessions/current.json (hoisting the host before
+            //    desktop_changed would pause SessionActivity's SurfaceView first).
             click(scenario, R.id.sample_notepad)
             awaitState(scenario, Lifecycle.State.CREATED, SESSION_MS, "session window to cover the host")
+            val currentSession = File(context.filesDir, "amphora/sessions/current.json")
+            awaitFile(RUNNING_MS, "session heartbeat to report Running") {
+                currentSession.isFile &&
+                    runCatching { currentSession.readText() }.getOrDefault("").contains("\"Running\"")
+            }
 
             // Back inside the session toggles the SDK's session menu — it never
             // leaves — so hoist the host over the session window instead
@@ -86,9 +99,7 @@ class SampleHostTest {
                         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
                 )
             }
-            await(scenario, RESUME_MS, "host to come back over the session window") {
-                it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            }
+            awaitState(scenario, Lifecycle.State.RESUMED, RESUME_MS, "host to come back over the session window")
 
             // 4. Back in the foreground, the session row follows the live session:
             //    "%1$s: %2$s (pid %3$d)" — wait for the Running phase label.
@@ -161,9 +172,19 @@ class SampleHostTest {
         fail("Timed out after ${timeoutMs}ms waiting for $what (host still ${scenario.state}) — ${dump(scenario)}")
     }
 
+    private fun awaitFile(timeoutMs: Long, what: String, probe: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (probe()) return
+            Thread.sleep(POLL_MS)
+        }
+        fail("Timed out after ${timeoutMs}ms waiting for $what")
+    }
+
     private fun dump(scenario: ActivityScenario<SampleActivity>): String = try {
+        val state = scenario.state
         onActivity(scenario) { activity ->
-            "state=${scenario.state}" +
+            "state=$state" +
                 " device='${activity.textOf(R.id.sample_device_text)}'" +
                 " runtime='${activity.textOf(R.id.sample_runtime_text)}'" +
                 " session='${activity.textOf(R.id.sample_session_text)}'" +

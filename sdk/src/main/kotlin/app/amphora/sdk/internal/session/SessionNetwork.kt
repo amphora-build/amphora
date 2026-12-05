@@ -70,7 +70,9 @@ internal class SessionNetwork(
             runCatching {
                 writeTextAtomically(resolvFile, content)
                 lastContent = content
-                log("dns updated: ${servers.size} server(s)")
+                val written = content.lineSequence().count { it.startsWith("nameserver ") }
+                val suffix = if (servers.size > written) " (capped from ${servers.size})" else ""
+                log("dns updated: $written server(s)$suffix")
             }.onFailure { e ->
                 AmphoraLog.w("failed to write ${resolvFile.path}", e)
             }
@@ -79,7 +81,13 @@ internal class SessionNetwork(
 
     companion object {
         private const val RESOLV_REL_PATH = ".amphora/resolv.conf"
-        private const val MAX_SERVERS = 8
+
+        // Cap to 3 nameservers (matching glibc MAXNS=3): upstream Wine's iphlpapi
+        // dns_info_alloc() uses a 3-slot stack buffer with an uninitialized `size`
+        // variable on the first DnsQueryConfig() call, causing a stack buffer overflow
+        // in GetAdaptersAddresses() when Android LinkProperties exposes >= 4 DNS servers
+        // (e.g. dual-stack Wi-Fi).
+        private const val MAX_SERVERS = 3
         private const val MAX_SEARCH_DOMAINS = 6
 
         fun resolvFile(prefixDir: File): File = File(prefixDir, RESOLV_REL_PATH)

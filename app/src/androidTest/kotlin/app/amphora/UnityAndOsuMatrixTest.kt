@@ -99,6 +99,11 @@ class UnityAndOsuMatrixTest {
             }
             assertTrue("Missing ${yargExe.path}", yargExe.isFile)
             results += runTitle("yarg-unity6-dx11", yargExe, renderMs = 20_000L, shotName = "01_yarg.png")
+            // Copy Unity Player.log if present so any early exit is diagnosable from FTL artifacts.
+            File(context.filesDir, "amphora/prefixes")
+                .walkTopDown()
+                .filter { it.isFile && it.name.equals("Player.log", ignoreCase = true) }
+                .forEachIndexed { idx, f -> f.copyTo(File(logsDir, "yarg-Player-$idx.log"), overwrite = true) }
 
             // 2. Classic osu! (32-bit .NET Framework 4.x) on Wine Mono 10.4.1
             val monoRes = runBlocking { withTimeout(300_000L) { sdk.mono.install() } }
@@ -202,7 +207,7 @@ class UnityAndOsuMatrixTest {
                 p50Ms = p50Ms,
                 p99Ms = p99Ms,
                 sawMissingMonoLog = sawMissingMono,
-                problem = ended?.problem?.javaClass?.simpleName,
+                problem = ended?.problem?.toString(),
                 detail = "running=$reachedRunning aliveS=$aliveSeconds frames=$frames avgFps=$avgFps",
             )
         }

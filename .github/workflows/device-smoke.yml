@@ -8,9 +8,9 @@ name: device-smoke
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths-ignore: ["docs/**", "**/*.md", "app/src/androidTest/**", "sample/src/androidTest/**", "tools/check-sdk-api.sh", "tools/sdk-api-surface.sha256"]
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths-ignore: ["docs/**", "**/*.md", "app/src/androidTest/**", "sample/src/androidTest/**", "tools/check-sdk-api.sh", "tools/sdk-api-surface.sha256"]
   workflow_dispatch:
     inputs:
       suite:

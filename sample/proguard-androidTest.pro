@@ -8,3 +8,5 @@
 -keep class androidx.tracing.** { *; }
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
+# R8 inlines R.id / R.string constants into SampleActivity and deletes the empty R$* classes.
+-keep class app.amphora.sample.R$* { *; }
