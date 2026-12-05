@@ -33,3 +33,8 @@ include(":sample")
 // DTOs and the plugin-side base classes, published standalone with zero
 // :sdk / :ui / Compose / coroutines dependencies so Companion APKs stay lean.
 include(":plugin-api")
+// :plugin-fixture is the in-tree Companion Plugin APK (built-in + optional HTTP
+// catalog) that doubles as the TCK target; :plugin-tck is the conformance suite
+// any plugin APK runs against. Both use :plugin-api alone.
+include(":plugin-fixture")
+include(":plugin-tck")

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Package visibility (API 30+): a TCK host sees every game-source plugin,
+         exactly like a real host does. Merged into the androidTest APK. -->
+    <queries>
+        <intent>
+            <action android:name="app.amphora.action.GAME_SOURCE_PLUGIN" />
+        </intent>
+    </queries>
+</manifest>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_name">Amphora 测试插件</string>
+    <string name="setup_title">测试插件设置</string>
+    <string name="setup_hint">请先在测试插件设置中批准此宿主。</string>
+    <string name="setup_caller">宿主：%1$s</string>
+    <string name="setup_url_hint">HTTP 索引地址（可选），如 http://192.168.1.2:8000/</string>
+    <string name="setup_require">要求宿主先在此处批准</string>
+    <string name="setup_save">批准宿主并保存</string>
+    <string name="error_needs_setup">请先打开测试插件设置。</string>
+    <string name="error_unknown_game">未知游戏。</string>
+    <string name="error_unsupported_game">此游戏无法安装。</string>
+    <string name="error_unknown_install">未知安装任务。</string>
+    <string name="error_network">无法访问测试插件的 HTTP 索引。</string>
+    <string name="error_io">写入游戏文件失败。</string>
+</resources>

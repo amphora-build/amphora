@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Only for the optional local HTTP index. No storage permission: every game
+         file is written through the host's IFileBroker (Broker Mode A). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- No launcher activity: the host opens FixtureSetupActivity through the
+         handshake's setupIntent. Cleartext is allowed for LAN test servers. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="@string/plugin_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
+
+        <!-- Exported without a permission by design: hosts are told apart by
+             Binder.getCallingUid(), and hosts pin this APK's certificate. -->
+        <service
+            android:name=".FixturePluginService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="app.amphora.action.GAME_SOURCE_PLUGIN" />
+            </intent-filter>
+            <meta-data
+                android:name="app.amphora.plugin.api_version"
+                android:value="1" />
+            <meta-data
+                android:name="app.amphora.plugin.plugin_id"
+                android:value="app.amphora.fixture" />
+            <meta-data
+                android:name="app.amphora.plugin.display_name"
+                android:resource="@string/plugin_name" />
+            <meta-data
+                android:name="app.amphora.plugin.homepage"
+                android:value="https://github.com/amphora-build/amphora" />
+        </service>
+
+        <!-- Not exported: only the PendingIntent this APK creates can start it. -->
+        <activity
+            android:name=".FixtureSetupActivity"
+            android:exported="false"
+            android:label="@string/setup_title"
+            android:theme="@android:style/Theme.Material.Light.Dialog" />
+    </application>
+</manifest>

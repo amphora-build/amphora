@@ -28,6 +28,8 @@ spotless {
             "ui/src/*/kotlin/**/*.kt",
             "sample/src/*/kotlin/**/*.kt",
             "plugin-api/src/*/kotlin/**/*.kt",
+            "plugin-fixture/src/*/kotlin/**/*.kt",
+            "plugin-tck/src/*/kotlin/**/*.kt",
             "build-logic/convention/src/*/kotlin/**/*.kt",
         )
         ktlint(libs.versions.ktlint.get()).editorConfigOverride(ktlintRules)
@@ -42,6 +44,8 @@ spotless {
             "ui/*.gradle.kts",
             "sample/*.gradle.kts",
             "plugin-api/*.gradle.kts",
+            "plugin-fixture/*.gradle.kts",
+            "plugin-tck/*.gradle.kts",
             "build-logic/*.gradle.kts",
             "build-logic/convention/*.gradle.kts",
         )
