@@ -5,6 +5,7 @@ import java.io.File
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +23,9 @@ import org.junit.Test
  *   `device.c`) → every callback needs its exact `public void` keep entry.
  *
  * The tables below mirror `methods[]` / `optional_methods[]` in `init.c` and the
- * `load_java_method` call sites in `device.c`; update them together.
+ * `load_java_method` call sites in `device.c`; update them together. `WineDriver`
+ * carries no `@Keep`, so these rules are all that stops R8, and the reverse checks
+ * fail on a native or public callback that the tables (and the rules) miss.
  */
 class WineDriverKeepRulesTest {
     private data class NativeEntry(
@@ -62,12 +65,56 @@ class WineDriverKeepRulesTest {
         }
     }
 
+    @Test
+    fun `every native method on WineDriver is registered by JNI_OnLoad`() {
+        val registered = REGISTERED_NATIVES.map { it.name to it.parameters }.toSet()
+        val natives = DRIVER.declaredMethods.filter { Modifier.isNative(it.modifiers) }
+        for (method in natives) {
+            assertTrue(
+                "native ${method.name} is not in REGISTERED_NATIVES (init.c JNI_OnLoad)",
+                (method.name to method.parameterTypes.toList()) in registered,
+            )
+        }
+        assertEquals("native method count", REGISTERED_NATIVES.size, natives.size)
+    }
+
+    @Test
+    fun `every public non-native method on WineDriver is a kept driver callback`() {
+        val callbacks = DRIVER_CALLBACKS.map { it.name to it.parameters }.toSet()
+        // Kotlin `internal` members compile to public methods with a `$module`
+        // suffix: Kotlin-only entry points (load, start, ...), never JNI names.
+        val public =
+            DRIVER.declaredMethods.filter {
+                Modifier.isPublic(it.modifiers) &&
+                    !Modifier.isNative(it.modifiers) &&
+                    !it.isSynthetic &&
+                    '$' !in it.name
+            }
+        for (method in public) {
+            assertTrue(
+                "public ${method.name} on WineDriver is not in DRIVER_CALLBACKS (device.c): " +
+                    "make it internal or private, or add its callback and keep rule",
+                (method.name to method.parameterTypes.toList()) in callbacks,
+            )
+        }
+        assertEquals("public callback count", DRIVER_CALLBACKS.size, public.size)
+    }
+
+    @Test
+    fun `commented-out rules do not count`() {
+        val stripped =
+            stripComments("-keep class A {\n    # public void gone();\n    public void kept(); # trailing\n}")
+        assertFalse(stripped.contains("gone"))
+        assertTrue(stripped.contains("public void kept();"))
+        assertFalse(stripped.contains("trailing"))
+    }
+
     private fun declared(name: String, parameters: List<Class<*>>): Method? =
         runCatching { DRIVER.getDeclaredMethod(name, *parameters.toTypedArray()) }.getOrNull()
 
     /** The member block of the `WineDriver` keep rule in `sdk/consumer-rules.pro`. */
     private fun wineDriverKeepBlock(): String {
-        val rules = consumerRules()
+        val rules = stripComments(consumerRules())
         val head = "-keep class ${DRIVER.name} {"
         val start = rules.indexOf(head)
         assertTrue("consumer-rules.pro must keep ${DRIVER.name}", start >= 0)
@@ -75,6 +122,10 @@ class WineDriverKeepRulesTest {
         assertTrue("the WineDriver keep must list kept members", end > start)
         return rules.substring(start, end)
     }
+
+    /** ProGuard comments run from `#` to the end of the line. */
+    private fun stripComments(rules: String): String =
+        rules.lineSequence().map { it.substringBefore('#').trimEnd() }.filter(String::isNotEmpty).joinToString("\n")
 
     private fun consumerRules(): String {
         // Unit tests run with the module dir as working dir; the second candidate

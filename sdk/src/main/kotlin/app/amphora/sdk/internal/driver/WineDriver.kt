@@ -5,7 +5,6 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
-import androidx.annotation.Keep
 import androidx.annotation.MainThread
 import java.io.File
 
@@ -16,8 +15,10 @@ import java.io.File
  * `wine_*` natives on `app/amphora/sdk/internal/driver/WineDriver`, and
  * [wine_init] keeps a reference to the object and calls its callbacks by name
  * and signature. Renaming anything here breaks the driver at runtime; R8 is
- * told to keep it (consumer-rules.pro). Kotlin `internal` members get mangled
- * names, so natives and callbacks are public members of this internal object.
+ * told to keep exactly those members (consumer-rules.pro). Kotlin `internal`
+ * members get mangled names, so natives and callbacks are public members of
+ * this internal object, and the Kotlin-only entry points are `internal`: every
+ * public non-native method is a callback with a keep rule.
  *
  * Per process, the driver can start once: it binds the abstract socket
  * `\Device\WineAndroid` and aborts if that fails, and it `_exit`s the process
@@ -27,7 +28,6 @@ import java.io.File
  * looper) and are posted, not run inline, so that the window tree is never
  * re-entered from inside a native call.
  */
-@Keep
 @Suppress("ktlint:standard:function-naming", "FunctionName")
 internal object WineDriver {
     /** Receives the driver's callbacks, on the main thread. */
@@ -66,11 +66,9 @@ internal object WineDriver {
     /** Unix libraries, in dependency order. */
     private val libraries = listOf("ntdll.so", "win32u.so", "wineandroid.so")
 
-    @Volatile var loaded: Boolean = false
-        private set
+    @Volatile private var loaded: Boolean = false
 
-    var started: Boolean = false
-        private set
+    private var started: Boolean = false
 
     @Volatile private var listener: Listener? = null
 
@@ -86,7 +84,7 @@ internal object WineDriver {
      */
     @SuppressLint("UnsafeDynamicallyLoadedCode")
     @Synchronized
-    fun load(unixLibDir: File) {
+    internal fun load(unixLibDir: File) {
         if (loaded) return
         for (lib in libraries) System.load(File(unixLibDir, lib).path)
         loaded = true
@@ -94,7 +92,7 @@ internal object WineDriver {
 
     /** Starts the driver's IPC on the main looper. Once per process. */
     @MainThread
-    fun start(listener: Listener) {
+    internal fun start(listener: Listener) {
         check(loaded) { "driver not loaded" }
         check(!started) { "driver already started in this process" }
         this.listener = listener
@@ -148,7 +146,7 @@ internal object WineDriver {
     private external fun wine_drain_presents(outTimestampsNs: LongArray): Int
 
     /** True when the loaded `wineandroid.so` exposes native 3D present timestamps and first-frame wakeup. */
-    fun supportsNativePresents(): Boolean {
+    internal fun supportsNativePresents(): Boolean {
         if (!loaded) return false
         nativePresentsProbe?.let { return it }
         val ok =
@@ -163,7 +161,7 @@ internal object WineDriver {
     }
 
     /** Drains queued 3D present timestamps (CLOCK_MONOTONIC ns) into [outTimestampsNs]; returns count written. */
-    fun drainPresents(outTimestampsNs: LongArray): Int {
+    internal fun drainPresents(outTimestampsNs: LongArray): Int {
         if (!supportsNativePresents()) return 0
         return try {
             wine_drain_presents(outTimestampsNs)
