@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
@@ -12,6 +13,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.edit
+import app.amphora.plugin.host.PluginHost
 import app.amphora.sdk.AmphoraLocale
 import app.amphora.sdk.AmphoraSdk
 import app.amphora.sdk.engine.AddonResult
@@ -23,6 +25,7 @@ import app.amphora.sdk.session.LaunchTarget
 import app.amphora.sdk.session.SessionState
 import app.amphora.sdk.settings.SettingLevel
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,10 +52,33 @@ class AppGraph(val app: Application) {
     val prefs = UiPrefs(app)
     val launcher = Launcher(sdk, messages, scope, ::string)
 
+    /** Game-source plugins (17-PLUGIN-ARCHITECTURE), created on first use like the SDK. */
+    val plugins: PluginHost by lazy { PluginHost.get(app, sdk) }
+
     /** Resolves a string resource using the currently active in-app language. */
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)
 
     private var monoJob: Job? = null
+    private var pluginsStarted = false
+
+    /**
+     * Once per process, from the main activity: discovers plugins and re-attaches installs
+     * left pending by an earlier process, so no completion reported meanwhile is lost.
+     */
+    fun startPlugins() {
+        if (pluginsStarted) return
+        pluginsStarted = true
+        scope.launch {
+            try {
+                plugins.refresh()
+                plugins.reconnectPendingInstalls()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "plugin startup failed", e)
+            }
+        }
+    }
 
     /** Installs Wine Mono in the app scope (leaving the screen must not stop it) and says how it ended. */
     fun installMono() {
@@ -72,6 +98,8 @@ class AppGraph(val app: Application) {
             }
     }
 }
+
+private const val TAG = "AmphoraApp"
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("no AppGraph") }
 

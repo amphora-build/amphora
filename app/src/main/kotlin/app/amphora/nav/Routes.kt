@@ -22,6 +22,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable object SystemRoute
 
+@Serializable object PluginsRoute
+
+@Serializable data class PluginCatalogRoute(val pluginId: String)
+
 @Serializable object LogsRoute
 
 @Serializable data class LogRoute(val id: String)

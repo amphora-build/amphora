@@ -35,6 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.amphora.BuildConfig
 import app.amphora.LocalAppGraph
 import app.amphora.R
+import app.amphora.plugins.PluginsPanel
 import app.amphora.runtime.RuntimePanel
 import app.amphora.sdk.AmphoraLocale
 import app.amphora.sdk.AppLanguage
@@ -74,7 +75,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun SystemScreen(onOpenLogs: () -> Unit) {
+fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit) {
     val graph = LocalAppGraph.current
     val model = viewModel { SystemViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
@@ -119,6 +120,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
             PrefixPanel(ui.prefixes, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
         }
         val logsPanel: @Composable () -> Unit = { LogsPanel(ui.logs, onOpenLogs) { confirm = Danger.ClearLogs } }
+        val sourcesPanel: @Composable () -> Unit = { PluginsPanel(onOpenSources) }
         val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
         val storagePanel: @Composable () -> Unit = { StoragePanel(ui.storageAccess) }
         val languagePanel: @Composable () -> Unit = { LanguagePanel() }
@@ -130,6 +132,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         runtimePanel()
                         addonsPanel()
+                        sourcesPanel()
                         logsPanel()
                         languagePanel()
                         aboutPanel()
@@ -146,6 +149,7 @@ fun SystemScreen(onOpenLogs: () -> Unit) {
             if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
+            item(key = "sources") { sourcesPanel() }
             item(key = "storage") { storagePanel() }
             item(key = "logs") { logsPanel() }
             item(key = "language") { languagePanel() }

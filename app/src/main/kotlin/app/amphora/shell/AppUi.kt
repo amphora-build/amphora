@@ -97,10 +97,14 @@ import app.amphora.nav.LibraryGraph
 import app.amphora.nav.LibraryRoute
 import app.amphora.nav.LogRoute
 import app.amphora.nav.LogsRoute
+import app.amphora.nav.PluginCatalogRoute
+import app.amphora.nav.PluginsRoute
 import app.amphora.nav.SettingsGraph
 import app.amphora.nav.SettingsRoute
 import app.amphora.nav.SystemGraph
 import app.amphora.nav.SystemRoute
+import app.amphora.plugins.CatalogScreen
+import app.amphora.plugins.PluginsScreen
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.session.SessionState
 import app.amphora.settings.SettingsScreen
@@ -277,7 +281,21 @@ private fun AppNavHost(nav: NavHostController) {
         }
         navigation<SystemGraph>(startDestination = SystemRoute) {
             composable<SystemRoute> {
-                SystemScreen(onOpenLogs = { nav.navigate(LogsRoute) })
+                SystemScreen(onOpenLogs = { nav.navigate(LogsRoute) }, onOpenSources = { nav.navigate(PluginsRoute) })
+            }
+            composable<PluginsRoute> {
+                PluginsScreen(
+                    onBack = nav::popBackStack,
+                    onOpenCatalog = { nav.navigate(PluginCatalogRoute(it)) },
+                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                )
+            }
+            composable<PluginCatalogRoute> { entry ->
+                CatalogScreen(
+                    pluginId = entry.toRoute<PluginCatalogRoute>().pluginId,
+                    onBack = nav::popBackStack,
+                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                )
             }
         }
         composable<LogsRoute> {

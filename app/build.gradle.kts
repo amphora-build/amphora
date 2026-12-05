@@ -41,6 +41,8 @@ tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach {
 dependencies {
     implementation(project(":sdk"))
     implementation(project(":ui"))
+    implementation(project(":plugin-host"))
+    implementation(project(":plugin-api"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

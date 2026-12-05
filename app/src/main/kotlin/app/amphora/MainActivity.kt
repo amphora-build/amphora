@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         hideStatusBar()
         val graph = (application as AmphoraApp).graph
+        graph.startPlugins()
         setContent {
             CompositionLocalProvider(LocalAppGraph provides graph) {
                 AmphoraTheme { AmphoraAppUi() }

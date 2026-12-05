@@ -167,6 +167,8 @@ private fun GameContent(
     val prefix by model.prefix.collectAsStateWithLifecycle()
     val resolvedSettings by model.resolvedSettings.collectAsStateWithLifecycle()
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
+    val managed by model.managed.collectAsStateWithLifecycle()
+    val uninstall = managed != null
     val copy = rememberCopier()
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
@@ -303,19 +305,23 @@ private fun GameContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                stringResource(R.string.game_remove_title),
+                                stringResource(
+                                    if (uninstall) R.string.game_uninstall_title else R.string.game_remove_title,
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Amphora.colors.text,
                             )
                             Text(
-                                stringResource(R.string.game_remove_detail),
+                                stringResource(
+                                    if (uninstall) R.string.game_uninstall_detail else R.string.game_remove_detail,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Amphora.colors.textMuted,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         AmphoraButton(
-                            stringResource(R.string.btn_remove),
+                            stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
                             { confirmRemove = true },
                             kind = ButtonKind.Danger,
                             icon = Icons.Outlined.DeleteOutline,
@@ -341,9 +347,15 @@ private fun GameContent(
     }
     if (confirmRemove) {
         ConfirmDialog(
-            title = stringResource(R.string.game_remove_dialog_title, game.title),
-            message = stringResource(R.string.game_remove_dialog_body, game.directory.path),
-            confirmLabel = stringResource(R.string.btn_remove),
+            title = stringResource(
+                if (uninstall) R.string.game_uninstall_dialog_title else R.string.game_remove_dialog_title,
+                game.title,
+            ),
+            message = stringResource(
+                if (uninstall) R.string.game_uninstall_dialog_body else R.string.game_remove_dialog_body,
+                game.directory.path,
+            ),
+            confirmLabel = stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
             danger = true,
             onConfirm = onRemove,
             onDismiss = { confirmRemove = false },
