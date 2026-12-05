@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -53,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -81,6 +79,7 @@ import app.amphora.ui.components.EmptyState
 import app.amphora.ui.components.Hairline
 import app.amphora.ui.components.IconAction
 import app.amphora.ui.components.Panel
+import app.amphora.ui.components.SearchField
 import app.amphora.ui.components.SectionHeader
 import app.amphora.ui.components.Segmented
 import app.amphora.ui.components.StatusDot
@@ -400,9 +399,11 @@ private fun SettingsToolbar(
                 }
             }
             Spacer(Modifier.weight(1f))
-            SettingsSearchField(
+            SearchField(
                 query = query,
                 onQuery = onQuery,
+                placeholder = stringResource(R.string.settings_search_placeholder),
+                clearContentDescription = stringResource(R.string.settings_inspector_close),
                 modifier = Modifier.width(248.dp),
             )
         }
@@ -432,59 +433,12 @@ private fun SettingsToolbar(
                     }
                 }
             }
-            SettingsSearchField(query = query, onQuery = onQuery, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun SettingsSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.small
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .clip(shape)
-            .background(colors.surfaceSunken)
-            .border(1.dp, if (query.isNotEmpty()) colors.accent.copy(alpha = 0.45f) else colors.hairline, shape)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            Icons.Outlined.Search,
-            contentDescription = null,
-            tint = if (query.isNotEmpty()) colors.accent else colors.textFaint,
-            modifier = Modifier.size(16.dp),
-        )
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
-                Text(
-                    stringResource(R.string.settings_search_placeholder),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.text),
-                cursorBrush = SolidColor(colors.accent),
+            SearchField(
+                query = query,
+                onQuery = onQuery,
+                placeholder = stringResource(R.string.settings_search_placeholder),
+                clearContentDescription = stringResource(R.string.settings_inspector_close),
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty()) {
-            Icon(
-                Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.settings_inspector_close),
-                tint = colors.textMuted,
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .clickable { onQuery("") },
             )
         }
     }

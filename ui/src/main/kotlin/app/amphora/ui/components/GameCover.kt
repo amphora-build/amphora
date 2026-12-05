@@ -65,6 +65,7 @@ public fun GameCover(
     palette: CoverPalette? = null,
     shape: Shape = MaterialTheme.shapes.medium,
     bordered: Boolean = true,
+    aspectRatio: Float = 3f / 4f,
 ) {
     val colors = Amphora.colors
     val baseArt = remember(seed) { CoverArt.from(seed) }
@@ -74,7 +75,7 @@ public fun GameCover(
     BoxWithConstraints(
         modifier =
         modifier
-            .aspectRatio(3f / 4f)
+            .aspectRatio(aspectRatio)
             .clip(shape)
             .background(colors.surfaceRaised)
             .then(if (bordered) Modifier.border(1.dp, colors.hairline, shape) else Modifier),
@@ -102,7 +103,8 @@ public fun GameCover(
             )
         } else {
             Canvas(Modifier.fillMaxSize()) { drawArt(art) }
-            val medallionSize = (maxWidth * 0.62f).coerceIn(60.dp, 114.dp)
+            val minEdge = minOf(maxWidth, maxHeight)
+            val medallionSize = (minEdge * 0.62f).coerceIn(52.dp, 114.dp)
             val medallionRadius = (medallionSize * 0.23f).coerceIn(12.dp, 22.dp)
             val medallionShape = RoundedCornerShape(medallionRadius)
             val glowSize = medallionSize * 1.48f

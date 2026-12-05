@@ -12,8 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,6 +125,7 @@ import app.amphora.ui.components.StatusPill
 import app.amphora.ui.components.Tag
 import app.amphora.ui.components.Tone
 import app.amphora.ui.components.defaultCoverPalette
+import app.amphora.ui.components.pressScale
 import app.amphora.ui.format.Formats
 import app.amphora.ui.format.formatAgo
 import app.amphora.ui.theme.Amphora
@@ -1097,13 +1096,6 @@ private fun GameCard(game: Game, running: Boolean, onOpen: () -> Unit) {
     val now by rememberNow(periodMillis = 60_000)
     val openLabel = stringResource(R.string.library_open_game, game.title)
     val artwork = rememberGameArtwork(game)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = tween(90),
-        label = "cardPress",
-    )
     val cardShape = MaterialTheme.shapes.large
     val metaText =
         if (game.lastPlayedAt != null) {
@@ -1118,19 +1110,10 @@ private fun GameCard(game: Game, running: Boolean, onOpen: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .pressScale(onClick = onOpen, onClickLabel = openLabel)
             .clip(cardShape)
             .background(colors.surface)
-            .border(1.dp, if (running) colors.ok.copy(alpha = 0.45f) else colors.hairline, cardShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClickLabel = openLabel,
-                onClick = onOpen,
-            ),
+            .border(1.dp, if (running) colors.ok.copy(alpha = 0.45f) else colors.hairline, cardShape),
     ) {
         Box {
             GameCover(

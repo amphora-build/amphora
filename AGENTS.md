@@ -7,6 +7,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 1. `docs/TRACKING.md`: current milestone status, device evidence, and known issues.
 2. `docs/research/12-REWRITE-DESIGN.md`: settled architectural decisions D1–D17. Ask the user before proposing or implementing any change that conflicts with them.
 3. `docs/research/13-SETTINGS-CATALOG.md`: settings catalog and precedence layers.
+4. `docs/UI-DESIGN-SYSTEM.md`: `:ui` component catalog, tokens, motion rules, header budget, and IME focus contract (read before changing any UI).
 
 ## Related Repositories (all local under `~/co/github/`)
 
@@ -38,6 +39,7 @@ Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip
 ## Conventions
 
 - `:app` may only consume `:sdk`'s public API; keep engine internals in `app.amphora.sdk.internal` marked `internal`. `:sample` must never depend on `:ui`: it proves a non-Amphora-themed host can embed `:sdk`.
+- `:ui` is the single source of truth for reusable UI controls (`SearchField`, `TextInput`, `Segmented`, `Chip`, `GameCover`, `Modifier.pressScale`, etc.) per `docs/UI-DESIGN-SYSTEM.md`; never duplicate `BasicTextField`, search bars, card press animations, or cover placeholders inside `:app`.
 - `:plugin-api` (AIDL contract, doc 17) depends on nothing but the Android SDK and Kotlin stdlib: no `:sdk`, `:ui`, Compose or coroutines (its build script strips the convention's coroutines dependency); AIDL methods and parcelable fields are append-only, and never use `Bundle`.
 - Do not add speculative extension points or interfaces until a second implementation exists (D1). Do not add Box64 or leave an interface for it (D5).
 - Every user-facing setting belongs in `SettingsCatalog` with group, description, default, and rationale (D6); override precedence is `Recipe Default < User Global < Maintained Per-Game Fix < User Per-Game` (D15).

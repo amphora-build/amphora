@@ -8,17 +8,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +20,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,9 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -54,7 +43,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,20 +59,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,10 +96,12 @@ import app.amphora.ui.components.IconAction
 import app.amphora.ui.components.Panel
 import app.amphora.ui.components.ProgressTrack
 import app.amphora.ui.components.Readout
+import app.amphora.ui.components.SearchField
 import app.amphora.ui.components.SectionHeader
 import app.amphora.ui.components.SectionLabel
 import app.amphora.ui.components.StatusPill
 import app.amphora.ui.components.Tone
+import app.amphora.ui.components.pressScale
 import app.amphora.ui.format.Formats
 import app.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -142,8 +124,13 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val detail by model.detail.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var installsExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) focusManager.clearFocus()
+    }
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         model.onSetupReturned()
@@ -226,13 +213,19 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                     onRefresh = { if (ready) model.reload() else model.connect() },
                     feeds = feeds,
                     selectedFeedId = ui.selectedFeedId,
-                    onSelectFeed = model::selectFeed,
+                    onSelectFeed = {
+                        focusManager.clearFocus()
+                        model.selectFeed(it)
+                    },
                     isRemoteSearch = ui.isRemoteSearch,
                     trimmedQuery = ui.trimmedQuery,
                     countText = countText,
                     unsupportedCount = unsupportedCount,
                     showUnsupported = ui.showUnsupported,
-                    onToggleUnsupported = model::toggleShowUnsupported,
+                    onToggleUnsupported = {
+                        focusManager.clearFocus()
+                        model.toggleShowUnsupported()
+                    },
                 )
             },
         ) { layout ->
@@ -390,15 +383,16 @@ private fun CompactCatalogHeader(
                         if (query.isNotEmpty()) onQuery("")
                     },
                 )
-                CatalogSearchField(
+                SearchField(
                     query = query,
+                    onQuery = onQuery,
                     placeholder = stringResource(
                         if (canSearch) R.string.catalog_search_remote_hint else R.string.catalog_search_local_hint,
                         sourceName,
                     ),
                     enabled = ready,
                     focusRequester = searchFocus,
-                    onQuery = onQuery,
+                    clearContentDescription = stringResource(R.string.btn_close),
                     onSubmit = onSubmitSearch,
                     modifier = Modifier.weight(1f),
                 )
@@ -426,8 +420,9 @@ private fun CompactCatalogHeader(
                     )
                 }
                 if (!needsSetup && inlineSearch) {
-                    CatalogSearchField(
+                    SearchField(
                         query = query,
+                        onQuery = onQuery,
                         placeholder = stringResource(
                             if (canSearch) {
                                 R.string.catalog_search_remote_hint
@@ -438,7 +433,7 @@ private fun CompactCatalogHeader(
                         ),
                         enabled = ready,
                         focusRequester = searchFocus,
-                        onQuery = onQuery,
+                        clearContentDescription = stringResource(R.string.btn_close),
                         onSubmit = onSubmitSearch,
                         modifier = Modifier.weight(1f),
                     )
@@ -524,94 +519,6 @@ private fun CompactCatalogHeader(
             }
         }
     }
-}
-
-@Composable
-private fun CatalogSearchField(
-    query: String,
-    placeholder: String,
-    enabled: Boolean,
-    focusRequester: FocusRequester,
-    onQuery: (String) -> Unit,
-    onSubmit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.small
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val edge by animateColorAsState(
-        when {
-            focused -> colors.accent.copy(alpha = 0.75f)
-            query.isNotEmpty() -> colors.accent.copy(alpha = 0.45f)
-            else -> colors.hairline
-        },
-        label = "searchEdge",
-    )
-    val style = MaterialTheme.typography.bodySmall.copy(color = colors.text)
-
-    BasicTextField(
-        value = query,
-        onValueChange = onQuery,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(
-            onDone = {
-                keyboard?.hide()
-                onSubmit()
-            },
-        ),
-        interactionSource = interaction,
-        modifier = modifier.focusRequester(focusRequester),
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .alpha(if (enabled) 1f else 0.5f)
-                    .clip(shape)
-                    .background(colors.surfaceSunken)
-                    .border(1.dp, edge, shape)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = if (focused || query.isNotEmpty()) colors.accent else colors.textFaint,
-                    modifier = Modifier.size(16.dp),
-                )
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            placeholder,
-                            style = style,
-                            color = colors.textFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    innerTextField()
-                }
-                if (query.isNotEmpty() && enabled) {
-                    Icon(
-                        Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.btn_close),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .clickable { onQuery("") },
-                    )
-                }
-            }
-        },
-    )
 }
 
 @SuppressLint("WrongConstant")
@@ -812,21 +719,11 @@ private fun StoreGameCard(
     val cover by produceState(initialValue = cachedCover(game.sourceGameId), game.sourceGameId) {
         if (value == null) value = loadCover(game.sourceGameId)
     }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = tween(90),
-        label = "storeCardPress",
-    )
 
     Column(
         Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .pressScale(onClick = onClick)
             .alpha(if (unsupported) 0.72f else 1f)
             .clip(cardShape)
             .background(colors.surface)
@@ -838,16 +735,16 @@ private fun StoreGameCard(
                     else -> colors.hairline
                 },
                 cardShape,
-            )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            ),
     ) {
         Box {
-            StoreCover(
+            GameCover(
                 seed = game.sourceGameId,
                 title = title,
                 cover = cover,
                 shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
                 bordered = false,
+                aspectRatio = 4f / 3f,
                 modifier = Modifier.fillMaxWidth(),
             )
             when {
@@ -935,66 +832,6 @@ private fun StoreGameCard(
 }
 
 @Composable
-private fun StoreCover(
-    seed: String,
-    title: String,
-    cover: ImageBitmap?,
-    modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.medium,
-    bordered: Boolean = true,
-) {
-    val colors = Amphora.colors
-    if (cover != null) {
-        Box(
-            modifier = modifier
-                .aspectRatio(4f / 3f)
-                .clip(shape)
-                .background(colors.surfaceRaised)
-                .then(if (bordered) Modifier.border(1.dp, colors.hairline, shape) else Modifier),
-        ) {
-            Image(
-                bitmap = cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.65f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.35f),
-                            ),
-                        ),
-                    ),
-            )
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .aspectRatio(4f / 3f)
-                .clip(shape)
-                .background(colors.surfaceRaised)
-                .then(if (bordered) Modifier.border(1.dp, colors.hairline, shape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            GameCover(
-                seed = seed,
-                title = title,
-                cover = null,
-                shape = shape,
-                bordered = false,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-@Composable
 private fun GameDetailSheetContent(
     detail: GameDetail,
     installs: CatalogInstalls,
@@ -1061,10 +898,11 @@ private fun GameDetailSheetContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StoreCover(
+                GameCover(
                     seed = detail.sourceGameId,
                     title = title,
                     cover = cover,
+                    aspectRatio = 4f / 3f,
                     modifier = Modifier.width(148.dp),
                 )
                 FlowRow(
