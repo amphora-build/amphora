@@ -103,22 +103,43 @@ class ShaderCacheSyncTest {
         }
     }
 
-    /** Minimal `amphora-cache` stand-in counting meta and `.foz` GETs. */
-    private class FakeCache(var meta: String, var foz: ByteArray) : AutoCloseable {
+    /**
+     * Minimal `amphora-cache` stand-in counting meta and `.foz` GETs. A non-null [fozChunk] streams
+     * the `.foz` in flushed chunks of that many bytes, so the client sees short reads; [onMeta] runs
+     * before each meta response.
+     */
+    private class FakeCache(
+        var meta: String,
+        var foz: ByteArray,
+        var fozChunk: Int? = null,
+        var onMeta: () -> Unit = {},
+    ) : AutoCloseable {
         val metaGets = AtomicInteger()
         val fozGets = AtomicInteger()
         private val server =
             HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
                 createContext("/v1/foz/") { ex ->
                     val p = ex.requestURI.path
+                    if (p.endsWith(".meta.json")) onMeta()
                     val body =
                         when {
                             p.endsWith(".meta.json") -> meta.toByteArray().also { metaGets.incrementAndGet() }
                             p.endsWith(".foz") -> foz.also { fozGets.incrementAndGet() }
                             else -> null
                         }
+                    val chunk = fozChunk
                     if (body == null) {
                         ex.sendResponseHeaders(404, -1)
+                    } else if (chunk != null && p.endsWith(".foz")) {
+                        ex.sendResponseHeaders(200, body.size.toLong())
+                        ex.responseBody.use { out ->
+                            for (offset in body.indices step chunk) {
+                                out.write(body, offset, minOf(chunk, body.size - offset))
+                                out.flush()
+                                // Let the client drain the socket so its next read is short.
+                                Thread.sleep(20)
+                            }
+                        }
                     } else {
                         ex.sendResponseHeaders(200, body.size.toLong())
                         ex.responseBody.use { it.write(body) }
@@ -650,6 +671,148 @@ class ShaderCacheSyncTest {
             )
             assertArrayEquals(fozSameStamp, cloudFoz(cacheDir).readBytes())
         }
+    }
+
+    @Test
+    fun `a blank or unparseable remote updatedAt is rejected fail-closed once a pool is installed`() {
+        val fozInstalled = fakeFoz(55, 256)
+        val fozReplacement = fakeFoz(56, 320)
+        val tInstalled = "2026-12-03T00:00:00Z"
+        FakeCache(signedMeta(fozInstalled, metaUpdatedAt = tInstalled), fozInstalled).use { cache ->
+            val cacheDir = tmp.newFolder("cache-rollback-blank")
+            assertEquals("downloaded", sync(cache, cacheDir, nowMs = 1_000_000L).status)
+            val updatedAtFile = File(FossilizeReplayer.poolDir(cacheDir), "cloud.updated_at")
+            cache.foz = fozReplacement
+            for ((i, stamp) in listOf("", "yesterday", "2026-12-04").withIndex()) {
+                cache.meta = signedMeta(fozReplacement, metaUpdatedAt = stamp)
+                val r = sync(cache, cacheDir, nowMs = 1_000_000L + (i + 1) * 7L * 60L * 60L * 1000L)
+                assertEquals("updatedAt='$stamp'", "rollback_rejected", r.status)
+                assertArrayEquals(fozInstalled, cloudFoz(cacheDir).readBytes())
+                assertEquals(tInstalled, updatedAtFile.readText())
+            }
+            assertEquals(1, cache.fozGets.get())
+        }
+    }
+
+    @Test
+    fun `a first pool with a blank updatedAt installs without arming a bogus rollback stamp`() {
+        val foz = fakeFoz(57, 256)
+        FakeCache(signedMeta(foz, metaUpdatedAt = ""), foz).use { cache ->
+            val cacheDir = tmp.newFolder("cache-blank-first")
+            assertEquals("downloaded", sync(cache, cacheDir).status)
+            assertFalse(File(FossilizeReplayer.poolDir(cacheDir), "cloud.updated_at").exists())
+        }
+    }
+
+    @Test
+    fun `updatedAt with a numeric offset is compared by instant`() {
+        val fozInstalled = fakeFoz(58, 256)
+        val fozOlder = fakeFoz(59, 320)
+        val fozNewer = fakeFoz(60, 384)
+        val day = 7L * 60L * 60L * 1000L
+        FakeCache(signedMeta(fozInstalled, metaUpdatedAt = "2026-12-03T00:00:00+00:00"), fozInstalled).use { cache ->
+            val cacheDir = tmp.newFolder("cache-rollback-offset")
+            assertEquals("downloaded", sync(cache, cacheDir, nowMs = 1_000_000L).status)
+
+            // 2026-12-03T07:00+08:00 is 2026-12-02T23:00Z: older than the installed pool.
+            cache.meta = signedMeta(fozOlder, metaUpdatedAt = "2026-12-03T07:00:00+08:00")
+            cache.foz = fozOlder
+            assertEquals("rollback_rejected", sync(cache, cacheDir, nowMs = 1_000_000L + day).status)
+
+            cache.meta = signedMeta(fozNewer, metaUpdatedAt = "2026-12-04T00:00:00.000Z")
+            cache.foz = fozNewer
+            assertEquals("downloaded", sync(cache, cacheDir, nowMs = 1_000_000L + 2 * day).status)
+            assertArrayEquals(fozNewer, cloudFoz(cacheDir).readBytes())
+        }
+    }
+
+    @Test
+    fun `a foz streamed in chunks shorter than its header passes the magic check`() {
+        val foz = fakeFoz(61, 256)
+        FakeCache(signedMeta(foz), foz, fozChunk = 5).use { cache ->
+            val cacheDir = tmp.newFolder("cache-short-reads")
+            assertEquals("downloaded", sync(cache, cacheDir).status)
+            assertArrayEquals(foz, cloudFoz(cacheDir).readBytes())
+        }
+    }
+
+    @Test
+    fun `a pool whose install rename fails is never copied over the live one`() {
+        val foz = fakeFoz(62, 256)
+        FakeCache(signedMeta(foz), foz).use { cache ->
+            val cacheRoot = tmp.newFolder("cache-install-failed")
+            val cacheDir = File(cacheRoot, "games/g1")
+            val pool = FossilizeReplayer.poolDir(cacheDir).apply { mkdirs() }
+            // A non-empty directory in the way makes the same-directory rename fail.
+            File(pool, "cloud.foz/blocker").apply { parentFile?.mkdirs() }.writeText("x")
+            File(pool, "cloud.keyid").writeText(testKeyId)
+            val r = sync(cache, cacheDir)
+            assertEquals("install_failed", r.status)
+            assertTrue(File(pool, "cloud.foz/blocker").isFile)
+            assertTrue(pool.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+            assertFalse(File(pool, "cloud.sha256").exists())
+            assertFalse(
+                "a local failure does not trip the circuit",
+                File(cacheRoot, "shader_cloud_circuit.txt").exists(),
+            )
+        }
+    }
+
+    @Test
+    fun `cancellation while the meta response is read skips the result`() {
+        val foz = fakeFoz(63, 256)
+        val cancelled = AtomicBoolean(false)
+        FakeCache(signedMeta(foz), foz, onMeta = { cancelled.set(true) }).use { cache ->
+            val cacheRoot = tmp.newFolder("cache-meta-cancel")
+            val cacheDir = File(cacheRoot, "games/g1")
+            // An installed, up-to-date pool: reading the meta through would mark it checked.
+            val pool = FossilizeReplayer.poolDir(cacheDir).apply { mkdirs() }
+            File(pool, "cloud.foz").writeBytes(foz)
+            File(pool, "cloud.sha256").writeText(sha256(foz))
+            File(pool, "cloud.keyid").writeText(testKeyId)
+            val r = sync(cache, cacheDir, isCancelled = { cancelled.get() })
+            assertEquals("cancelled", r.status)
+            assertEquals(0, cache.fozGets.get())
+            assertFalse(File(FossilizeReplayer.poolDir(cacheDir), "cloud.checked").exists())
+            assertFalse(File(cacheRoot, "shader_cloud_circuit.txt").exists())
+        }
+    }
+
+    @Test
+    fun `a cloud pool verified by a missing, empty or no longer trusted key is purged`() {
+        for ((i, keyId) in listOf(null, "", "  ", "retired-key").withIndex()) {
+            val cacheDir = tmp.newFolder("cache-untrusted-$i")
+            val pool = FossilizeReplayer.poolDir(cacheDir).apply { mkdirs() }
+            File(pool, "cloud.foz").writeBytes(fakeFoz(64, 256))
+            File(pool, "cloud.updated_at").writeText(updatedAt)
+            keyId?.let { File(pool, "cloud.keyid").writeText(it) }
+            ShaderCacheSync.syncBeforeLaunch(
+                null,
+                "off",
+                makeRuntime(),
+                makeGame(),
+                cacheDir,
+                emptyMap(),
+                trustedPublicKeys = trusted,
+            )
+            assertFalse("keyId=$keyId", File(pool, "cloud.foz").exists())
+            assertFalse("keyId=$keyId", File(pool, "cloud.keyid").exists())
+            assertFalse("keyId=$keyId", File(pool, "cloud.updated_at").exists())
+        }
+        val cacheDir = tmp.newFolder("cache-trusted")
+        val pool = FossilizeReplayer.poolDir(cacheDir).apply { mkdirs() }
+        File(pool, "cloud.foz").writeBytes(fakeFoz(65, 256))
+        File(pool, "cloud.keyid").writeText(testKeyId)
+        ShaderCacheSync.syncBeforeLaunch(
+            null,
+            "off",
+            makeRuntime(),
+            makeGame(),
+            cacheDir,
+            emptyMap(),
+            trustedPublicKeys = trusted,
+        )
+        assertTrue(File(pool, "cloud.foz").exists())
     }
 
     @Test

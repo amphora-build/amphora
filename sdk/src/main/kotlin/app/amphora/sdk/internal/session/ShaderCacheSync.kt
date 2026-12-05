@@ -7,13 +7,16 @@ import app.amphora.sdk.engine.InstalledRuntime
 import app.amphora.sdk.engine.RuntimeManifest
 import app.amphora.sdk.internal.AmphoraJson
 import app.amphora.sdk.internal.AmphoraLog
+import app.amphora.sdk.internal.io.writeTextAtomically
 import app.amphora.sdk.library.Game
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.Serializable
 
@@ -73,6 +76,9 @@ internal object ShaderCacheSync {
             'D'.code.toByte(),
             'B'.code.toByte(),
         )
+
+    /** [FOZ_MAGIC] plus the 4-byte format version. */
+    private val FOZ_HEADER_BYTES = FOZ_MAGIC.size + 4
     private val MAJOR_VERSION_REGEX = Regex("""(?:^|[^0-9])(\d+)\.""")
     private val SHA256_REGEX = Regex("""^[0-9a-f]{64}$""")
     private val SIGNATURE_REGEX = Regex("""^[0-9a-f]{128}$""")
@@ -148,7 +154,7 @@ internal object ShaderCacheSync {
     }
 
     internal fun hasFozMagic(bytes: ByteArray, length: Int = bytes.size): Boolean {
-        if (length < FOZ_MAGIC.size + 4) return false
+        if (length < FOZ_HEADER_BYTES) return false
         for (i in FOZ_MAGIC.indices) {
             if (bytes[i] != FOZ_MAGIC[i]) return false
         }
@@ -211,7 +217,7 @@ internal object ShaderCacheSync {
     ): SyncOutcome {
         val t0 = System.currentTimeMillis()
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
-        purgeUnverifiedCloudPool(FossilizeReplayer.poolDir(cacheDir))
+        purgeUnverifiedCloudPool(FossilizeReplayer.poolDir(cacheDir), trustedPublicKeys)
         if (mode == "off") {
             AmphoraLog.i("shader-cache-sync: skipped (remote disabled by cache.shaderCloud=off)")
             return SyncOutcome("off")
@@ -250,7 +256,7 @@ internal object ShaderCacheSync {
 
         return runCatching {
             val metaUrl = "$cleanBase/v1/foz/$bucket/$gameKey.meta.json"
-            val (code, body) = httpGetText(metaUrl, META_READ_TIMEOUT_MS)
+            val (code, body) = httpGetText(metaUrl, META_READ_TIMEOUT_MS, cancelled)
             val elapsed = { System.currentTimeMillis() - t0 }
             if (code == 404) {
                 resetCircuit(circuitFile)
@@ -304,14 +310,15 @@ internal object ShaderCacheSync {
             // A signed meta proves the publisher signed it, not that it is the
             // newest they ever signed: never let an older pool replace a newer
             // installed one (signature or not, pipelines only accumulate).
+            // A blank or unparseable remote stamp cannot prove it is not older: fail closed.
             val localUpdatedAt = readTrimmed(updatedAtFile)?.let { parseInstant(it) }
             val remoteUpdatedAt = parseInstant(meta.updatedAt)
-            if (cloudFile.isFile && localUpdatedAt != null && remoteUpdatedAt != null &&
-                remoteUpdatedAt.isBefore(localUpdatedAt)
+            if (cloudFile.isFile && localUpdatedAt != null &&
+                (remoteUpdatedAt == null || remoteUpdatedAt.isBefore(localUpdatedAt))
             ) {
                 AmphoraLog.w(
                     "shader-cache-sync: $bucket/${gameKey.take(12)} rejected rollback " +
-                        "(remote ${meta.updatedAt} < installed $localUpdatedAt) ${elapsed()}ms",
+                        "(remote '${meta.updatedAt}' < installed $localUpdatedAt) ${elapsed()}ms",
                 )
                 return@runCatching SyncOutcome("rollback_rejected", bucket = bucket, durationMs = elapsed())
             }
@@ -335,14 +342,15 @@ internal object ShaderCacheSync {
                 return@runCatching SyncOutcome("download_failed", bucket = bucket, durationMs = elapsed())
             }
 
-            if (cloudFile.exists()) cloudFile.delete()
+            // Same-directory rename atomically replaces the installed pool; never copy over a live one.
             if (!tmp.renameTo(cloudFile)) {
-                tmp.copyTo(cloudFile, overwrite = true)
                 tmp.delete()
+                AmphoraLog.w("shader-cache-sync: $bucket/${gameKey.take(12)} cannot install ${cloudFile.path}")
+                return@runCatching SyncOutcome("install_failed", bucket = bucket, durationMs = elapsed())
             }
             writeTextQuietly(shaFile, expectedSha)
             writeTextQuietly(keyIdFile, meta.keyId.orEmpty())
-            writeTextQuietly(updatedAtFile, meta.updatedAt)
+            if (remoteUpdatedAt != null) writeTextQuietly(updatedAtFile, meta.updatedAt)
             writeTextQuietly(checkedFile, nowMs.toString())
             val ms = elapsed()
             val shortKey = gameKey.take(12)
@@ -369,12 +377,15 @@ internal object ShaderCacheSync {
         }
     }
 
-    /** Drops a `cloud.foz` that was never signature-verified (no `cloud.keyid` marker) so it is never replayed. */
-    private fun purgeUnverifiedCloudPool(poolDir: File) {
+    /**
+     * Drops a `cloud.foz` whose `cloud.keyid` marker is missing, empty or names a key that is no
+     * longer in [trustedPublicKeys], so a pool not verified by a currently trusted key is never replayed.
+     */
+    private fun purgeUnverifiedCloudPool(poolDir: File, trustedPublicKeys: Map<String, ByteArray>) {
         val cloudFile = File(poolDir, CLOUD_FOZ)
-        if (!cloudFile.exists() || File(poolDir, CLOUD_KEY_ID).isFile) return
-        AmphoraLog.w("shader-cache-sync: removing unverified legacy ${cloudFile.path}")
-        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_UPDATED_AT).forEach {
+        if (!cloudFile.exists() || readTrimmed(File(poolDir, CLOUD_KEY_ID)) in trustedPublicKeys) return
+        AmphoraLog.w("shader-cache-sync: removing unverified ${cloudFile.path}")
+        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_KEY_ID, CLOUD_UPDATED_AT).forEach {
             runCatching { File(poolDir, it).delete() }
         }
     }
@@ -524,8 +535,7 @@ internal object ShaderCacheSync {
             return UploadOutcome(status = "empty")
         }
 
-        val rootDir = FossilizeReplayer.rootDir(cacheDir).apply { mkdirs() }
-        val uploadedFile = File(rootDir, UPLOADED_LOG)
+        val uploadedFile = File(FossilizeReplayer.rootDir(cacheDir), UPLOADED_LOG)
         val alreadyUploaded = loadUploadedHashes(cacheDir)
 
         val bucket = request.bucket
@@ -653,7 +663,7 @@ internal object ShaderCacheSync {
     }
 
     private fun fileHasFozMagic(file: File): Boolean {
-        val head = ByteArray(FOZ_MAGIC.size + 4)
+        val head = ByteArray(FOZ_HEADER_BYTES)
         val headRead = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(0)
         return hasFozMagic(head, headRead)
     }
@@ -695,7 +705,7 @@ internal object ShaderCacheSync {
         if (file.isFile) runCatching { file.delete() }
     }
 
-    private fun httpGetText(url: String, readTimeoutMs: Int): Pair<Int, String?> {
+    private fun httpGetText(url: String, readTimeoutMs: Int, isCancelled: () -> Boolean): Pair<Int, String?> {
         val conn =
             (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -705,9 +715,20 @@ internal object ShaderCacheSync {
             }
         return try {
             val code = conn.responseCode
+            if (isCancelled()) throw InterruptedIOException("request cancelled")
             val body =
                 if (code in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8 * 1024)
+                    conn.inputStream.use { input ->
+                        while (true) {
+                            if (isCancelled()) throw InterruptedIOException("request cancelled")
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                    }
+                    out.toString(Charsets.UTF_8.name())
                 } else {
                     null
                 }
@@ -737,26 +758,31 @@ internal object ShaderCacheSync {
             val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(32 * 1024)
             var total = 0L
-            var checkedMagic = false
             conn.inputStream.use { input ->
                 target.outputStream().buffered().use { out ->
-                    while (true) {
+                    // A TCP/TLS read may return fewer bytes than the header: accumulate it before the magic check.
+                    var head = 0
+                    while (head < FOZ_HEADER_BYTES) {
                         if (isCancelled()) throw InterruptedIOException("download cancelled")
-                        val n = input.read(buf)
+                        val n = input.read(buf, head, FOZ_HEADER_BYTES - head)
                         if (n <= 0) break
-                        if (!checkedMagic) {
-                            if (!hasFozMagic(buf, n)) return -1L
-                            checkedMagic = true
-                        }
+                        head += n
+                    }
+                    if (!hasFozMagic(buf, head)) return -1L
+                    var n = head
+                    while (true) {
                         total += n
                         if (total > expectedSize || total > MAX_DOWNLOAD_BYTES) return -1L
                         md.update(buf, 0, n)
                         out.write(buf, 0, n)
+                        if (isCancelled()) throw InterruptedIOException("download cancelled")
+                        n = input.read(buf)
+                        if (n <= 0) break
                     }
                 }
             }
             if (isCancelled()) throw InterruptedIOException("download cancelled")
-            if (!checkedMagic || total != expectedSize) return -1L
+            if (total != expectedSize) return -1L
             val actualSha = md.digest().joinToString("") { "%02x".format(it) }
             if (actualSha != expectedSha256) return -1L
             ok = true
@@ -829,22 +855,20 @@ internal object ShaderCacheSync {
     private fun readTrimmed(file: File): String? =
         if (file.isFile) runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } else null
 
-    /** An ISO-8601 UTC timestamp (`2026-12-05T08:00:00.000Z`), or null when it does not parse. */
-    private fun parseInstant(text: String): Instant? = runCatching { Instant.parse(text) }.getOrNull()
+    /** An ISO-8601 timestamp with an offset (`2026-12-05T08:00:00.000Z`, `...+00:00`), or null when it does not parse. */
+    private fun parseInstant(text: String): Instant? =
+        runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()
 
     private fun readLong(file: File): Long? = readTrimmed(file)?.toLongOrNull()
 
     private fun writeTextQuietly(file: File, text: String) {
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(text)
-        }
+        runCatching { writeTextAtomically(file, text) }
+            .onFailure { AmphoraLog.w("shader-cache-sync: cannot write ${file.path}", it) }
     }
 
+    /** Appends only while the directory exists, so a game removed mid-upload is not recreated. */
     private fun appendLineQuietly(file: File, line: String) {
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.appendText("$line\n")
-        }
+        if (file.parentFile?.isDirectory != true) return
+        runCatching { file.appendText("$line\n") }
     }
 }
