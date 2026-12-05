@@ -38,6 +38,20 @@ class InstallCallbackTest {
     }
 
     @Test
+    fun `post-download extraction updates stay throttled after bytes reach total`() {
+        assertTrue(cb.onProgress(progress(1000)))
+        for (file in 1..20) {
+            now += 5
+            val p = progress(1000).apply { filesDone = file }
+            assertFalse("file $file should be throttled", cb.onProgress(p))
+        }
+        assertEquals(1, remote.progress.size)
+        now += PluginContract.PROGRESS_MIN_INTERVAL_MS
+        assertTrue(cb.onProgress(progress(1000).apply { filesDone = 21 }))
+        assertEquals(2, remote.progress.size)
+    }
+
+    @Test
     fun `state transitions are immediate and flush dropped progress first`() {
         cb.onProgress(progress(1))
         now += 10

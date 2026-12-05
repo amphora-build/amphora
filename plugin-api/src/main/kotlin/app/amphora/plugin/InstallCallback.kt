@@ -23,6 +23,8 @@ public class InstallCallback internal constructor(
     private val lock = Any()
     private var lastSentAt = Long.MIN_VALUE
     private var pending: InstallProgress? = null
+    private var sentBytesComplete = false
+    private var sentFilesComplete = false
 
     @Volatile private var dead = false
 
@@ -32,12 +34,19 @@ public class InstallCallback internal constructor(
     /** Forwards [p] unless throttled; returns whether it was delivered. */
     public fun onProgress(p: InstallProgress): Boolean = synchronized(lock) {
         val now = clock()
-        if (!p.isComplete() && lastSentAt != Long.MIN_VALUE &&
+        val bytesComplete = p.bytesTotal > 0 && p.bytesDone >= p.bytesTotal
+        val filesComplete = p.filesTotal > 0 && p.filesDone >= p.filesTotal
+        if (!bytesComplete) sentBytesComplete = false
+        if (!filesComplete) sentFilesComplete = false
+        val newlyComplete = (bytesComplete && !sentBytesComplete) || (filesComplete && !sentFilesComplete)
+        if (!newlyComplete && lastSentAt != Long.MIN_VALUE &&
             now - lastSentAt < PluginContract.PROGRESS_MIN_INTERVAL_MS
         ) {
             pending = p
             return false
         }
+        if (bytesComplete) sentBytesComplete = true
+        if (filesComplete) sentFilesComplete = true
         sendProgress(p, now)
     }
 
@@ -93,7 +102,4 @@ public class InstallCallback internal constructor(
             false
         }
     }
-
-    private fun InstallProgress.isComplete(): Boolean =
-        (bytesTotal > 0 && bytesDone >= bytesTotal) || (filesTotal > 0 && filesDone >= filesTotal)
 }
