@@ -405,6 +405,7 @@
     <string name="pill_supported">Supported</string>
     <string name="pill_untested">Untested</string>
     <string name="pill_unsupported">Unsupported</string>
+    <string name="pill_not_owned">Store</string>
     <string name="readout_ram">RAM</string>
     <string name="readout_free_storage">Free Storage</string>
     <string name="kv_renderer">Renderer</string>
@@ -590,6 +591,8 @@
     <string name="btn_load_more">Load More</string>
     <string name="catalog_no_install">This plugin only lists games; it cannot install them.</string>
     <string name="catalog_unsupported">Not installable: %1$s</string>
+    <string name="catalog_not_owned">Not in your library yet. View or add it on the store page.</string>
+    <string name="catalog_not_owned_price">Not in your library (%1$s). View or purchase on the store page.</string>
     <string name="catalog_game_gone">The plugin no longer lists this game.</string>
     <string name="catalog_readout_version">Version</string>
     <string name="catalog_variants">Variant</string>

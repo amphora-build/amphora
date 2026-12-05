@@ -1,10 +1,7 @@
 package build.amphora.plugins
 
-import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
@@ -23,9 +20,7 @@ import build.amphora.plugin.host.HandshakeResult
 import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugin.host.PluginSession
 import build.amphora.sdk.library.Game
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -148,8 +143,7 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     private var pageJob: Job? = null
     private var searchJob: Job? = null
     private var userPickedFeed = false
-    private val artworkLock = Any()
-    private val artwork = LruCache<String, Artwork>(ARTWORK_CACHE_SIZE)
+    private val artwork = graph.pluginArtwork
     private val notifiedDone = HashSet<String>()
 
     private val _ui = MutableStateFlow(CatalogUi())
@@ -528,21 +522,20 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     fun retry(install: ActiveInstall) = graph.retryInstall(install)
 
     /** Synchronous cover cache hit (null on miss), preventing placeholder flicker during scroll. */
-    fun cachedCover(sourceGameId: String): ImageBitmap? =
-        synchronized(artworkLock) { artwork.get(sourceGameId)?.bitmap }
+    fun cachedCover(sourceGameId: String): ImageBitmap? = artwork.peek(pluginId, sourceGameId)
 
     /**
      * The cover of [sourceGameId], downsampled for a grid card, or null when the plugin has none.
-     * Cached in an LRU cache across reloads, feed switches and searches; misses are remembered too.
+     * Uses the process-wide memory LRU + disk cache under `cacheDir/plugin-artwork`.
      */
     suspend fun cover(sourceGameId: String): ImageBitmap? {
-        synchronized(artworkLock) { artwork.get(sourceGameId) }?.let { return it.bitmap }
+        artwork.peek(pluginId, sourceGameId)?.let { return it }
         val current = session ?: return null
-        val bitmap =
+        return artwork.getOrLoad(pluginId, sourceGameId) {
             try {
                 current.openArtwork(sourceGameId, ArtworkKind.COVER)?.let { pfd ->
                     withContext(Dispatchers.IO) {
-                        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { decode(it) }
+                        ParcelFileDescriptor.AutoCloseInputStream(pfd).use(PluginArtworkCache::readBounded)
                     }
                 }
             } catch (e: CancellationException) {
@@ -552,37 +545,11 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
             } catch (_: IOException) {
                 null
             }
-        synchronized(artworkLock) { artwork.put(sourceGameId, Artwork(bitmap)) }
-        return bitmap
+        }
     }
 
-    private class Artwork(val bitmap: ImageBitmap?)
-
     private companion object {
-        const val MAX_ARTWORK_BYTES = 8 * 1024 * 1024
-        const val THUMB_PX = 512
-        const val ARTWORK_CACHE_SIZE = 128
         const val SEARCH_DEBOUNCE_MS = 350L
         const val MAX_DRAIN_PAGES = 15
-
-        fun decode(input: InputStream): ImageBitmap? {
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                out.write(buf, 0, n)
-                if (out.size() > MAX_ARTWORK_BYTES) return null
-            }
-            val bytes = out.toByteArray()
-            if (bytes.isEmpty()) return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_PX) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-        }
     }
 }

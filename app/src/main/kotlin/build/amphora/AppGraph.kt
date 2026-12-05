@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.edit
 import build.amphora.plugin.host.PluginHost
+import build.amphora.plugins.PluginArtworkCache
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.AddonResult
@@ -24,6 +25,7 @@ import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.SettingLevel
+import java.io.File
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -54,6 +56,9 @@ class AppGraph(val app: Application) {
 
     /** Game-source plugins (17-PLUGIN-ARCHITECTURE), created on first use like the SDK. */
     val plugins: PluginHost by lazy { PluginHost.get(app, sdk) }
+
+    /** Process-wide memory + disk cache for plugin catalog covers. */
+    val pluginArtwork: PluginArtworkCache by lazy { PluginArtworkCache(File(app.cacheDir, "plugin-artwork")) }
 
     /** Resolves a string resource using the currently active in-app language. */
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)

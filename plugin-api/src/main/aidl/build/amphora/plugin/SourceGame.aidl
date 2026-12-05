@@ -19,4 +19,8 @@ parcelable SourceGame {
     @nullable String summary;
     /** Optional http(s) store page URL for viewing details or purchasing in the browser. */
     @nullable String storeUrl;
+    /** Whether the signed-in account already owns / can directly install this game. */
+    boolean owned = true;
+    /** Optional localized store price label (e.g. "USD 19.99") shown on browse/search cards. */
+    @nullable String priceLabel;
 }

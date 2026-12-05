@@ -716,8 +716,11 @@ private fun StoreGameCard(
     val cardShape = RoundedCornerShape(12.dp)
     val title = game.title.orEmpty().ifBlank { game.sourceGameId }
     val unsupported = game.unsupportedReason != null
+    val notOwned = !game.owned
     val cover by produceState(initialValue = cachedCover(game.sourceGameId), game.sourceGameId) {
-        if (value == null) value = loadCover(game.sourceGameId)
+        val cached = cachedCover(game.sourceGameId)
+        value = cached
+        if (cached == null) value = loadCover(game.sourceGameId)
     }
 
     Column(
@@ -767,6 +770,14 @@ private fun StoreGameCard(
                 )
                 unsupported -> StatusPill(
                     stringResource(R.string.pill_unsupported),
+                    Tone.Neutral,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
+                )
+                notOwned -> StatusPill(
+                    game.priceLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.pill_not_owned),
                     Tone.Neutral,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -860,7 +871,9 @@ private fun GameDetailSheetContent(
     val variant = variants.firstOrNull { it.id == picked } ?: ready?.let { preferredVariant(it, managed) }
     val action = variant?.let { variantAction(managed, it) }
     val cover by produceState(initialValue = cachedCover(detail.sourceGameId), detail.sourceGameId) {
-        if (value == null) value = loadCover(detail.sourceGameId)
+        val cached = cachedCover(detail.sourceGameId)
+        value = cached
+        if (cached == null) value = loadCover(detail.sourceGameId)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -953,7 +966,19 @@ private fun GameDetailSheetContent(
                             color = colors.warn,
                         )
                     }
-                    if (variants.size > 1) {
+                    if (!detail.game.owned && detail.game.unsupportedReason == null) {
+                        val price = detail.game.priceLabel?.takeIf { it.isNotBlank() }
+                        Text(
+                            if (price != null) {
+                                stringResource(R.string.catalog_not_owned_price, price)
+                            } else {
+                                stringResource(R.string.catalog_not_owned)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textMuted,
+                        )
+                    }
+                    if (detail.game.owned && variants.size > 1) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SectionLabel(stringResource(R.string.catalog_variants))
                             FlowRow(
@@ -972,7 +997,7 @@ private fun GameDetailSheetContent(
                                 }
                             }
                         }
-                    } else if (variants.isEmpty() && detail.game.unsupportedReason == null) {
+                    } else if (detail.game.owned && variants.isEmpty() && detail.game.unsupportedReason == null) {
                         Text(
                             stringResource(R.string.catalog_no_variants),
                             style = MaterialTheme.typography.bodySmall,
@@ -1073,7 +1098,7 @@ private fun GameDetailSheetContent(
                     }
                 }
             }
-            ready != null && variant != null && canInstall && ready.unsupportedReason == null -> {
+            ready != null && ready.owned && variant != null && canInstall && ready.unsupportedReason == null -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     AmphoraButton(
                         stringResource(R.string.btn_install),

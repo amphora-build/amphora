@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ fun <T> LazyListScope.gridItems(
     }, contentType = { contentType }) { index ->
         val row = rows[index]
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            row.forEach { item -> Box(Modifier.weight(1f)) { cell(item) } }
+            row.forEach { item -> key(key(item)) { Box(Modifier.weight(1f)) { cell(item) } } }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }

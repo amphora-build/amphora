@@ -387,6 +387,7 @@
     <string name="pill_supported">已支持</string>
     <string name="pill_untested">未验证</string>
     <string name="pill_unsupported">不支持</string>
+    <string name="pill_not_owned">未拥有</string>
     <string name="readout_ram">内存</string>
     <string name="readout_free_storage">可用存储</string>
     <string name="kv_renderer">渲染器</string>
@@ -561,6 +562,8 @@
     <string name="btn_load_more">加载更多</string>
     <string name="catalog_no_install">这个插件只列出游戏，不能安装。</string>
     <string name="catalog_unsupported">不能安装：%1$s</string>
+    <string name="catalog_not_owned">尚未加入你的库，可在商店页查看或购买。</string>
+    <string name="catalog_not_owned_price">尚未加入你的库（%1$s），可在商店页查看或购买。</string>
     <string name="catalog_game_gone">插件已不再列出这个游戏。</string>
     <string name="catalog_readout_version">版本</string>
     <string name="catalog_variants">版本分支</string>
