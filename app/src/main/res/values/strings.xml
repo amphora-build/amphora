@@ -567,10 +567,13 @@
     <string name="catalog_setup_rejected">The plugin offered a setup screen that belongs to another app. Amphora blocked it.</string>
     <string name="catalog_setup_failed">Could not open the plugin\'s setup: %1$s</string>
     <string name="btn_open_setup">Open Setup</string>
-    <string name="catalog_section_search_results">Search results</string>
+    <string name="catalog_overline">Source</string>
+    <string name="catalog_section_search_query">Search “%1$s”</string>
     <string name="catalog_search_remote_hint">Search %1$s…</string>
     <string name="catalog_search_local_hint">Filter %1$s…</string>
     <string name="catalog_search_empty">No matching games found</string>
+    <string name="catalog_search_action">Search %1$s</string>
+    <string name="catalog_show_unsupported">Show unsupported (%1$d)</string>
     <string name="catalog_empty_library_title">Your %1$s library is empty</string>
     <string name="catalog_empty_library_search_detail">Search %1$s above to install free games, or add games to your collection on the website and refresh.</string>
     <string name="catalog_empty_library_detail">Add games to your library or collections on %1$s, then refresh to install them here.</string>
@@ -583,11 +586,7 @@
     </plurals>
     <string name="catalog_play">Play</string>
     <string name="msg_install_done">Installed %1$s</string>
-    <string name="library_tab_installed">Installed</string>
     <string name="sources_feed_library">My Library</string>
-    <string name="sources_filter_all">All</string>
-    <string name="sources_filter_installable">Installable</string>
-    <string name="sources_filter_installed">Installed</string>
     <string name="sources_local_folder">Local Folder (.exe)</string>
     <string name="sources_menu_account">Account &amp; Settings</string>
     <string name="btn_load_more">Load More</string>

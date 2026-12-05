@@ -63,18 +63,12 @@ sealed interface CatalogConnection {
     }
 }
 
-/** Host-side 3-state filter applied over any source catalog or feed. */
-enum class CatalogFilter {
-    All,
-    Installable,
-    Installed,
-}
-
 data class CatalogUi(
     val connection: CatalogConnection = CatalogConnection.Connecting,
     /** Null = user's own library (`listGames`); non-null = plugin feed (`listFeedGames`). */
     val selectedFeedId: String? = null,
-    val filter: CatalogFilter = CatalogFilter.All,
+    /** When false (default), hides non-installable/paid items unless the user toggles them on. */
+    val showUnsupported: Boolean = false,
     val games: List<SourceGame> = emptyList(),
     /** Null once the last page is in. */
     val nextPageToken: String? = null,
@@ -94,33 +88,17 @@ data class CatalogUi(
     val isRemoteSearch: Boolean
         get() = (connection as? CatalogConnection.Connected)?.canSearch == true && trimmedQuery.length >= 2
 
-    fun filteredGames(installs: CatalogInstalls): List<SourceGame> {
-        if (filter == CatalogFilter.Installed && !isRemoteSearch) {
-            val loadedById = (games + searchResults).associateBy { it.sourceGameId }
-            val installedItems = installs.managed.values.map { rec ->
-                loadedById[rec.sourceGameId] ?: SourceGame().apply {
-                    sourceGameId = rec.sourceGameId
-                    title = installs.sdkGameFor(rec.sourceGameId)?.title ?: rec.sourceGameId
-                    variants = emptyList()
-                }
-            }
-            return if (trimmedQuery.isEmpty()) {
-                installedItems
-            } else {
-                installedItems.filter { it.matchesQuery(trimmedQuery) }
-            }
-        }
-        val base = when {
+    private val baseGames: List<SourceGame>
+        get() = when {
             isRemoteSearch -> searchResults
             trimmedQuery.isEmpty() -> games
             else -> games.filter { it.matchesQuery(trimmedQuery) }
         }
-        return when (filter) {
-            CatalogFilter.All -> base
-            CatalogFilter.Installable -> base.filter { it.unsupportedReason == null }
-            CatalogFilter.Installed -> base.filter { installs.managed.containsKey(it.sourceGameId) }
-        }
-    }
+
+    val unsupportedCount: Int get() = baseGames.count { it.unsupportedReason != null }
+
+    val visibleGames: List<SourceGame>
+        get() = if (showUnsupported) baseGames else baseGames.filter { it.unsupportedReason == null }
 
     private fun SourceGame.matchesQuery(q: String): Boolean = title.orEmpty().contains(q, ignoreCase = true) ||
         developer.orEmpty().contains(q, ignoreCase = true) ||
@@ -230,8 +208,12 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         searchJob?.cancel()
         val preservedQuery = _ui.value.query
         val preservedFeed = _ui.value.selectedFeedId
-        val preservedFilter = _ui.value.filter
-        _ui.value = CatalogUi(query = preservedQuery, selectedFeedId = preservedFeed, filter = preservedFilter)
+        val preservedUnsupported = _ui.value.showUnsupported
+        _ui.value = CatalogUi(
+            query = preservedQuery,
+            selectedFeedId = preservedFeed,
+            showUnsupported = preservedUnsupported,
+        )
         connectJob =
             viewModelScope.launch {
                 val connected =
@@ -293,8 +275,8 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         loadPage(feedId, null)
     }
 
-    fun setFilter(filter: CatalogFilter) {
-        _ui.update { it.copy(filter = filter) }
+    fun toggleShowUnsupported() {
+        _ui.update { it.copy(showUnsupported = !it.showUnsupported) }
     }
 
     /** Drops the loaded pages and starts again from the first (preserving the cover LruCache). */
@@ -350,7 +332,6 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
 
     fun loadMore() {
         val state = _ui.value
-        if (state.filter == CatalogFilter.Installed && !state.isRemoteSearch) return
         if (state.isRemoteSearch) {
             if (state.searching || !state.searchLoaded || state.searchNextPageToken == null) return
             runSearch(state.trimmedQuery, token = state.searchNextPageToken, immediate = true)

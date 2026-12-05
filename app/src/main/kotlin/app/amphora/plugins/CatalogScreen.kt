@@ -8,11 +8,15 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,8 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -40,24 +42,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,15 +67,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -100,13 +95,11 @@ import app.amphora.plugin.SourceGame
 import app.amphora.plugin.host.ActiveInstall
 import app.amphora.plugin.host.HandshakeResult
 import app.amphora.sdk.session.LaunchTarget
-import app.amphora.shell.ContentMaxWidth
 import app.amphora.shell.LaunchGate
 import app.amphora.shell.Screen
 import app.amphora.shell.ScreenLayout
 import app.amphora.shell.gridItems
 import app.amphora.shell.rememberLaunchGate
-import app.amphora.shell.screenInsets
 import app.amphora.ui.components.AmphoraButton
 import app.amphora.ui.components.AmphoraSideSheet
 import app.amphora.ui.components.ButtonKind
@@ -121,7 +114,6 @@ import app.amphora.ui.components.ProgressTrack
 import app.amphora.ui.components.Readout
 import app.amphora.ui.components.SectionHeader
 import app.amphora.ui.components.SectionLabel
-import app.amphora.ui.components.StatusDot
 import app.amphora.ui.components.StatusPill
 import app.amphora.ui.components.Tone
 import app.amphora.ui.format.Formats
@@ -129,18 +121,13 @@ import app.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * One enabled game source plugin embedded inside the unified Library (`embedded = true`) or opened
- * standalone (`onBack != null`).
+ * Full-page browse/install destination for one enabled game source plugin (peer to AddGameScreen).
+ * Adapts cleanly to the superset Plugin API: renders channel feeds when `Capability.FEEDS` is set,
+ * live remote search when `Capability.SEARCH` is set, and falls back to local library filtering
+ * when a plugin only exposes `Capability.CATALOG`.
  */
 @Composable
-fun CatalogScreen(
-    pluginId: String,
-    onBack: (() -> Unit)?,
-    onOpenGame: (String) -> Unit,
-    onOpenLocalFolder: (() -> Unit)? = null,
-    onOpenSources: (() -> Unit)? = null,
-    embedded: Boolean = false,
-) {
+fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> Unit) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val gate = rememberLaunchGate()
@@ -150,6 +137,7 @@ fun CatalogScreen(
     val installs by model.installs.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val searchFocus = remember { FocusRequester() }
     var installsExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -177,13 +165,16 @@ fun CatalogScreen(
     val info = connected?.handshake?.info
     val name = plugin?.displayName?.ifBlank { null } ?: info?.displayName ?: pluginId
     val ready = connected != null && !connected.handshake.needsSetup
-    val displayedGames = remember(ui, installs) { ui.filteredGames(installs) }
+    val feeds = connected?.feeds.orEmpty()
+    val visibleGames = ui.visibleGames
+    val unsupportedCount = ui.unsupportedCount
     val hasNextPage = if (ui.isRemoteSearch) ui.searchNextPageToken != null else ui.nextPageToken != null
     val isBusy = if (ui.isRemoteSearch) ui.searching else ui.loading
+    val isLoaded = if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded
 
-    // True infinite scroll: prefetch the next page automatically when within 2 rows of the bottom.
-    LaunchedEffect(listState, ui.isRemoteSearch, ui.selectedFeedId, ui.filter, hasNextPage) {
-        if (!hasNextPage || ui.filter == CatalogFilter.Installed) return@LaunchedEffect
+    // True infinite scroll: prefetch the next page automatically when within 3 items of the bottom.
+    LaunchedEffect(listState, ui.isRemoteSearch, ui.selectedFeedId, hasNextPage) {
+        if (!hasNextPage) return@LaunchedEffect
         snapshotFlow {
             val infoLayout = listState.layoutInfo
             val last = infoLayout.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -195,42 +186,45 @@ fun CatalogScreen(
         }
     }
 
+    val activeFeedLabel = if (ui.selectedFeedId == null) {
+        stringResource(R.string.sources_feed_library)
+    } else {
+        feeds.firstOrNull { it.id == ui.selectedFeedId }?.label?.ifBlank { null } ?: ui.selectedFeedId.orEmpty()
+    }
+    val subtitle = info?.accountName?.takeIf { it.isNotBlank() }?.let {
+        stringResource(R.string.catalog_account, it)
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideScreen = maxWidth >= 600.dp
-        val countText = if ((if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded) && ready) {
-            displayedGames.size.toString() +
-                if (hasNextPage && ui.filter != CatalogFilter.Installed) "+" else ""
-        } else {
-            null
-        }
-        val toolbar: @Composable () -> Unit = {
-            CatalogToolbar(
-                sourceName = name,
-                accountName = info?.accountName,
-                onBack = onBack,
-                embedded = embedded,
-                activePluginId = pluginId,
-                setupIntent = if (ready) info?.setupIntent else null,
-                onOpenSetup = openSetup,
-                onOpenLocalFolder = onOpenLocalFolder,
-                onOpenSources = onOpenSources,
-                ready = ready,
-                canSearch = connected?.canSearch == true,
-                query = ui.query,
-                onQuery = model::setQuery,
-                onSubmitSearch = model::submitSearch,
-                refreshing = isBusy || ui.connection == CatalogConnection.Connecting,
-                onRefresh = { if (ready) model.reload() else model.connect() },
-                feeds = connected?.feeds.orEmpty(),
-                selectedFeedId = ui.selectedFeedId,
-                onSelectFeed = model::selectFeed,
-                filter = ui.filter,
-                onSelectFilter = model::setFilter,
-                isRemoteSearch = ui.isRemoteSearch,
-                countText = countText,
-            )
-        }
-        val body: LazyListScope.(ScreenLayout) -> Unit = { layout ->
+
+        Screen(
+            title = name,
+            overline = stringResource(R.string.catalog_overline),
+            subtitle = subtitle,
+            onBack = onBack,
+            state = listState,
+            actions = {
+                if (ready) {
+                    info?.setupIntent?.let { intent ->
+                        IconAction(
+                            Icons.Outlined.Settings,
+                            stringResource(R.string.sources_menu_account),
+                            onClick = { openSetup(intent) },
+                        )
+                    }
+                }
+                IconAction(
+                    Icons.Outlined.Refresh,
+                    stringResource(R.string.btn_refresh),
+                    onClick = {
+                        if (!isBusy && ui.connection != CatalogConnection.Connecting) {
+                            if (ready) model.reload() else model.connect()
+                        }
+                    },
+                )
+            },
+        ) { layout ->
             val active = installs.installs
             if (active.isNotEmpty()) {
                 item(key = "installs") {
@@ -245,13 +239,35 @@ fun CatalogScreen(
                                 ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
                                 ?: install.sourceGameId
                         },
-                        source = name,
+                        sourceOf = { name },
                         onControl = { install, action -> model.control(install, action) },
                         onRetry = { model.retry(it) },
                         onOpenGame = onOpenGame,
                     )
                 }
             }
+
+            // Always rendered so the layout never jumps once the handshake completes.
+            if (connected?.handshake?.needsSetup != true) {
+                item(key = "search-bar") {
+                    CatalogSearchField(
+                        query = ui.query,
+                        placeholder = stringResource(
+                            if (connected?.canSearch == true) {
+                                R.string.catalog_search_remote_hint
+                            } else {
+                                R.string.catalog_search_local_hint
+                            },
+                            name,
+                        ),
+                        enabled = ready,
+                        onQuery = model::setQuery,
+                        onSubmit = model::submitSearch,
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                    )
+                }
+            }
+
             when (val connection = ui.connection) {
                 CatalogConnection.Connecting ->
                     item(key = "state") {
@@ -276,49 +292,66 @@ fun CatalogScreen(
                     if (connection.handshake.needsSetup) {
                         item(key = "state") { NeedsSetup(connection.handshake, openSetup) }
                     } else {
+                        if (!ui.isRemoteSearch && feeds.isNotEmpty()) {
+                            item(key = "feeds") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Chip(
+                                        label = stringResource(R.string.sources_feed_library),
+                                        selected = ui.selectedFeedId == null,
+                                        onClick = { model.selectFeed(null) },
+                                    )
+                                    feeds.forEach { feed ->
+                                        Chip(
+                                            label = feed.label?.ifBlank { null } ?: feed.id,
+                                            selected = ui.selectedFeedId == feed.id,
+                                            onClick = { model.selectFeed(feed.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLoaded || visibleGames.isNotEmpty() || unsupportedCount > 0) {
+                            item(key = "dataset-header") {
+                                val sectionTitle = if (ui.isRemoteSearch) {
+                                    stringResource(R.string.catalog_section_search_query, ui.trimmedQuery)
+                                } else {
+                                    activeFeedLabel
+                                }
+                                val countSuffix = if (isLoaded) {
+                                    visibleGames.size.toString() + if (hasNextPage) "+" else ""
+                                } else {
+                                    null
+                                }
+                                SectionHeader(sectionTitle, tag = countSuffix) {
+                                    if (unsupportedCount > 0) {
+                                        Chip(
+                                            label = stringResource(R.string.catalog_show_unsupported, unsupportedCount),
+                                            selected = ui.showUnsupported,
+                                            onClick = model::toggleShowUnsupported,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         catalogGrid(
                             layout = layout,
                             sourceName = name,
                             canSearch = connection.canSearch,
                             ui = ui,
-                            games = displayedGames,
+                            games = visibleGames,
                             installs = installs,
                             canInstall = connection.canInstall,
+                            onFocusSearch = { runCatching { searchFocus.requestFocus() } },
                             model = model,
                         )
                     }
             }
-        }
-
-        if (embedded) {
-            val compact = !wideScreen
-            val gutter = if (compact) 12.dp else 28.dp
-            val insets = screenInsets()
-            val layout = ScreenLayout(minOf(maxWidth, ContentMaxWidth) - gutter * 2)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = gutter,
-                        end = gutter,
-                        top = 2.dp,
-                        bottom = insets.calculateBottomPadding() + if (compact) 28.dp else 48.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
-                ) {
-                    item(key = "toolbar", contentType = "header") { toolbar() }
-                    body(layout)
-                }
-            }
-        } else {
-            Screen(
-                title = name,
-                onBack = onBack,
-                state = listState,
-                header = toolbar,
-                content = body,
-            )
         }
 
         val currentDetail = detail
@@ -360,280 +393,10 @@ fun CatalogScreen(
  * - Row 2 (36dp): horizontal feed & filter chips + right-aligned live count
  */
 @Composable
-private fun CatalogToolbar(
-    sourceName: String,
-    accountName: String?,
-    onBack: (() -> Unit)?,
-    embedded: Boolean,
-    activePluginId: String,
-    setupIntent: PendingIntent?,
-    onOpenSetup: (PendingIntent) -> Unit,
-    onOpenLocalFolder: (() -> Unit)?,
-    onOpenSources: (() -> Unit)?,
-    ready: Boolean,
-    canSearch: Boolean,
-    query: String,
-    onQuery: (String) -> Unit,
-    onSubmitSearch: () -> Unit,
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
-    feeds: List<app.amphora.plugin.CatalogFeed>,
-    selectedFeedId: String?,
-    onSelectFeed: (String?) -> Unit,
-    filter: CatalogFilter,
-    onSelectFilter: (CatalogFilter) -> Unit,
-    isRemoteSearch: Boolean,
-    countText: String?,
-) {
-    val colors = Amphora.colors
-    var menuOpen by remember { mutableStateOf(false) }
-    var searchExpanded by rememberSaveable(activePluginId) { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val inlineSearch = embedded || maxWidth >= 520.dp
-            if (!inlineSearch && searchExpanded && ready) {
-                Row(
-                    Modifier.fillMaxWidth().height(42.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconAction(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        stringResource(R.string.nav_back),
-                        onClick = {
-                            searchExpanded = false
-                            if (query.isNotEmpty()) onQuery("")
-                        },
-                    )
-                    CatalogSearchField(
-                        query = query,
-                        placeholder = stringResource(
-                            if (canSearch) {
-                                R.string.catalog_search_remote_hint
-                            } else {
-                                R.string.catalog_search_local_hint
-                            },
-                            sourceName,
-                        ),
-                        onQuery = onQuery,
-                        onSubmit = onSubmitSearch,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().height(42.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (onBack != null) {
-                        IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
-                    }
-                    if (!embedded) {
-                        Text(
-                            sourceName,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.text,
-                            maxLines = 1,
-                        )
-                    }
-
-                    if (ready && inlineSearch) {
-                        CatalogSearchField(
-                            query = query,
-                            placeholder = stringResource(
-                                if (canSearch) {
-                                    R.string.catalog_search_remote_hint
-                                } else {
-                                    R.string.catalog_search_local_hint
-                                },
-                                sourceName,
-                            ),
-                            onQuery = onQuery,
-                            onSubmit = onSubmitSearch,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                        if (ready) {
-                            IconAction(
-                                Icons.Outlined.Search,
-                                stringResource(R.string.catalog_section_search_results),
-                                onClick = { searchExpanded = true },
-                            )
-                        }
-                    }
-
-                    IconAction(
-                        Icons.Outlined.Refresh,
-                        stringResource(R.string.btn_refresh),
-                        onClick = { if (!refreshing) onRefresh() },
-                    )
-
-                    if (setupIntent != null || onOpenLocalFolder != null || onOpenSources != null) {
-                        Box {
-                            IconAction(
-                                Icons.Outlined.MoreVert,
-                                stringResource(R.string.sources_menu_account),
-                                onClick = { menuOpen = true },
-                            )
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false },
-                                containerColor = colors.surfaceRaised,
-                                shape = MaterialTheme.shapes.medium,
-                            ) {
-                                if (!accountName.isNullOrBlank()) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(R.string.catalog_account, accountName),
-                                                style = Amphora.type.monoSmall,
-                                                color = colors.textMuted,
-                                            )
-                                        },
-                                        onClick = { menuOpen = false },
-                                    )
-                                }
-                                if (setupIntent != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.sources_menu_account), color = colors.text)
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Outlined.Settings,
-                                                contentDescription = null,
-                                                tint = colors.textMuted,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            onOpenSetup(setupIntent)
-                                        },
-                                    )
-                                }
-                                if ((setupIntent != null || !accountName.isNullOrBlank()) &&
-                                    (onOpenLocalFolder != null || onOpenSources != null)
-                                ) {
-                                    HorizontalDivider(color = colors.hairline)
-                                }
-                                if (onOpenLocalFolder != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.sources_local_folder), color = colors.text)
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Outlined.Folder,
-                                                contentDescription = null,
-                                                tint = colors.textMuted,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            onOpenLocalFolder()
-                                        },
-                                    )
-                                }
-                                if (onOpenSources != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.catalog_manage_sources), color = colors.text)
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Outlined.Extension,
-                                                contentDescription = null,
-                                                tint = colors.textMuted,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            onOpenSources()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (ready) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (!isRemoteSearch && feeds.isNotEmpty()) {
-                        Chip(
-                            label = stringResource(R.string.sources_feed_library),
-                            selected = selectedFeedId == null && filter != CatalogFilter.Installed,
-                            onClick = {
-                                if (filter == CatalogFilter.Installed) onSelectFilter(CatalogFilter.All)
-                                onSelectFeed(null)
-                            },
-                        )
-                        feeds.forEach { feed ->
-                            Chip(
-                                label = feed.label?.ifBlank { null } ?: feed.id,
-                                selected = selectedFeedId == feed.id && filter != CatalogFilter.Installed,
-                                onClick = {
-                                    if (filter == CatalogFilter.Installed) onSelectFilter(CatalogFilter.All)
-                                    onSelectFeed(feed.id)
-                                },
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .padding(horizontal = 2.dp)
-                                .width(1.dp)
-                                .height(18.dp)
-                                .background(colors.hairlineStrong),
-                        )
-                    }
-                    Chip(
-                        label = stringResource(R.string.sources_filter_all),
-                        selected = filter == CatalogFilter.All,
-                        onClick = { onSelectFilter(CatalogFilter.All) },
-                    )
-                    Chip(
-                        label = stringResource(R.string.sources_filter_installable),
-                        selected = filter == CatalogFilter.Installable,
-                        onClick = { onSelectFilter(CatalogFilter.Installable) },
-                    )
-                    Chip(
-                        label = stringResource(R.string.sources_filter_installed),
-                        selected = filter == CatalogFilter.Installed,
-                        onClick = { onSelectFilter(CatalogFilter.Installed) },
-                    )
-                }
-                val rightMeta = listOfNotNull(accountName?.takeIf { it.isNotBlank() }, countText).joinToString(" · ")
-                if (rightMeta.isNotEmpty()) {
-                    Text(
-                        rightMeta,
-                        style = Amphora.type.monoSmall,
-                        color = colors.textFaint,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CatalogSearchField(
     query: String,
     placeholder: String,
+    enabled: Boolean,
     onQuery: (String) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -642,11 +405,12 @@ private fun CatalogSearchField(
     val shape = MaterialTheme.shapes.small
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(42.dp)
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(shape)
             .background(colors.surfaceSunken)
             .border(1.dp, if (query.isNotEmpty()) colors.accent.copy(alpha = 0.45f) else colors.hairline, shape)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -654,13 +418,13 @@ private fun CatalogSearchField(
             Icons.Outlined.Search,
             contentDescription = null,
             tint = if (query.isNotEmpty()) colors.accent else colors.textFaint,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
                     placeholder,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.textFaint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -669,99 +433,25 @@ private fun CatalogSearchField(
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
+                enabled = enabled,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.text),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.text),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (query.isNotEmpty()) {
+        if (query.isNotEmpty() && enabled) {
             Icon(
                 Icons.Outlined.Close,
                 contentDescription = stringResource(R.string.btn_close),
                 tint = colors.textMuted,
                 modifier = Modifier
-                    .size(16.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
                     .clickable { onQuery("") },
             )
-        }
-    }
-}
-
-@Composable
-private fun CollapsibleInstallsPanel(
-    installs: List<ActiveInstall>,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    titleOf: (ActiveInstall) -> String,
-    source: String,
-    onControl: (ActiveInstall, Int) -> Unit,
-    onRetry: (ActiveInstall) -> Unit,
-    onOpenGame: (String) -> Unit,
-) {
-    val colors = Amphora.colors
-    val running = installs.firstOrNull { !it.isTerminal } ?: installs.first()
-    val activeCount = installs.count { !it.isTerminal }
-    val percent = running.fraction?.let { "${(it * 100).toInt()}%" }
-    val speed = running.speedBps.takeIf { it > 0 }?.let(Formats::rate)
-    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(if (expanded) 8.dp else 0.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StatusDot(
-                tone = if (activeCount > 0) Tone.Accent else Tone.Ok,
-                pulse = activeCount > 0,
-                size = 7.dp,
-            )
-            Text(
-                titleOf(running),
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val meta = listOfNotNull(
-                if (activeCount > 1) {
-                    pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
-                } else {
-                    null
-                },
-                percent,
-                speed,
-            ).joinToString(" · ")
-            if (meta.isNotEmpty()) {
-                Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
-            }
-            Icon(
-                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        if (expanded) {
-            Hairline()
-            installs.forEachIndexed { index, install ->
-                if (index > 0) Hairline()
-                InstallRow(
-                    install = install,
-                    title = titleOf(install),
-                    source = source,
-                    onControl = { onControl(install, it) },
-                    onRetry = { onRetry(install) },
-                    onOpenGame = onOpenGame,
-                )
-            }
         }
     }
 }
@@ -841,6 +531,7 @@ private fun LazyListScope.catalogGrid(
     games: List<SourceGame>,
     installs: CatalogInstalls,
     canInstall: Boolean,
+    onFocusSearch: () -> Unit,
     model: CatalogViewModel,
 ) {
     val isSearch = ui.isRemoteSearch
@@ -851,33 +542,43 @@ private fun LazyListScope.catalogGrid(
 
     if (isLoaded && games.isEmpty() && err == null && !isBusy) {
         item(key = "catalog-empty") {
-            val filteredOrSearched = ui.trimmedQuery.isNotEmpty() || ui.filter != CatalogFilter.All
+            val searched = ui.trimmedQuery.isNotEmpty()
+            val hiddenOnly = !ui.showUnsupported && ui.unsupportedCount > 0
             Panel(Modifier.fillMaxWidth()) {
                 EmptyState(
                     icon = Icons.Outlined.SportsEsports,
-                    title = if (filteredOrSearched) {
+                    title = if (searched || hiddenOnly) {
                         stringResource(R.string.catalog_search_empty)
                     } else {
                         stringResource(R.string.catalog_empty_library_title, sourceName)
                     },
-                    detail = if (filteredOrSearched) {
-                        null
-                    } else if (canSearch) {
-                        stringResource(R.string.catalog_empty_library_search_detail, sourceName)
-                    } else {
-                        stringResource(R.string.catalog_empty_library_detail, sourceName)
+                    detail = when {
+                        hiddenOnly -> null
+                        searched -> null
+                        canSearch -> stringResource(R.string.catalog_empty_library_search_detail, sourceName)
+                        else -> stringResource(R.string.catalog_empty_library_detail, sourceName)
                     },
-                    action = if (filteredOrSearched) {
-                        null
-                    } else {
-                        {
-                            AmphoraButton(
-                                stringResource(R.string.btn_refresh),
-                                model::reload,
-                                kind = ButtonKind.Secondary,
-                                icon = Icons.Outlined.Refresh,
-                            )
+                    action = when {
+                        hiddenOnly -> {
+                            {
+                                AmphoraButton(
+                                    stringResource(R.string.catalog_show_unsupported, ui.unsupportedCount),
+                                    model::toggleShowUnsupported,
+                                    kind = ButtonKind.Secondary,
+                                )
+                            }
                         }
+                        !searched && canSearch -> {
+                            {
+                                AmphoraButton(
+                                    stringResource(R.string.catalog_search_action, sourceName),
+                                    onFocusSearch,
+                                    kind = ButtonKind.Primary,
+                                    icon = Icons.Outlined.Search,
+                                )
+                            }
+                        }
+                        else -> null
                     },
                 )
             }
@@ -922,7 +623,7 @@ private fun LazyListScope.catalogGrid(
                         icon = Icons.Outlined.Refresh,
                     )
                 }
-                nextToken != null && ui.filter != CatalogFilter.Installed ->
+                nextToken != null ->
                     AmphoraButton(stringResource(R.string.btn_load_more), model::loadMore, kind = ButtonKind.Ghost)
             }
             if (!canInstall && isLoaded) {
@@ -953,10 +654,21 @@ private fun StoreGameCard(
     val cover by produceState(initialValue = cachedCover(game.sourceGameId), game.sourceGameId) {
         if (value == null) value = loadCover(game.sourceGameId)
     }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = tween(90),
+        label = "storeCardPress",
+    )
 
     Column(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .alpha(if (unsupported) 0.72f else 1f)
             .clip(cardShape)
             .background(colors.surface)
@@ -969,7 +681,7 @@ private fun StoreGameCard(
                 },
                 cardShape,
             )
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Box {
             StoreCover(

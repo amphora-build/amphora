@@ -1,26 +1,34 @@
 package app.amphora.plugins
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.amphora.R
@@ -31,8 +39,11 @@ import app.amphora.plugin.host.TrustStatus
 import app.amphora.ui.components.AmphoraButton
 import app.amphora.ui.components.ButtonKind
 import app.amphora.ui.components.ButtonSize
+import app.amphora.ui.components.Hairline
+import app.amphora.ui.components.Panel
 import app.amphora.ui.components.ProgressTrack
 import app.amphora.ui.components.Readout
+import app.amphora.ui.components.StatusDot
 import app.amphora.ui.components.StatusPill
 import app.amphora.ui.components.Tone
 import app.amphora.ui.format.Formats
@@ -192,6 +203,86 @@ fun InstallRow(
                     kind = ButtonKind.Danger,
                     size = ButtonSize.Compact,
                     icon = Icons.Outlined.Close,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Collapsible live downloads bar shared by the Library home screen and each source page so active
+ * installs remain visible and controllable even after navigating back to the Library.
+ */
+@Composable
+fun CollapsibleInstallsPanel(
+    installs: List<ActiveInstall>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    titleOf: (ActiveInstall) -> String,
+    sourceOf: (ActiveInstall) -> String,
+    onControl: (ActiveInstall, Int) -> Unit,
+    onRetry: (ActiveInstall) -> Unit,
+    onOpenGame: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Amphora.colors
+    val running = installs.firstOrNull { !it.isTerminal } ?: installs.first()
+    val activeCount = installs.count { !it.isTerminal }
+    val percent = running.fraction?.let { "${(it * 100).toInt()}%" }
+    val speed = running.speedBps.takeIf { it > 0 }?.let(Formats::rate)
+    Panel(modifier.fillMaxWidth(), contentPadding = PaddingValues(if (expanded) 8.dp else 0.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatusDot(
+                tone = if (activeCount > 0) Tone.Accent else Tone.Ok,
+                pulse = activeCount > 0,
+                size = 7.dp,
+            )
+            Text(
+                titleOf(running),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val meta = listOfNotNull(
+                if (activeCount > 1) {
+                    pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
+                } else {
+                    null
+                },
+                percent,
+                speed,
+            ).joinToString(" · ")
+            if (meta.isNotEmpty()) {
+                Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
+            }
+            Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (expanded) {
+            Hairline()
+            installs.forEachIndexed { index, install ->
+                if (index > 0) Hairline()
+                InstallRow(
+                    install = install,
+                    title = titleOf(install),
+                    source = sourceOf(install),
+                    onControl = { onControl(install, it) },
+                    onRetry = { onRetry(install) },
+                    onOpenGame = onOpenGame,
                 )
             }
         }

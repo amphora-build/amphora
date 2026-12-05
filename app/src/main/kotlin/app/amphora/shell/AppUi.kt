@@ -162,7 +162,6 @@ fun AmphoraAppUi() {
     var lastTab by rememberSaveable { mutableStateOf(Tab.Library) }
     LaunchedEffect(current) { if (current != null) lastTab = current }
     val selected = current ?: lastTab
-    var selectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
     val visibleTabs = Tab.entries
     val onTab: (Tab) -> Unit = { tab -> nav.openTab(tab) }
 
@@ -205,11 +204,7 @@ fun AmphoraAppUi() {
                                     bottom = system.calculateBottomPadding(),
                                 ),
                             ) {
-                                AppNavHost(
-                                    nav = nav,
-                                    selectedSourceId = selectedSourceId,
-                                    onSelectSource = { selectedSourceId = it },
-                                )
+                                AppNavHost(nav = nav)
                             }
                             messages(
                                 Modifier
@@ -224,11 +219,7 @@ fun AmphoraAppUi() {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             // The bottom bar takes the navigation bar inset.
                             ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
-                                AppNavHost(
-                                    nav = nav,
-                                    selectedSourceId = selectedSourceId,
-                                    onSelectSource = { selectedSourceId = it },
-                                )
+                                AppNavHost(nav = nav)
                             }
                             messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
                         }
@@ -250,7 +241,7 @@ private fun NavHostController.openTab(tab: Tab) {
 }
 
 @Composable
-private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSelectSource: (String?) -> Unit) {
+private fun AppNavHost(nav: NavHostController) {
     NavHost(
         navController = nav,
         startDestination = LibraryGraph,
@@ -262,10 +253,9 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
         navigation<LibraryGraph>(startDestination = LibraryRoute) {
             composable<LibraryRoute> {
                 LibraryScreen(
-                    selectedSourceId = selectedSourceId,
-                    onSelectSource = onSelectSource,
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                     onAddGame = { nav.navigate(AddGameRoute) },
+                    onOpenSource = { pluginId -> nav.navigate(PluginCatalogRoute(pluginId)) },
                     onOpenSourcesManager = { nav.navigate(PluginsRoute) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                 )
@@ -293,10 +283,7 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
             composable<PluginsRoute> {
                 PluginsScreen(
                     onBack = nav::popBackStack,
-                    onOpenCatalog = { pluginId ->
-                        onSelectSource(pluginId)
-                        nav.popBackStack()
-                    },
+                    onOpenCatalog = { pluginId -> nav.navigate(PluginCatalogRoute(pluginId)) },
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                 )
             }
@@ -305,8 +292,6 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
                     pluginId = entry.toRoute<PluginCatalogRoute>().pluginId,
                     onBack = nav::popBackStack,
                     onOpenGame = { nav.navigate(GameRoute(it)) },
-                    onOpenLocalFolder = { nav.navigate(AddGameRoute) },
-                    onOpenSources = { nav.navigate(PluginsRoute) },
                 )
             }
         }
