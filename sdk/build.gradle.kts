@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.amphora.sdk"
+    namespace = "build.amphora.sdk"
 }
 
 tasks.withType<Test>().configureEach {

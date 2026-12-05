@@ -25,14 +25,14 @@ fileMatchPattern: "tools/**"
 ## Strict No-`sleep N` Rule
 
 - Never wait for a Windows program to finish with a fixed `sleep N`.
-- Drive sessions headlessly through `tools/device/run.sh`, which talks to the debug-only `app.amphora/.debug.RunActivity` (and `DebugInputReceiver` for input handshakes):
+- Drive sessions headlessly through `tools/device/run.sh`, which talks to the debug-only `build.amphora/.debug.RunActivity` (and `DebugInputReceiver` for input handshakes):
   - `run.sh start <exe> ["<args>"] [setting=value ...]`
   - `run.sh wait-line <app-rel-file> <regex> [timeout_s]`
   - `run.sh wait-any <shared-dir> <glob> [timeout_s]`
   - `run.sh wait-log <regex> [timeout_s]`
-  - `run.sh wait-exit [timeout_s]` (polls `! pidof app.amphora:wine`)
+  - `run.sh wait-exit [timeout_s]` (polls `! pidof build.amphora:wine`)
   - `run.sh drawn <shot.png>` (verifies Wine desktop color + AIO window clear color + >=10% non-clear cube pixels)
-- Every new device test must emit explicit sentinel/verdict lines (`RESULT PASS` / `RESULT FAIL` / `PHASE_*`) into a log file (`Z:\data\user\0\app.amphora\cache\smoke.log`) and let `run.sh wait-line` + `run.sh wait-exit` synchronize cleanly.
+- Every new device test must emit explicit sentinel/verdict lines (`RESULT PASS` / `RESULT FAIL` / `PHASE_*`) into a log file (`Z:\data\user\0\build.amphora\cache\smoke.log`) and let `run.sh wait-line` + `run.sh wait-exit` synchronize cleanly.
 
 ## Runtime Installation & Inner-Loop Ordering
 

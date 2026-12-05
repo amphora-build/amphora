@@ -13,7 +13,7 @@ Amphora currently embeds Simplified Chinese UI copy directly inside Kotlin sourc
 - **R1.4** THE SYSTEM SHALL preserve technical identifiers verbatim in both English and Simplified Chinese: `Amphora`, `Wine`, `FEX`, `DXVK`, `vkd3d-proton`, `Turnip`, `Zink`, `KGSL`, `UBWC`, `AAudio`, `TSO`, `Multiblock`, `x87`, `DPI`, `Vulkan`, `Direct3D`, `OpenGL`, `fsync`, `wineserver`, `SteamGameId`, `WINEDLLOVERRIDES`, `dxvk.conf`, `LogPixels`, `XInput`, `DirectInput 8`.
 
 ### Requirement 2 — In-App Language Switcher (`System / English / 简体中文`)
-- **R2.1** THE SYSTEM SHALL expose a global language preference (`System`, `English`, `简体中文`) in the `:app` System UI (`app/src/main/kotlin/app/amphora/system/SystemScreen.kt`).
+- **R2.1** THE SYSTEM SHALL expose a global language preference (`System`, `English`, `简体中文`) in the `:app` System UI (`app/src/main/kotlin/build/amphora/system/SystemScreen.kt`).
 - **R2.2** WHEN the user selects `System`, THE SYSTEM SHALL follow the Android device's current primary locale, selecting Simplified Chinese when the locale language is `zh` and English for all other locales.
 - **R2.3** WHEN the user selects `English` or `简体中文`, THE SYSTEM SHALL persist the preference across cold app restarts and apply it consistently to both the `:app` process and the `:wine` session process (`SessionActivity`, `SessionOverlay`, `SessionService` foreground notification) without requiring device-wide language changes.
 - **R2.4** WHEN the user changes the in-app language preference, THE SYSTEM SHALL apply the new locale to active Compose screens and Android resource-backed SDK metadata (`SettingsCatalog`, `SettingGroup`, `ValueSource`, `BuiltinTool`, `Component`) without corrupting an active Wine session.
@@ -26,7 +26,7 @@ Amphora currently embeds Simplified Chinese UI copy directly inside Kotlin sourc
 - **R3.4** THE SYSTEM SHALL preserve `SettingsCatalog.kt` as the single source of truth (D6): default values, validation logic, component gates, and `ConfigBuilder` effects SHALL NOT be duplicated per language.
 
 ### Requirement 4 — `:ui` Design System Decoupling
-- **R4.1** THE SYSTEM SHALL keep `:ui` (`app.amphora.ui.components.Status`, `app.amphora.ui.format.Formats`) free of dependencies on `:sdk` and `:app`.
+- **R4.1** THE SYSTEM SHALL keep `:ui` (`build.amphora.ui.components.Status`, `build.amphora.ui.format.Formats`) free of dependencies on `:sdk` and `:app`.
 - **R4.2** WHEN `:ui` formats human-readable byte sizes, durations, relative timestamps, or status badges (`Formats.kt`, `Status.kt`), THE SYSTEM SHALL source UI labels from `ui/src/main/res/values{,-zh-rCN}/strings.xml` and respect the active locale (or an explicit `Locale` parameter for pure-JVM tests in `FormatsTest.kt`).
 
 ### Requirement 5 — Automated Cross-Module XML Parity & Leakage Verification

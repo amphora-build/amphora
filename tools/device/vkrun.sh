@@ -20,8 +20,8 @@ case "${1:?arm64, x64 or x86}" in
   *) echo "vkrun.sh: arm64, x64 or x86" >&2; exit 2 ;;
 esac
 
-adb -s "$S" shell "run-as app.amphora rm -f cache/vktest.log"
-"$RUN" start "$exe" "${2:-} --log Z:\\data\\user\\0\\app.amphora\\cache\\vktest.log" "${@:4}" || exit 1
+adb -s "$S" shell "run-as build.amphora rm -f cache/vktest.log"
+"$RUN" start "$exe" "${2:-} --log Z:\\data\\user\\0\\build.amphora\\cache\\vktest.log" "${@:4}" || exit 1
 if [ -n "${3:-}" ] && "$RUN" wait-log 'wineandroid.drv: handle_create' 20; then
   sleep 2
   "$RUN" shot "$3"

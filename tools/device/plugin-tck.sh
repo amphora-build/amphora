@@ -5,16 +5,16 @@
 # finishes (no fixed waits). Exit status: 0 when every test passed, 1 otherwise.
 #
 #   tools/device/plugin-tck.sh                               the in-tree fixture plugin
-#   PLUGIN_PKG=io.itch.amphora tools/device/plugin-tck.sh    any installed plugin (fixture not installed)
+#   PLUGIN_PKG=build.amphora.plugin.itch tools/device/plugin-tck.sh    any installed plugin (fixture not installed)
 #   SKIP_BUILD=1 tools/device/plugin-tck.sh                  reuse the APKs already built
 #   TCK_ARGS='-e slowGameId big-game' tools/device/plugin-tck.sh   extra instrumentation arguments
 #
 # Device: ANDROID_SERIAL, else the Y700 (HA262AAH) when attached, else the only attached device.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-FIXTURE_PKG='app.amphora.plugin.fixture'
+FIXTURE_PKG='build.amphora.plugin.fixture'
 PLUGIN_PKG="${PLUGIN_PKG:-$FIXTURE_PKG}"
-RUNNER='app.amphora.plugin.tck.test/androidx.test.runner.AndroidJUnitRunner'
+RUNNER='build.amphora.plugin.tck.test/androidx.test.runner.AndroidJUnitRunner'
 FIXTURE_APK="$ROOT/plugin-fixture/build/outputs/apk/debug/plugin-fixture-debug.apk"
 TCK_APK="$ROOT/plugin-tck/build/outputs/apk/androidTest/debug/plugin-tck-debug-androidTest.apk"
 

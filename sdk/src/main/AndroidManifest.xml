@@ -23,7 +23,7 @@
              ignores it on large screens, and the surface letterboxes the desktop
              into whatever size the window gets. -->
         <activity
-            android:name="app.amphora.sdk.internal.session.SessionActivity"
+            android:name="build.amphora.sdk.internal.session.SessionActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|touchscreen|mcc|mnc"
             android:excludeFromRecents="false"
             android:exported="false"
@@ -39,7 +39,7 @@
              No android:stopWithTask: that matches by package and would kill the game
              when the user dismisses the library card from recents. -->
         <service
-            android:name="app.amphora.sdk.internal.session.SessionService"
+            android:name="build.amphora.sdk.internal.session.SessionService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:process=":wine">
@@ -51,7 +51,7 @@
         <!-- Does nothing: binding it starts the :wine process while the app prepares a
              launch, so SessionActivity finds a warm process. Never touches the driver. -->
         <service
-            android:name="app.amphora.sdk.internal.session.SessionWarmup"
+            android:name="build.amphora.sdk.internal.session.SessionWarmup"
             android:exported="false"
             android:process=":wine" />
 
@@ -59,13 +59,13 @@
              Running inside JobScheduler keeps background network access alive on Android 15+
              after the user leaves the app following a game session. -->
         <service
-            android:name="app.amphora.sdk.internal.session.ShaderUploadJobService"
+            android:name="build.amphora.sdk.internal.session.ShaderUploadJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Shares session logs (LogStore.shareUri); read access is granted per share. -->
         <provider
-            android:name="app.amphora.sdk.internal.logs.LogFileProvider"
+            android:name="build.amphora.sdk.internal.logs.LogFileProvider"
             android:authorities="${applicationId}.amphora.logs"
             android:exported="false"
             android:grantUriPermissions="true" />

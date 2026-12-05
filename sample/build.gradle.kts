@@ -4,10 +4,10 @@ plugins {
 
 // A second host on :sdk's public API alone: plain Views, no :ui, no Compose.
 android {
-    namespace = "app.amphora.sample"
+    namespace = "build.amphora.sample"
 
     defaultConfig {
-        applicationId = "app.amphora.sample"
+        applicationId = "build.amphora.sample"
         versionCode = 1
         versionName = "0.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -25,7 +25,7 @@ android {
                 // The instrumentation runner and the kotlin-stdlib pieces it
                 // calls live in the app APK: keep them only for the
                 // release-under-test build; a normal release stays fully
-                // shrunk (note: still zero -keep rules for app.amphora.sdk).
+                // shrunk (note: still zero -keep rules for build.amphora.sdk).
                 proguardFile("proguard-androidTest.pro")
             }
             signingConfig = signingConfigs.getByName("debug")
@@ -42,7 +42,7 @@ dependencies {
     // -Pamphora.sample.useMavenLocal=true to prove the AAR embeds standalone.
     // The version mirrors PUBLISH_VERSION in build-logic's ConventionHelpers.
     if (providers.gradleProperty("amphora.sample.useMavenLocal").orNull == "true") {
-        implementation("app.amphora:amphora-sdk:0.2.0")
+        implementation("build.amphora:amphora-sdk:0.2.0")
     } else {
         implementation(project(":sdk"))
     }

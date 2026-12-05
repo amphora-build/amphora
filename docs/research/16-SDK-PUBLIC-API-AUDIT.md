@@ -1,9 +1,9 @@
 # 16 · M4 `:sdk` 公开 API 审计（门禁 G1）
 
 日期：2026-12-05
-范围：`app.amphora:amphora-sdk`（`sdk/src/main/kotlin/app/amphora/sdk/`，`-Xexplicit-api=strict`；审计基线 `0.1.3-SNAPSHOT`，P5 落地后冻结为 `0.2.0`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
+范围：`build.amphora:amphora-sdk`（`sdk/src/main/kotlin/build/amphora/sdk/`，`-Xexplicit-api=strict`；审计基线 `0.1.3-SNAPSHOT`，P5 落地后冻结为 `0.2.0`）。对应 15 §7.1 门禁 G1 中"`AmphoraSdk` 公开 API 审计完成，`LaunchPresentation` 形态定型"两项。本文只审计、不改代码；结论中的改动项待拍板后另行提交。
 
-> 状态（2026-12-05）：§5 的 P1–P5 已全部落地并完成真机闭环，**门禁 G1 100% 关闭**。`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；274 个公开声明 KDoc 补齐至 100%；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`sdk/consumer-rules.pro` 补齐 `WineDriver.framePresented()` 并加 `WineDriverKeepRulesTest` 反射守门；`:sample` R8 release 变体进 CI 门禁（普通 release APK 2.87 MB）并在 Galaxy S24 FTL 实机验证通过（`20261205-084738-sample-r8-verified`，零 `app.amphora.sdk.**` 额外 keep，**1/1 PASS / 25.1 s**）；`PUBLISH_VERSION` 冻结为 `0.2.0`，`tools/check-sdk-api.sh` + `tools/sdk-api-surface.sha256` 纳入 `android.yml` 守护公开面。**复审更正（2026-12-05）**：初版按源码行 `rg` 计哈希（`7edaf748…`，274 条），漏掉多行签名、数据类属性、枚举项与 `@get:StringRes` 属性，不足以守门；现已换成编译后字节码 ABI 守门（`javap -public -constants`，163 个 JVM 公开类 / 1486 个成员，`sha256:47a56dc428eb1f3cf6a67809b242503d1cd1af1acfeee1a3f4550dd1731cdb46`，§2.1）。`WineDriver` 去掉 `@Keep`，`consumer-rules.pro` 由 R8 真实执行（§3.3）。
+> 状态（2026-12-05）：§5 的 P1–P5 已全部落地并完成真机闭环，**门禁 G1 100% 关闭**。`GameLibrary.add(exe, rootDir, detectedAppId)` 传入正值优先于 `steam_appid.txt`；274 个公开声明 KDoc 补齐至 100%；12 §2.2 嵌入约定表补 JobScheduler 保留 ID 段与 `amphora-ui`/Compose 传递依赖两行；`sdk/consumer-rules.pro` 补齐 `WineDriver.framePresented()` 并加 `WineDriverKeepRulesTest` 反射守门；`:sample` R8 release 变体进 CI 门禁（普通 release APK 2.87 MB）并在 Galaxy S24 FTL 实机验证通过（`20261205-084738-sample-r8-verified`，零 `build.amphora.sdk.**` 额外 keep，**1/1 PASS / 25.1 s**）；`PUBLISH_VERSION` 冻结为 `0.2.0`，`tools/check-sdk-api.sh` + `tools/sdk-api-surface.sha256` 纳入 `android.yml` 守护公开面。**复审更正（2026-12-05）**：初版按源码行 `rg` 计哈希（`7edaf748…`，274 条），漏掉多行签名、数据类属性、枚举项与 `@get:StringRes` 属性，不足以守门；现已换成编译后字节码 ABI 守门（`javap -public -constants`，163 个 JVM 公开类 / 1486 个成员，`sha256:47a56dc428eb1f3cf6a67809b242503d1cd1af1acfeee1a3f4550dd1731cdb46`，§2.1）。`WineDriver` 去掉 `@Keep`，`consumer-rules.pro` 由 R8 真实执行（§3.3）。
 
 ---
 
@@ -14,7 +14,7 @@
 3. **三处需要在 v0.2 前定型的粗糙点**（§3.2，细节见 §4）：
    - **`LaunchPresentation` 形态**：现状（`floodColor` / `hostActivity` 弱引用 / `awaitReadyToPresent` / `launchStartedAt`，全可省）可以定型，但 `floodColor` 和 `awaitReadyToPresent` 是 `:app` 的 Compose 转场专用，`:sample` 只用 `hostActivity`。结论：**保留四个字段不删**（D1：它们已有两个宿主实际消费，`:sample` 用默认值即是第二实现），只补 KDoc 说明默认行为与线程约束。
    - **`GameLibrary.add(exe, rootDir)` 没有来源/AppID 参数**：`detectedAppId` 只从 exe 旁的 `steam_appid.txt` 推断。15 §一.3 写的"`GameLibrary.add(...)`（已含 `detectedAppId`）"**不准确**：`:steam` 下载完一个 depot 后要让 `SteamGameId` 修正链路生效，只能靠 `settings.setGame(game, STEAM_APP_ID, …)` 二次写入，或在磁盘上伪造 `steam_appid.txt`。这是 M6.0 "对 `:sdk` 改动 0" 的唯一反例，需在 v0.2 前补 `add(exe, rootDir, detectedAppId: Long? = null)` 一个可选参数（§5 P1）。**已落地**：签名与语义同 §4.2，传入正值优先于文件推断。
-   - **`:sdk` POM 强依赖 `amphora-ui`**：`SessionActivity` / `SessionOverlay` / `SessionHudOverlay` / `VirtualGamepadOverlay` 四个 `internal` 文件 import `app.amphora.ui`，所以"零 `:ui` 宿主" `:sample` 的 APK 仍带 Compose + `:ui`。这不是 API 泄漏，是**体积与主题约束**（宿主必须接受 `Theme.Amphora.Session` 及 Compose 运行时）。12 §2.2 已明确"暂不拆出（D1）"，本文维持该决定，只要求写进嵌入约定。
+   - **`:sdk` POM 强依赖 `amphora-ui`**：`SessionActivity` / `SessionOverlay` / `SessionHudOverlay` / `VirtualGamepadOverlay` 四个 `internal` 文件 import `build.amphora.ui`，所以"零 `:ui` 宿主" `:sample` 的 APK 仍带 Compose + `:ui`。这不是 API 泄漏，是**体积与主题约束**（宿主必须接受 `Theme.Amphora.Session` 及 Compose 运行时）。12 §2.2 已明确"暂不拆出（D1）"，本文维持该决定，只要求写进嵌入约定。
 4. **KDoc 覆盖率 50%**（259 个公开声明中 129 个无文档；68 个顶层类型中 20 个无文档），不达"全部带 KDoc"。缺口集中在 sealed 子类与数据类字段，补齐是纯文档工作（§5 P2）。
 5. **`DiagnosticReport` 与 `AmphoraLocale` 是两个边缘公开对象**：前者是纯函数（`format(logText, …): String`）且 `:app` 在用，可留；后者是宿主级语言切换工具，和引擎无关，但 `:app` 的 5 处调用都依赖它，且它控制 SDK 字符串资源（错误文案、`labelRes`）的本地化，**留在 v0.2 但标记为"宿主辅助"**，不算引擎契约。
 
@@ -26,7 +26,7 @@
 
 | 包 | 顶层公开类型 | 说明 |
 |---|---|---|
-| `app.amphora.sdk` | `AmphoraSdk`、`AmphoraLocale`、`AppLanguage` | 门面单例（`get(context)`；`recipe`/`runtime`/`settings`/`mono`/`prefixes`/`library`/`logs`/`sessions`、`dataDir`、`sideloadDir`、`suspend device()`）；语言工具 |
+| `build.amphora.sdk` | `AmphoraSdk`、`AmphoraLocale`、`AppLanguage` | 门面单例（`get(context)`；`recipe`/`runtime`/`settings`/`mono`/`prefixes`/`library`/`logs`/`sessions`、`dataDir`、`sideloadDir`、`suspend device()`）；语言工具 |
 | `engine` | `DeviceInfo`、`Support`、`RuntimeManager`、`VerifyResult`、`RuntimeState`、`InstallPhase`、`InstalledRuntime`、`RuntimeError`、`Recipe`、`RuntimeArtifact`、`AddonArtifact`、`Component`、`GameFix`、`FixMatch`、`MonoManager`、`AddonState`、`AddonResult`、`RuntimeManifest`、`WineInfo`、`D3dInfo`、`MesaInfo`、`WglInfo`、`FexInfo`、`MediaInfo`、`FossilizeInfo` | 25 个，占公开面的 37%；其中 `RuntimeManifest` 及 7 个 `*Info` 只是 runtime 清单 JSON 的镜像 |
 | `container` | `PrefixStore`、`PrefixInfo`、`PrefixRecord`、`TemplateInfo` | `info/list/template/reset/delete`；`prepare()` 已是 `internal` |
 | `library` | `GameLibrary`、`Game`、`PeArch`、`BuiltinTool`、`AddResult` | `games: StateFlow<List<Game>?>`、`find/iconFile/ensureIcon/inspect/add/rename/remove/refresh` |
@@ -51,11 +51,11 @@
 
 ### 2.1 ABI 守门：编译后字节码，而非源码行
 
-结论：`tools/check-sdk-api.sh` 冻结的是 AAR 实际发布的 `classes.jar`（`:sdk:syncReleaseLibJars` → `sdk/build/intermediates/aar_main_jar/release/syncReleaseLibJars/classes.jar`）中 `app/amphora/sdk/**`（排除 `internal/`）的 JVM 公开 ABI；不引入 Gradle 插件。
+结论：`tools/check-sdk-api.sh` 冻结的是 AAR 实际发布的 `classes.jar`（`:sdk:syncReleaseLibJars` → `sdk/build/intermediates/aar_main_jar/release/syncReleaseLibJars/classes.jar`）中 `build/amphora/sdk/**`（排除 `internal/`）的 JVM 公开 ABI；不引入 Gradle 插件。
 
 - **初版 `rg` 行匹配为何不够**：只取声明首行，`SessionController.launch(`、`DiagnosticReport.format(`、`LaunchPresentation(` 的参数全在后续行，改参数哈希不变；正则 `@[A-Za-z0-9_]+` 不匹配 `@get:`，13 个 `@get:StringRes public val` 全部缺席；数据类构造/类体属性、`copy`、枚举项都不在清单里；反而把单行 `= impl` 函数体算进签名，改实现即误报。
 - **现口径**：`javap -public -constants` 逐类输出构造器、getter、`componentN`/`copy`、默认参数 `$default` 桥、枚举项、sealed 子类、`Companion`、常量值与完整泛型签名；函数体不进 ABI。剔除非调用方 ABI 的编译器产物：javap 不判为 public 的类（lambda、continuation）、`$WhenMappings`、`$$inlined$`、kotlinx.serialization 胶水（`$$serializer`、`SerializationConstructorMarker` 构造器）、Compose `$stable`、`access$` 合成访问器、按 `name$<module>` 改名的 `internal` 成员（模块名取自 `META-INF/*.kotlin_module`）。
-- **已知保守冗余**：Kotlin `internal` 类与顶层函数编译后是未改名的 JVM `public`，javap 无法区分，所以 `DeviceProbe`、`PeInfo`、`PeIconData*`、`PeIconExtractor*`、`LibraryFile`、`SettingsFile`、`SettingsStore`、`SettingsResolver`、`GameLayer`、`ConfigBuilder`、`TextValidationError`、`Catalog*Kt`、`ParsingKt` 共 23 个类条目留在冻结面里：只会多报、不会漏报（Java 调用方本来就看得到它们）。按 AGENTS 约定，后续可把它们迁入 `app.amphora.sdk.internal` 以收窄冻结面。
+- **已知保守冗余**：Kotlin `internal` 类与顶层函数编译后是未改名的 JVM `public`，javap 无法区分，所以 `DeviceProbe`、`PeInfo`、`PeIconData*`、`PeIconExtractor*`、`LibraryFile`、`SettingsFile`、`SettingsStore`、`SettingsResolver`、`GameLayer`、`ConfigBuilder`、`TextValidationError`、`Catalog*Kt`、`ParsingKt` 共 23 个类条目留在冻结面里：只会多报、不会漏报（Java 调用方本来就看得到它们）。按 AGENTS 约定，后续可把它们迁入 `build.amphora.sdk.internal` 以收窄冻结面。
 - **存储与比对**：类按 `LC_ALL=C` 排序、类内成员排序后取 SHA-256；`tools/sdk-api-surface.sha256` 在 `sha256:` 行后存完整 dump，漂移时按 `<类>: <成员>` 逐行 diff。默认先跑 Gradle 任务保证 jar 最新，`--no-build`（或 `AMPHORA_SDK_API_NO_BUILD=1`）直接读已有 jar。macOS（JBR 21 + BWK awk）与 Linux（Temurin 21 + mawk，`eclipse-temurin:21-jdk` 容器）同一 jar 得到同一哈希。
 - **反向验证**（临时改动后已还原）：单行 `= impl` 函数体改动 → 通过；`Game` 新增数据类字段、`SessionController.launch` 多行签名加参数、`SessionPhase` 加枚举项、`@get:StringRes labelRes` 改名 → 全部失败并给出精确的成员级 diff。
 

@@ -10,7 +10,7 @@ These invariants are settled in [12-REWRITE-DESIGN.md](docs/research/12-REWRITE-
 ## Product & SDK Boundary (D1–D3, D7–D8, D11)
 
 - **Opinionated single stack (D1)**: Amphora ships one tested, versioned combination per Recipe (Prettier-style). Separate modules cleanly, but do **not** introduce speculative SPIs or interfaces until a second implementation actually exists.
-- **SDK-first architecture (D2, D8)**: `:sdk` is the engine (distributed as an AAR; internal wire headers carry version tags for future C ABI). `:app` is a thin shell that may only consume `:sdk`'s public API; all engine internals live in `app.amphora.sdk.internal` and are marked `internal`.
+- **SDK-first architecture (D2, D8)**: `:sdk` is the engine (distributed as an AAR; internal wire headers carry version tags for future C ABI). `:app` is a thin shell that may only consume `:sdk`'s public API; all engine internals live in `build.amphora.sdk.internal` and are marked `internal`.
 - **No Steam client yet (D3)**: Do not integrate a full Steam client. Game identity is `exeSha256` plus optional `SteamAppId` (auto-detected from `steam_appid.txt` or user-supplied) so Wine/DXVK/vkd3d-proton `SteamGameId` fixes work.
 - **Zero legacy compatibility (D11)**: `amphora_old` and `imagefs` are read-only historical references. Never carry backwards-compatibility shims for old prefix formats, old SharedPreferences keys, or `amphora_old` runtime manifests.
 

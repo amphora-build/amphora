@@ -26,7 +26,10 @@
     <string name="amphora_trackpad_guide_drag">双击并拖动 · 按住拖拽</string>
     <string name="amphora_trackpad_guide_right">双指轻点 · 右键菜单</string>
     <string name="amphora_trackpad_guide_scroll">双指上下滑 · 鼠标滚轮</string>
+    <string name="amphora_trackpad_guide_keyboard">三指轻点 · 切换软键盘</string>
     <string name="amphora_trackpad_guide_dismiss">轻点任意处继续</string>
+    <string name="amphora_menu_touch_direct_hint">单指点击/拖拽 · 双指右键与滚轮 · 三指软键盘</string>
+    <string name="amphora_menu_touch_trackpad_hint">单指移光标 · 轻点左键 · 双击拖拽 · 双指右键/滚轮 · 三指软键盘</string>
     <string name="amphora_log_tail">日志 · 末尾</string>
     <string name="amphora_log_live">日志 · 实时</string>
     <string name="amphora_log_waiting">等待输出…</string>
@@ -252,7 +255,7 @@
     <string name="amphora_opt_scale_integer">整数倍</string>
     <string name="amphora_set_scale_title">缩放</string>
     <string name="amphora_set_scale_summary">游戏画面怎样铺到屏幕上。</string>
-    <string name="amphora_set_scale_rationale">等比不变形；整数倍适合像素风游戏，画面最锐利但可能留更宽的边；拉伸会变形。</string>
+    <string name="amphora_set_scale_rationale">等比不变形；整数倍取可容纳的最大整数倍尺寸，避免像素行宽不均（会留更宽的黑边，最终滤波仍由系统合成器完成）；拉伸会变形。</string>
     <string name="amphora_target_host_geometry">宿主层几何</string>
 
     <string name="amphora_opt_hud_mini">极简</string>
@@ -429,12 +432,12 @@
     <string name="amphora_set_audio_verify">生效配置里的 WINE_AAUDIO_BUFFER。</string>
 
     <string name="amphora_opt_touch_direct">直接点击</string>
-    <string name="amphora_opt_touch_direct_detail">手指在哪，鼠标就点哪</string>
+    <string name="amphora_opt_touch_direct_detail">点哪按哪，支持双指右键与滚轮、三指呼出软键盘</string>
     <string name="amphora_opt_touch_pad">触控板</string>
-    <string name="amphora_opt_touch_pad_detail">相对移动光标，轻触左键，双指轻触右键</string>
+    <string name="amphora_opt_touch_pad_detail">相对移光标、轻点左键、双击拖拽、双指右键/滚轮、三指软键盘</string>
     <string name="amphora_set_touch_title">触控方式</string>
     <string name="amphora_set_touch_summary">触摸怎样变成鼠标操作。</string>
-    <string name="amphora_set_touch_rationale">直接点击手指落点；触控板相对移动虚拟光标，支持轻触左键、双击拖拽、双指轻触右键与双指滚动。</string>
+    <string name="amphora_set_touch_rationale">两种模式均支持双指右键、双指滚轮与三指切换软键盘，外接物理鼠标始终直通。直接点击操作落点，触控板相对移动虚拟光标。</string>
     <string name="amphora_target_host_input">宿主输入</string>
 
     <!-- Settings Catalog: Storage & Cache -->

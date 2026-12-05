@@ -1,6 +1,9 @@
 docs/conversations/
 .gradle/
-build/
+# Gradle build outputs (anchored so package dirs `src/*/kotlin/build/amphora/` are tracked)
+/build/
+/*/build/
+/build-logic/*/build/
 local.properties
 .idea/
 *.iml

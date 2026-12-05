@@ -1,0 +1,51 @@
+package build.amphora.sdk.internal.session
+
+import build.amphora.sdk.library.GameLibrary
+import build.amphora.sdk.session.EndedSession
+import build.amphora.sdk.session.SessionProblem
+import java.io.File
+
+/**
+ * Finalizes a session whose process is gone: appends the end marker and the
+ * session's last pacing line to its log, sweeps leftover Wine processes after a
+ * drain grace period, detects a deterministic [SessionProblem], credits play
+ * time, and starts the post-session shader-cache upload
+ * ([ShaderCacheCoordinator.uploadAfterSession]). Returns the [EndedSession] for the
+ * caller to publish; deleting the session record and removing the recents task
+ * stay with the controller.
+ */
+internal class SessionFinalizer(
+    private val library: GameLibrary,
+    private val finalizeDrainMs: Long,
+    private val sweepProcesses: suspend (Long, ((String) -> Unit)?) -> Unit,
+    private val detectProblem: (Int, File, ((String) -> Unit)?) -> SessionProblem?,
+    private val shaders: ShaderCacheCoordinator,
+) {
+    suspend fun finalize(record: SessionRecord): EndedSession {
+        val spec = record.spec
+        val logFile = File(spec.logFile)
+        val seconds = ((record.lastSeen - record.startedAt) / 1000).coerceAtLeast(0)
+        val sessionLog = SessionLog(logFile)
+        sessionLog.line("session ended after ${seconds}s (pid ${record.pid} gone)")
+        record.pacing?.let(sessionLog::line)
+        // Allow normal wineserver registry flush to finish, then sweep any hung children or zombie ghosts.
+        sweepProcesses(finalizeDrainMs, sessionLog::line)
+        val problem = detectProblem(record.pid, logFile, sessionLog::line)
+        val ended =
+            EndedSession(
+                id = spec.id,
+                title = spec.title,
+                gameId = spec.gameId,
+                startedAt = record.startedAt,
+                endedAt = record.lastSeen,
+                reachedDesktop = record.desktop != null,
+                logFile = logFile,
+                problem = problem,
+            )
+        if (spec.gameId != null && ended.reachedDesktop) {
+            library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)
+            shaders.uploadAfterSession(spec.gameId, logFile, sessionLog::line)
+        }
+        return ended
+    }
+}

@@ -12,7 +12,7 @@
 Android 跨进程协议 5 年后腐烂，99% 不是功能不够，而是**进程被杀后会话断链**。由此推导出 v1.0 的 10 条硬设计：
 
 1. **形态**：插件 = 独立签名、独立 UID、无桌面图标的 **Companion APK**，经 Android **Bound Service + 结构化 AIDL** 与宿主通信；**不做**进程内 DEX/`.so` 加载。理由在 §二：Keystore 按 UID 硬隔离（Amphora 在技术上无法接触 token）、崩溃隔离、原生库自由（JavaSteam / Go `butler` / Rust 任意）、Android 14+ DCL 只读限制与 Play 政策、以及 AIDL 事务级兼容远比类级二进制兼容稳定。
-2. **协议分发**：`app.amphora:amphora-plugin-api`（轻量 AAR，仅含 `.aidl`、生成的桩、`GameSourcePluginService` 基类与 `FileBroker` 包装，零 `:sdk` / `:ui` / Compose / coroutines 依赖，目标 `< 150 KB`），社区一行 Gradle 即可上手；另配 `amphora-plugin-tck`（合规测试套件）与 `plugin-fixture`（`< 200` 行本地 HTTP 示例插件）。
+2. **协议分发**：`build.amphora:amphora-plugin-api`（轻量 AAR，仅含 `.aidl`、生成的桩、`GameSourcePluginService` 基类与 `FileBroker` 包装，零 `:sdk` / `:ui` / Compose / coroutines 依赖，目标 `< 150 KB`），社区一行 Gradle 即可上手；另配 `amphora-plugin-tck`（合规测试套件）与 `plugin-fixture`（`< 200` 行本地 HTTP 示例插件）。
 3. **v1.0 极简接口面：仅 7 个方法**：
    - `handshake(HostInfo)` — 可重入，**统一返回状态、账号展示名与 `@nullable PendingIntent setupIntent`**（一次吃掉审批宿主、登录账号、NAS 配置，零 BAL 违规，删掉 4 个 `AUTH` 方法）；
    - `listGames(pageToken, pageSize)` — 同步分页，**单页 ≤ 64 KB**（保护 1 MB 进程全局共享 Binder 缓冲）；
@@ -69,12 +69,12 @@ PC 游戏商店不像漫画源有几百个，全球主流仅 **4–5 个**（Ste
              android:exported="true"
              android:process=":plugin">
       <intent-filter>
-        <action android:name="app.amphora.action.GAME_SOURCE_PLUGIN"/>
+        <action android:name="build.amphora.action.GAME_SOURCE_PLUGIN"/>
       </intent-filter>
-      <meta-data android:name="app.amphora.plugin.api_version"  android:value="1"/>
-      <meta-data android:name="app.amphora.plugin.plugin_id"    android:value="io.itch"/>
-      <meta-data android:name="app.amphora.plugin.display_name" android:resource="@string/plugin_name"/>
-      <meta-data android:name="app.amphora.plugin.homepage"     android:value="https://github.com/…"/>
+      <meta-data android:name="build.amphora.plugin.api_version"  android:value="1"/>
+      <meta-data android:name="build.amphora.plugin.plugin_id"    android:value="io.itch"/>
+      <meta-data android:name="build.amphora.plugin.display_name" android:resource="@string/plugin_name"/>
+      <meta-data android:name="build.amphora.plugin.homepage"     android:value="https://github.com/…"/>
     </service>
   </application>
 </manifest>
@@ -84,7 +84,7 @@ PC 游戏商店不像漫画源有几百个，全球主流仅 **4–5 个**（Ste
 
 ```xml
 <queries>
-  <intent><action android:name="app.amphora.action.GAME_SOURCE_PLUGIN"/></intent>
+  <intent><action android:name="build.amphora.action.GAME_SOURCE_PLUGIN"/></intent>
 </queries>
 ```
 
@@ -119,15 +119,15 @@ PC 游戏商店不像漫画源有几百个，全球主流仅 **4–5 个**（Ste
 
 ## 四、v1.0 完整协议契约（7 方法 AIDL + Kotlin）
 
-### 4.1 AIDL（`plugin-api/src/main/aidl/app/amphora/plugin/`）
+### 4.1 AIDL（`plugin-api/src/main/aidl/build/amphora/plugin/`）
 
 ```aidl
 // IGameSourcePlugin.aidl —— v1.0（7 方法；后续版本只追加）
-package app.amphora.plugin;
+package build.amphora.plugin;
 
 import android.app.PendingIntent;
 import android.os.ParcelFileDescriptor;
-import app.amphora.plugin.*;
+import build.amphora.plugin.*;
 
 interface IGameSourcePlugin {
     /** 1. 可重入握手：协商版本、回报当前状态（READY | NEEDS_SETUP）与 setupIntent（批准宿主 / 登录 / 配置合一）。 */
@@ -161,11 +161,11 @@ interface IGameSourcePlugin {
 
 ```aidl
 // IFileBroker.aidl —— 宿主实现并传给插件；插件只见相对路径
-package app.amphora.plugin;
+package build.amphora.plugin;
 
 import android.os.ParcelFileDescriptor;
-import app.amphora.plugin.FileStat;
-import app.amphora.plugin.FileListPage;
+import build.amphora.plugin.FileStat;
+import build.amphora.plugin.FileListPage;
 
 interface IFileBroker {
     /**
@@ -196,10 +196,10 @@ interface IFileBroker {
 
 ```aidl
 // IInstallCallback.aidl —— oneway，宿主不得阻塞插件；仅 2 个方法
-package app.amphora.plugin;
+package build.amphora.plugin;
 
-import app.amphora.plugin.InstallProgress;
-import app.amphora.plugin.InstallState;
+import build.amphora.plugin.InstallProgress;
+import build.amphora.plugin.InstallState;
 
 oneway interface IInstallCallback {
     /** 节流 <= 4 Hz。 */
@@ -217,7 +217,7 @@ oneway interface IInstallCallback {
 
 ```aidl
 // 结构化 Parcelable DTO（全部零 Bundle；字段只追加）
-package app.amphora.plugin;
+package build.amphora.plugin;
 
 parcelable HostInfo {
     String hostPackage;
@@ -426,10 +426,10 @@ Windows 游戏 depot 经常同时包含 `Data/foo.pak` 与 `data/bar.pak`。在 
 
 ```
 :sdk            冻结 0.2.0，零插件概念（tools/check-sdk-api.sh 哈希 7edaf748… 不变即门禁）
-:plugin-api     app.amphora:amphora-plugin-api   7 方法 AIDL + DTO + GameSourcePluginService + FileBroker（零 :sdk/Compose 依赖）
-:plugin-host    app.amphora:amphora-plugin-host  依赖 :sdk 公开 API + :plugin-api；发现、钉扎、信号量、HostFileBroker、games.json
+:plugin-api     build.amphora:amphora-plugin-api   7 方法 AIDL + DTO + GameSourcePluginService + FileBroker（零 :sdk/Compose 依赖）
+:plugin-host    build.amphora:amphora-plugin-host  依赖 :sdk 公开 API + :plugin-api；发现、钉扎、信号量、HostFileBroker、games.json
 :plugin-fixture in-tree 示例插件 APK（< 200 行，本地 HTTP 静态索引），兼 TCK 夹具
-:plugin-tck     app.amphora:amphora-plugin-tck   自动化合规测试套件
+:plugin-tck     build.amphora:amphora-plugin-tck   自动化合规测试套件
 :app            依赖 :plugin-host；"插件"页与安装任务 UI
 :sample         不变：只依赖 :sdk，继续守护"零插件可嵌入"门禁
 amphora-plugin-itch  独立仓库参考插件 APK（消费发布的 plugin-api 坐标），物理证明 Amphora 不内置商店代码
@@ -466,7 +466,7 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 | 阶段 | 范围 | 验收门禁 | `:sdk` 改动 |
 |---|---|---|---|
 | **P0 协议、宿主与夹具** | ① **P0-a `:plugin-api`**：7 方法 AIDL + 13 个零 `Bundle` 结构化 Parcelable + `GameSourcePluginService` 基类 + `FileBroker` + 单测 + `publishToMavenLocal`；② **P0-b `:plugin-host`**：发现（`<queries>`）+ 证书钉扎 + `setupIntent.creatorUid` 校验 + 并发信号量（≤ 4）+ 大小写不敏感 `HostFileBroker`（含隐含 `mkdir -p` 与吊销）+ `registry.json`/`games.json` + 单测；③ **P0-c `:plugin-fixture` + `:plugin-tck`**：`< 200` 行本地 HTTP 静态索引插件 APK + TCK（发现/握手/64 KB 分页/管道封面/收敛安装/大小写 Broker/多宿主 UID 隔离） | 本地 Y700 安装 `:app` + `:plugin-fixture` → 发现并展示 SHA-256 → 启用 → 浏览目录 → 流式下载解压一个 Windows 测试包 → `GameLibrary.add` → Wine 出画；TCK 100%；`tools/check-sdk-api.sh` 哈希不变；`:sample` 不变 | **0** |
-| **P1 独立 `itch.io` 参考插件 + 断点续传加固** | 独立仓库 `amphora-plugin-itch`（仅依赖 `app.amphora:amphora-plugin-api`）：API key / OAuth `setupIntent`、owned-keys 目录、UIDT Job（API 34+）+ `dataSync` 回退、流式解压；`:app` 完善插件管理页与安装任务页 | Y700 真机：`itch.io` 免费 Windows 游戏 **配置 → 目录 → 下载 → 出画**；下载中 `am kill` 插件进程与宿主进程均经 `attachInstall` 无缝续传；卸载清空目录并 `FORGET` | **0** |
+| **P1 独立 `itch.io` 参考插件 + 断点续传加固** | 独立仓库 `amphora-plugin-itch`（仅依赖 `build.amphora:amphora-plugin-api`）：API key / OAuth `setupIntent`、owned-keys 目录、UIDT Job（API 34+）+ `dataSync` 回退、流式解压；`:app` 完善插件管理页与安装任务页 | Y700 真机：`itch.io` 免费 Windows 游戏 **配置 → 目录 → 下载 → 出画**；下载中 `am kill` 插件进程与宿主进程均经 `attachInstall` 无缝续传；卸载清空目录并 `FORGET` | **0** |
 | **P2 安全加固与 `1.0.0` 发布** | 路径逃逸与大小写碰撞 fuzz、签名变更自动禁用 Y700 实测、发布 `amphora-plugin-api:1.0.0` / `amphora-plugin-host:1.0.0` / `amphora-plugin-tck:1.0.0` + 插件开发模板仓库与文档 | 全套威胁用例绿灯；社区按模板 `< 1 小时` 写出通过 TCK 的新插件 | **0** |
 | **P3 `1.1` 扩展（按需）** | 真有 Steam/Epic 插件消费时追加 `LAUNCH_PREPARE` / `CLOUD_SYNC` / `REDIST_HINTS` 与 `:sdk 0.3.0` `LaunchExtras` | Epic 式瞬时参数日志打码；无状态云存档往返与冲突解决；`:sample` 零改动通过 | **1 处** |
 

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
-            android:name="app.amphora.plugin.tck.TckHostActivity"
+            android:name="build.amphora.plugin.tck.TckHostActivity"
             android:exported="false" />
     </application>
 </manifest>

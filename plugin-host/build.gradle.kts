@@ -8,7 +8,7 @@ plugins {
 // :sdk's public API: discovery, certificate pinning, the host-side file broker,
 // install orchestration and its own registry.json / installs.json / games.json.
 android {
-    namespace = "app.amphora.plugin.host"
+    namespace = "build.amphora.plugin.host"
 }
 
 dependencies {

@@ -74,6 +74,8 @@ internal object WineDriver {
 
     @Volatile private var nativePresentsProbe: Boolean? = null
 
+    @Volatile private var pointerEventsProbe: Boolean? = null
+
     private val emptyTimestamps = LongArray(0)
 
     /**
@@ -144,6 +146,34 @@ internal object WineDriver {
     )
 
     private external fun wine_drain_presents(outTimestampsNs: LongArray): Int
+
+    private external fun wine_pointer_event(hwnd: Int, type: Int, arg1: Int, arg2: Int): Boolean
+
+    /** True when the loaded `wineandroid.so` exposes stateless `wine_pointer_event`. */
+    internal fun supportsPointerEvents(): Boolean {
+        if (!loaded) return false
+        pointerEventsProbe?.let { return it }
+        val ok =
+            try {
+                wine_pointer_event(0, 0, 0, 0)
+                true
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+        pointerEventsProbe = ok
+        return ok
+    }
+
+    /** Sends a stateless pointer primitive to `wineandroid.so`. */
+    internal fun pointerEvent(hwnd: Int, type: Int, arg1: Int, arg2: Int): Boolean {
+        if (!supportsPointerEvents()) return false
+        return try {
+            wine_pointer_event(hwnd, type, arg1, arg2)
+        } catch (_: UnsatisfiedLinkError) {
+            pointerEventsProbe = false
+            false
+        }
+    }
 
     /** True when the loaded `wineandroid.so` exposes native 3D present timestamps and first-frame wakeup. */
     internal fun supportsNativePresents(): Boolean {

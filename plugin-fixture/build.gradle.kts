@@ -6,10 +6,10 @@ plugins {
 // deterministic catalog plus an optional local HTTP index, on :plugin-api alone.
 // It is also the default target of :plugin-tck.
 android {
-    namespace = "app.amphora.plugin.fixture"
+    namespace = "build.amphora.plugin.fixture"
 
     defaultConfig {
-        applicationId = "app.amphora.plugin.fixture"
+        applicationId = "build.amphora.plugin.fixture"
         versionCode = 1
         versionName = "0.1.0"
     }

@@ -2,7 +2,7 @@
 
 ## 1. Test Harness Choice (Zero Dependency Bloat)
 
-`gradle/libs.versions.toml` intentionally keeps test dependencies minimal (`junit4 = "4.13.2"`, `kotlinx-coroutines-test`). Rather than pulling in a second test engine (Kotest/JUnit5/jqwik) that complicates Gradle JUnit4 configuration and slows CI cold starts, we build a crisp ~310-line deterministic PBT micro-harness inside `sdk/src/test/kotlin/app/amphora/sdk/pbt/PropCheck.kt`:
+`gradle/libs.versions.toml` intentionally keeps test dependencies minimal (`junit4 = "4.13.2"`, `kotlinx-coroutines-test`). Rather than pulling in a second test engine (Kotest/JUnit5/jqwik) that complicates Gradle JUnit4 configuration and slows CI cold starts, we build a crisp ~310-line deterministic PBT micro-harness inside `sdk/src/test/kotlin/build/amphora/sdk/pbt/PropCheck.kt`:
 
 ```kotlin
 internal object PropCheck {
@@ -52,7 +52,7 @@ Generic random ASCII strings rarely exercise deep branches in `SettingsResolver`
 
 ## 3. Property Test Suite Layout
 
-All tests live under `sdk/src/test/kotlin/app/amphora/sdk/pbt/`:
+All tests live under `sdk/src/test/kotlin/build/amphora/sdk/pbt/`:
 
 1. `PropCheck.kt` & `PropCheckTest.kt` — deterministic seeded generator + shrinker + JUnit4 assertion bridge (`~310 lines`) and harness self-tests.
 2. `SettingsGenerators.kt` — domain-aligned generators for `SettingsCatalog`, layer maps, engine env, and `Component` subsets.

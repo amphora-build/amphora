@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# M4 gate G1: the :sdk public binary API is frozen at app.amphora:amphora-sdk:0.2.0.
+# M4 gate G1: the :sdk public binary API is frozen at build.amphora:amphora-sdk:0.2.0.
 #
 #   tools/check-sdk-api.sh              build the release classes jar, verify it matches the frozen ABI (CI)
 #   tools/check-sdk-api.sh --update     same, but regenerate tools/sdk-api-surface.sha256 after an
@@ -8,8 +8,8 @@
 #                                       skip Gradle and read the jar a previous build left behind
 #
 # Surface definition: `javap -public -constants` over every class that ships in
-# the AAR's classes.jar (:sdk:syncReleaseLibJars) under app/amphora/sdk/, except
-# app/amphora/sdk/internal/. That is the bytecode callers link against: data
+# the AAR's classes.jar (:sdk:syncReleaseLibJars) under build/amphora/sdk/, except
+# build/amphora/sdk/internal/. That is the bytecode callers link against: data
 # class constructors, getters, componentN and copy, `$default` bridges for
 # default arguments, enum entries, sealed subclasses, companions, constant
 # values and full generic parameter/return types. Bodies never appear, so an
@@ -105,14 +105,14 @@ dump_abi() {
     # shellcheck disable=SC2016 # literal `$` in class-name patterns
     classes="$(
         "$JARTOOL" tf "$JAR" |
-            grep -E '^app/amphora/sdk/.*\.class$' |
-            grep -vE '^app/amphora/sdk/internal/' |
+            grep -E '^build/amphora/sdk/.*\.class$' |
+            grep -vE '^build/amphora/sdk/internal/' |
             grep -vE '\$\$serializer\.class$|\$WhenMappings\.class$|\$\$inlined\$|ComposableSingletons\$|/R(\$[^/]*)?\.class$|/BuildConfig\.class$' |
             sed -e 's/\.class$//' -e 's|/|.|g' |
             sort
     )" || true
     [ -n "$classes" ] || {
-        echo "check-sdk-api.sh: no app/amphora/sdk classes in $JAR" >&2
+        echo "check-sdk-api.sh: no build/amphora/sdk classes in $JAR" >&2
         exit 2
     }
     # shellcheck disable=SC2086 # one javap run over every class name (no spaces in class names)

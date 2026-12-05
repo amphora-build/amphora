@@ -5,10 +5,10 @@ plugins {
 }
 
 android {
-    namespace = "app.amphora"
+    namespace = "build.amphora"
 
     defaultConfig {
-        applicationId = "app.amphora"
+        applicationId = "build.amphora"
         versionCode = 4
         versionName = "0.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

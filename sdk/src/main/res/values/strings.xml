@@ -26,7 +26,10 @@
     <string name="amphora_trackpad_guide_drag">Double-tap &amp; drag · Hold &amp; drag</string>
     <string name="amphora_trackpad_guide_right">2-finger tap · Right click</string>
     <string name="amphora_trackpad_guide_scroll">2-finger drag · Scroll wheel</string>
+    <string name="amphora_trackpad_guide_keyboard">3-finger tap · Toggle keyboard</string>
     <string name="amphora_trackpad_guide_dismiss">Tap anywhere to continue</string>
+    <string name="amphora_menu_touch_direct_hint">Tap/drag to click · 2-finger right-click &amp; scroll · 3-finger keyboard</string>
+    <string name="amphora_menu_touch_trackpad_hint">Drag cursor · Tap click · Double-tap drag · 2-finger right/scroll · 3-finger keyboard</string>
     <string name="amphora_log_tail">Log · tail</string>
     <string name="amphora_log_live">Log · live</string>
     <string name="amphora_log_waiting">Waiting for output…</string>
@@ -261,7 +264,7 @@
     <string name="amphora_opt_scale_integer">Integer</string>
     <string name="amphora_set_scale_title">Scaling</string>
     <string name="amphora_set_scale_summary">How the game image is fitted to the display.</string>
-    <string name="amphora_set_scale_rationale">Fit preserves aspect ratio without distortion. Integer scaling keeps pixel-art games razor sharp with wider borders. Stretch fills the screen but distorts proportions.</string>
+    <string name="amphora_set_scale_rationale">Fit preserves aspect ratio without distortion. Integer scaling fits the largest whole-number multiple (avoiding uneven pixel rows, with wider borders; final filtering is still performed by the display compositor). Stretch fills the screen but distorts proportions.</string>
     <string name="amphora_target_host_geometry">Host surface geometry</string>
 
     <string name="amphora_opt_hud_mini">Mini</string>
@@ -438,12 +441,12 @@
     <string name="amphora_set_audio_verify">WINE_AAUDIO_BUFFER in Effective Config.</string>
 
     <string name="amphora_opt_touch_direct">Direct touch</string>
-    <string name="amphora_opt_touch_direct_detail">Tap directly where you want the cursor to click</string>
+    <string name="amphora_opt_touch_direct_detail">Tap/drag directly; 2-finger right-click &amp; scroll, 3-finger keyboard</string>
     <string name="amphora_opt_touch_pad">Trackpad</string>
-    <string name="amphora_opt_touch_pad_detail">Move cursor relatively; tap to left-click, two-finger tap to right-click</string>
+    <string name="amphora_opt_touch_pad_detail">Relative cursor, tap click, double-tap drag, 2-finger right/scroll, 3-finger keyboard</string>
     <string name="amphora_set_touch_title">Touch Input Mode</string>
     <string name="amphora_set_touch_summary">How touch gestures map to mouse input.</string>
-    <string name="amphora_set_touch_rationale">Direct touch clicks where you tap. Trackpad moves a virtual cursor relatively with tap-to-click, double-tap drag, two-finger right-click, and two-finger scroll.</string>
+    <string name="amphora_set_touch_rationale">Both modes share 2-finger right-click, 2-finger scroll, and 3-finger keyboard, while physical mice always pass through directly. Direct touch clicks where you tap; Trackpad moves a virtual cursor relatively.</string>
     <string name="amphora_target_host_input">Host input</string>
 
     <!-- Settings Catalog: Storage & Cache -->

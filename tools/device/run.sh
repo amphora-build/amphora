@@ -31,7 +31,7 @@
 # (no PIN). ANDROID_SERIAL picks the device (default: the Y700).
 set -uo pipefail
 S="${ANDROID_SERIAL:-HA262AAH}"
-PKG=app.amphora
+PKG=build.amphora
 ROOT=/sdcard/Download/amphora-test
 sh() { adb -s "$S" shell "$@"; }
 # exe_path <exe>: absolute. /sdcard or /storage/emulated/0 does not matter: the library

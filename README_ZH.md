@@ -102,7 +102,7 @@ Android App 沙箱的 seccomp 策略会直接以 `SIGSYS` 杀掉 `futex_waitv`�
 ### 4. 系统效率与自动化验证
 
 - **四家同平板实测空间占用（干净重装 + 1 个游戏前缀，均剔除游戏本体，Y700）**：
-  - **Amphora（`2026.12-m3.21` / `m3.22`）**：磁盘仅 **`0.59 GiB`**（`/data/user/0/app.amphora` `597 MiB` + Release APK `3.49–3.65 MiB`；`v0.1.3` 首次总下载 **`85.9 MiB`**，含 `82.3 MiB` `.tar.xz` runtime，单游戏 COW 前缀 **`5 MiB`**，`:sdk` AAR `1.1 MiB`）。
+  - **Amphora（`2026.12-m3.21` / `m3.22`）**：磁盘仅 **`0.59 GiB`**（`/data/user/0/build.amphora` `597 MiB` + Release APK `3.49–3.65 MiB`；`v0.1.3` 首次总下载 **`85.9 MiB`**，含 `82.3 MiB` `.tar.xz` runtime，单游戏 COW 前缀 **`5 MiB`**，`:sdk` AAR `1.1 MiB`）。
   - **WinNative `v0.8.0-beta`**：**`3.6 GiB`**（**6.1×**；仅 APK 就 `581 MiB`，单前缀 `1,141 MiB`）。
   - **GameNative `v1.4.2`**：**`4.1 GiB`**（**6.9×**；仅 APK 就 `548 MiB`，单前缀 `343 MiB`）。
   - **DroidDeck**：**`7.0 GiB`**（**11.9×**；`100 MiB` APK + SteamOS 容器/Proton/SteamRT + `1,132 MiB` compatdata，已剔除 `2.7 GiB` Steam 游戏）。
@@ -181,7 +181,7 @@ val game = sdk.library.games.value?.firstOrNull() ?: return
 sdk.sessions.launch(LaunchTarget.Play(game))
 ```
 
-`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` 发布 `app.amphora:amphora-sdk:0.2.0`（AAR + POM，依赖 `amphora-ui`）。[`sample/`](sample/) 是完整的最小宿主；嵌入约定（`:wine` 进程、`specialUse` 前台服务、合并权限）见 [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md)。
+`./gradlew :ui:publishToMavenLocal :sdk:publishToMavenLocal` 发布 `build.amphora:amphora-sdk:0.2.0`（AAR + POM，依赖 `amphora-ui`）。[`sample/`](sample/) 是完整的最小宿主；嵌入约定（`:wine` 进程、`specialUse` 前台服务、合并权限）见 [`12-REWRITE-DESIGN.md` §2.2](docs/research/12-REWRITE-DESIGN.md)。
 
 ---
 
@@ -191,10 +191,10 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 | 路径 | 说明 |
 |---|---|
-| [`sdk/`](sdk/) | 可嵌入 Android 引擎 AAR（`app.amphora.sdk`）：`RuntimeManager`、`PrefixStore`、`SettingsCatalog`、`SessionController`、`SessionService`、`SurfaceHost`、`SessionAudio`、`SessionGamepad` |
-| [`ui/`](ui/) | 黑曜石与赤陶色 Jetpack Compose 设计系统（`app.amphora.ui`） |
-| [`app/`](app/) | 仅依赖 `:sdk` 公开 API 的参考薄壳（`app.amphora`） |
-| [`sample/`](sample/) | 最小第二宿主（`app.amphora.sample`）：纯 View，只依赖 `:sdk`（不依赖 `:ui`） |
+| [`sdk/`](sdk/) | 可嵌入 Android 引擎 AAR（`build.amphora.sdk`）：`RuntimeManager`、`PrefixStore`、`SettingsCatalog`、`SessionController`、`SessionService`、`SurfaceHost`、`SessionAudio`、`SessionGamepad` |
+| [`ui/`](ui/) | 黑曜石与赤陶色 Jetpack Compose 设计系统（`build.amphora.ui`） |
+| [`app/`](app/) | 仅依赖 `:sdk` 公开 API 的参考薄壳（`build.amphora`） |
+| [`sample/`](sample/) | 最小第二宿主（`build.amphora.sample`）：纯 View，只依赖 `:sdk`（不依赖 `:ui`） |
 | [`tools/`](tools/) | 设备端测试程序与自动化脚本（`smoke.sh`、`aio.sh`、`vktest`、`fextest`、`audiotest`、`tlstest`、`dnstest`、`inputtest`、`fonttest`、`cowtest`、`synctest`） |
 | [`docs/`](docs/) | 实时进度与实测证据（[`TRACKING.md`](docs/TRACKING.md)）、架构决策（[`12-REWRITE-DESIGN.md`](docs/research/12-REWRITE-DESIGN.md)）、设置目录（[`13-SETTINGS-CATALOG.md`](docs/research/13-SETTINGS-CATALOG.md)）与品牌/博客视觉资产（[`docs/assets/`](docs/assets/)） |
 | [`.kiro/`](.kiro/) | Kiro 架构转向规则（D1–D17）、3 项移植技能、3 条自动化 v1 保存钩子与正式规格（`settings-pbt`、`bilingual-i18n`） |

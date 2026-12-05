@@ -7,7 +7,7 @@
 
 ## 一、核心结论与边界
 
-1. **M6 做什么**：一个**独立可选的 Gradle 模块 `:steam`**（AAR `app.amphora:amphora-steam`），只提供四件事：① Steam 账号登录（QR 优先，Refresh Token 加密持久化）；② 读取用户已拥有的游戏库（PICS）并把一款游戏的 Windows depot 按需下载到本地；③ 把下载结果以普通 `Game` 的身份注册进 `:sdk` 的游戏库（`steamAppId` 填上，`SteamGameId` 修正链路即刻生效，13 §2）；④ 启动前 / 退出后的云存档同步。
+1. **M6 做什么**：一个**独立可选的 Gradle 模块 `:steam`**（AAR `build.amphora:amphora-steam`），只提供四件事：① Steam 账号登录（QR 优先，Refresh Token 加密持久化）；② 读取用户已拥有的游戏库（PICS）并把一款游戏的 Windows depot 按需下载到本地；③ 把下载结果以普通 `Game` 的身份注册进 `:sdk` 的游戏库（`steamAppId` 填上，`SteamGameId` 修正链路即刻生效，13 §2）；④ 启动前 / 退出后的云存档同步。
 2. **M6 明确不做**：不做 Steam 客户端 / `steamwebhelper` / Big Picture / 商店 / 好友聊天 / 创意工坊 / 远程畅玩；不跑真实 `steam.exe`；**不内置、不下载、不链接任何 DRM 解壳、绕过或 Steamworks 模拟器**（Goldberg 及其 fork 一律不进仓库、不进 recipe、不作为"附加组件"下载）；不支持家庭共享之外的任何非本账号授权内容。
 3. **对 M4 边界零侵入**：`:sdk` 保持零 Steam 依赖——`AmphoraSdk` 不新增任何 Steam 类型，`:sample` 继续只依赖 `:sdk` 构建即是门禁。`:steam` 只经 `:sdk` **已有的公开 API** 工作：`GameLibrary.add(exe, rootDir, detectedAppId)`（`detectedAppId` 参数已随 G1/P1 落地，传入正值优先于 `steam_appid.txt` 推断）、`SessionController.launch()` / `state`、`SettingsRepository`。两处确实缺口（见 §五、§四）等 `:steam` 这个"第二实现"真的落地时再在 `:sdk` 开最小接口，符合 D1 与 12 §2.2 备忘表（"游戏身份 / 内容来源 / 游戏库：接 Steam 时再定"）。
 4. **运行期 Steamworks 是最难、也最该克制的部分**：M6.0–M6.1 **只承诺 (a) 类无 DRM 游戏**；(b) 类标准 `steam_api` 游戏走"**自研最小 `steam_api` 兼容 DLL + 真账号真票据**"路线进 M6.2 评估，而且只有在能从 CM 拿到本账号的 App Ownership Ticket 时才允许 `SteamAPI_Init` 成功；(c) 类第三方 DRM / 反作弊 / 启动器明确标为**不支持**，在库页面直接灰显并写明原因。

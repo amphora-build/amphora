@@ -113,7 +113,7 @@ static void test_39bit_va(const char *exe_path)
 
     /* Check child process kernel32/ntdll base match */
     {
-        char cmd[512], out_path[] = "Z:/data/user/0/app.amphora/cache/p0_child.txt";
+        char cmd[512], out_path[] = "Z:/data/user/0/build.amphora/cache/p0_child.txt";
         STARTUPINFOA si;
         PROCESS_INFORMATION pi;
         unsigned long long ck32 = 0, cntdll = 0;

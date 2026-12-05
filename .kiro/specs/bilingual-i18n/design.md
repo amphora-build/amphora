@@ -43,8 +43,8 @@ Every user-facing `:sdk` model exposes Android `@StringRes` IDs for localized UI
 
 ## 3. `:ui` Design System Localization
 
-- `ui/src/main/res/values/strings.xml` and `ui/src/main/res/values-zh-rCN/strings.xml`: Hold status badge labels used by `ui/src/main/kotlin/app/amphora/ui/components/Status.kt` (zero dependency on `:sdk` or `:app`).
-- `ui/src/main/kotlin/app/amphora/ui/format/Formats.kt`: Accept an optional `locale: Locale = Locale.getDefault()` parameter for pure-JVM formatting of durations/relative times/byte readouts, defaulting to English and switching to Simplified Chinese when `locale.language == "zh"`.
+- `ui/src/main/res/values/strings.xml` and `ui/src/main/res/values-zh-rCN/strings.xml`: Hold status badge labels used by `ui/src/main/kotlin/build/amphora/ui/components/Status.kt` (zero dependency on `:sdk` or `:app`).
+- `ui/src/main/kotlin/build/amphora/ui/format/Formats.kt`: Accept an optional `locale: Locale = Locale.getDefault()` parameter for pure-JVM formatting of durations/relative times/byte readouts, defaulting to English and switching to Simplified Chinese when `locale.language == "zh"`.
 
 ## 4. `:app` Resource Strategy & Language Switcher
 
@@ -57,7 +57,7 @@ Every user-facing `:sdk` model exposes Android `@StringRes` IDs for localized UI
 
 ### 4.2 `AppLocale` Switcher (`System / English / 简体中文`)
 
-Create `app/src/main/kotlin/app/amphora/shell/AppLocale.kt`:
+Create `app/src/main/kotlin/build/amphora/shell/AppLocale.kt`:
 
 ```kotlin
 enum class AppLanguage(val storageValue: String, val tag: String?) {
@@ -73,10 +73,10 @@ enum class AppLanguage(val storageValue: String, val tag: String?) {
 
 ## 5. Verification Strategy (Cross-Module XML Parity + Leakage Guard)
 
-1. **Cross-Module XML Key-Parity Test (`app/src/test/kotlin/app/amphora/i18n/StringsParityTest.kt` or per-module tests in `:sdk`, `:ui`, `:app`)**:
+1. **Cross-Module XML Key-Parity Test (`app/src/test/kotlin/build/amphora/i18n/StringsParityTest.kt` or per-module tests in `:sdk`, `:ui`, `:app`)**:
    - Inspects `values/strings.xml` and `values-zh-rCN/strings.xml` across **all three modules** (`sdk/src/main/res`, `ui/src/main/res`, `app/src/main/res`).
    - Asserts identical key sets, non-empty values, matching format-placeholder signatures (`%[0-9]+\$[sd]`), `amphora_` prefix on every `:sdk` key, and zero CJK characters (`[\u4e00-\u9fff]`) in any English `values/strings.xml` (except explicit language autonyms such as `简体中文`).
-2. **SDK Pure-JVM Model Integrity Test (`sdk/src/test/kotlin/app/amphora/sdk/i18n/SdkStringsContractTest.kt`)**:
+2. **SDK Pure-JVM Model Integrity Test (`sdk/src/test/kotlin/build/amphora/sdk/i18n/SdkStringsContractTest.kt`)**:
    - Runs purely on JVM (no Robolectric).
    - Asserts every `SettingSpec`, `ChoiceOption`, `SettingGroup`, `SettingLevel`, `SettingScope`, `ValueSource`, `Component`, and `BuiltinTool` has non-zero `@StringRes` IDs, non-blank English fallback text, and zero CJK characters in English fallback fields or `Parsing.kt` / `SettingsRepository.kt` validation errors.
 3. **Device Verification (Y700)**:

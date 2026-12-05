@@ -8,11 +8,11 @@ fileMatchPattern: "**/*.kt"
 
 ## Module Layering & Visibility
 
-- `:sdk` (`app.amphora.sdk.*`): Engine, container (`PrefixStore`), session lifecycle (`SessionController`), library (`GameLibrary`), logs (`LogStore`), and settings (`SettingsCatalog`, `SettingsRepository`, `EffectiveConfig`).
+- `:sdk` (`build.amphora.sdk.*`): Engine, container (`PrefixStore`), session lifecycle (`SessionController`), library (`GameLibrary`), logs (`LogStore`), and settings (`SettingsCatalog`, `SettingsRepository`, `EffectiveConfig`).
   - Public API classes use explicit visibility (`public` on API types/members).
-  - All implementation details (process launch, `SessionActivity`, `SessionService`, `SessionAudio`, `SessionGamepad`, `WindowTree`, `SurfaceHost`, `TarReader`, `Downloader`, `WineBoot`) MUST reside in `app.amphora.sdk.internal.*` and be marked `internal`.
-- `:ui` (`app.amphora.ui.*`): Reusable Compose design system (`Theme`, `Color`, `Type`, `Backdrop`, `Buttons`, `Controls`, `Panel`, `Readout`, `Status`, `GameCover`, `Formats`). Must have zero dependency on `:sdk` or `:app`.
-- `:app` (`app.amphora.*`): Thin Compose shell consuming only `:sdk` public APIs and `:ui` components. Debug-only automation (`app/src/debug/kotlin/app/amphora/debug/RunActivity.kt`) drives the same SDK APIs used by the UI.
+  - All implementation details (process launch, `SessionActivity`, `SessionService`, `SessionAudio`, `SessionGamepad`, `WindowTree`, `SurfaceHost`, `TarReader`, `Downloader`, `WineBoot`) MUST reside in `build.amphora.sdk.internal.*` and be marked `internal`.
+- `:ui` (`build.amphora.ui.*`): Reusable Compose design system (`Theme`, `Color`, `Type`, `Backdrop`, `Buttons`, `Controls`, `Panel`, `Readout`, `Status`, `GameCover`, `Formats`). Must have zero dependency on `:sdk` or `:app`.
+- `:app` (`build.amphora.*`): Thin Compose shell consuming only `:sdk` public APIs and `:ui` components. Debug-only automation (`app/src/debug/kotlin/build/amphora/debug/RunActivity.kt`) drives the same SDK APIs used by the UI.
 
 ## Formatting & Code Style
 
@@ -22,7 +22,7 @@ fileMatchPattern: "**/*.kt"
 
 ## `SettingsCatalog` Rules (D6, D15)
 
-When adding or modifying a `SettingSpec` in `sdk/src/main/kotlin/app/amphora/sdk/settings/` (`SettingsCatalog.kt` and `CatalogDirect3d.kt` / `CatalogDisplay.kt` / `CatalogRuntime.kt` / `CatalogSystem.kt`):
+When adding or modifying a `SettingSpec` in `sdk/src/main/kotlin/build/amphora/sdk/settings/` (`SettingsCatalog.kt` and `CatalogDirect3d.kt` / `CatalogDisplay.kt` / `CatalogRuntime.kt` / `CatalogSystem.kt`):
 
 1. **Complete metadata**: Provide `group`, `level` (`Basic` / `Advanced` / `Developer`), `scope` (`Global` / `Game` / `Both`), `default`, `targets`, and `SettingDoc(title, summary, rationale, verify)`.
 2. **Component gating**: Set `requires = Component.<X>` when a setting depends on an optional runtime component; keep `sdk/src/main/assets/amphora/recipe.json`'s `components` array in lockstep. Mark unimplemented settings with `planned = "..."` so `SettingsResolver.availability()` surfaces them cleanly without dead effects.

@@ -100,7 +100,7 @@ RESULTS_DIR="runs/${RUN_ID}"
 APP_APK="${ROOT}/app/build/outputs/apk/debug/app-debug.apk"
 TEST_APK="${ROOT}/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 RECIPE_JSON="${ROOT}/sdk/src/main/assets/amphora/recipe.json"
-APP_EXT_FILES="/sdcard/Android/data/app.amphora/files"
+APP_EXT_FILES="/sdcard/Android/data/build.amphora/files"
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
   echo "==> Building debug + androidTest APKs..."
@@ -148,10 +148,10 @@ if [ "$LAYER" != "ui" ]; then
 fi
 
 ENV_VARS="ftlLayer=${LAYER}"
-TEST_TARGETS="class app.amphora.CloudMatrixTest"
+TEST_TARGETS="class build.amphora.CloudMatrixTest"
 if [ "$PACING" -eq 1 ]; then
   ENV_VARS="${ENV_VARS},ftlPacing=1"
-  TEST_TARGETS="class app.amphora.PowerPacingTest"
+  TEST_TARGETS="class build.amphora.PowerPacingTest"
 elif [ "$HEAVEN" -eq 1 ]; then
   ENV_VARS="${ENV_VARS},ftlHeaven=1"
 fi

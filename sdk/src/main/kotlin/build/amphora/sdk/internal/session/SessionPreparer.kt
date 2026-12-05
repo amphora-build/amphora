@@ -1,0 +1,104 @@
+package build.amphora.sdk.internal.session
+
+import android.content.Context
+import build.amphora.sdk.R
+import build.amphora.sdk.container.PrefixStore
+import build.amphora.sdk.engine.InstalledRuntime
+import build.amphora.sdk.internal.AmphoraPaths
+import build.amphora.sdk.internal.container.PrepareStep
+import build.amphora.sdk.internal.sdkString
+import build.amphora.sdk.library.Game
+import build.amphora.sdk.logs.LogStore
+import build.amphora.sdk.session.LaunchStep
+import build.amphora.sdk.session.LaunchTarget
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/**
+ * The pre-launch pipeline, from [LaunchTarget] to the final [SessionSpec] the
+ * session process is started with: resolves the installed runtime and plans the
+ * session, gets the prefix ready (the first launch on a runtime builds the
+ * template here), stops uploads of the game's recordings, syncs the cloud shader
+ * pool and replays Fossilize recordings into the Mesa cache ([ShaderCacheCoordinator]), and writes the session files and log header.
+ *
+ * [onStep] reports the same user-visible [LaunchStep]s the host shows while a
+ * launch is being prepared. Shader sync and replay never fail the launch: their
+ * outcomes are only logged to the session log, in a fixed format that on-device
+ * tooling parses.
+ */
+internal class SessionPreparer(
+    private val context: Context?,
+    private val paths: AmphoraPaths,
+    private val planner: SessionPlanner,
+    private val prefixes: PrefixStore,
+    private val logs: LogStore,
+    private val io: CoroutineContext,
+    private val installedRuntime: () -> InstalledRuntime?,
+    private val shaders: ShaderCacheCoordinator,
+) {
+    /**
+     * Gets the runtime, the prefix and the session's files ready and returns
+     * the plan with its final spec. Throws [IOException] when the runtime was
+     * removed after [SessionController.launch]'s early check.
+     */
+    suspend fun prepare(target: LaunchTarget, onStep: (LaunchStep) -> Unit = {}): Plan {
+        val installed =
+            installedRuntime()
+                ?: throw IOException(context.sdkString(R.string.amphora_err_runtime_removed, "Runtime was removed"))
+        val plan = planner.plan(target, installed)
+        val spec = plan.spec
+        val game = (target as? LaunchTarget.Play)?.game
+        logs.prune(LogStore.KEEP - 1)
+        prefixes.prepare(
+            id = game?.prefixId ?: Game.DEFAULT_PREFIX,
+            runtime = installed,
+            drives = plan.drives,
+            windowsVersion = plan.config.windowsVersion,
+        ) {
+            onStep(
+                when (it) {
+                    PrepareStep.Template -> LaunchStep.Template
+                    PrepareStep.Prefix -> LaunchStep.Prefix
+                    PrepareStep.Mono -> LaunchStep.Mono
+                },
+            )
+        }
+        val finalSpec =
+            withContext(io) {
+                paths.home.mkdirs()
+                paths.tmp.mkdirs()
+                paths.sessions.mkdirs()
+                planner.prepareCacheDir(plan, game?.prefixId ?: Game.DEFAULT_PREFIX)
+                val shaderPrep = game?.let { shaders.beforeLaunch(plan, installed, it) { onStep(LaunchStep.Shaders) } }
+                ensureActive()
+                val finalSpec = shaderPrep?.spec ?: spec
+                SessionNetwork.writeSnapshot(context, SessionNetwork.resolvFile(File(finalSpec.prefixDir)))
+                planner.cleanStaleDxvkConfig(plan)
+                val log = SessionLog(File(finalSpec.logFile))
+                log.start()
+                log.header(finalSpec, plan.config, plan.warnings)
+                shaderPrep?.sync?.let { s ->
+                    log.line(
+                        "shader-cache sync: mode=${plan.config.shaderCloud} bucket=${s.bucket.ifEmpty { "-" }} " +
+                            "status=${s.status} bytes=${s.bytes} sha=${s.sha256.take(12).ifEmpty { "-" }} " +
+                            "${s.durationMs}ms",
+                    )
+                }
+                shaderPrep?.replay?.let { r ->
+                    if (r.ran) {
+                        log.line(
+                            "fossilize-replay: files=${r.replayedFiles} exit=${r.exitCode} " +
+                                "progress=${r.completed}/${r.total} ${r.durationMs}ms",
+                        )
+                    } else {
+                        log.line("fossilize-replay: skipped (${r.reason})")
+                    }
+                }
+                finalSpec
+            }
+        return plan.copy(spec = finalSpec)
+    }
+}

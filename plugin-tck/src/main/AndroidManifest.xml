@@ -5,7 +5,7 @@
          exactly like a real host does. Merged into the androidTest APK. -->
     <queries>
         <intent>
-            <action android:name="app.amphora.action.GAME_SOURCE_PLUGIN" />
+            <action android:name="build.amphora.action.GAME_SOURCE_PLUGIN" />
         </intent>
     </queries>
 </manifest>

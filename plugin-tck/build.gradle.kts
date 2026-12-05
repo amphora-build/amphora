@@ -5,11 +5,11 @@ plugins {
 
 // Protocol conformance suite for game-source plugins (17-PLUGIN-ARCHITECTURE).
 // main: the reusable TCK host harness (reference file broker, recording callback,
-// discovery and size checks), published as app.amphora:amphora-plugin-tck.
+// discovery and size checks), published as build.amphora:amphora-plugin-tck.
 // androidTest: PluginTckSuite, run against any installed plugin with
-//   am instrument -w -e pluginPackage <package> app.amphora.plugin.tck.test/androidx.test.runner.AndroidJUnitRunner
+//   am instrument -w -e pluginPackage <package> build.amphora.plugin.tck.test/androidx.test.runner.AndroidJUnitRunner
 android {
-    namespace = "app.amphora.plugin.tck"
+    namespace = "build.amphora.plugin.tck"
 
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

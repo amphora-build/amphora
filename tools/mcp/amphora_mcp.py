@@ -84,7 +84,7 @@ def _extract_format_specs(value: str) -> list[str]:
 
 
 def _extract_catalog_info(repo: Path) -> dict[str, Any]:
-    settings_dir = repo / "sdk/src/main/kotlin/app/amphora/sdk/settings"
+    settings_dir = repo / "sdk/src/main/kotlin/build/amphora/sdk/settings"
     constants: dict[str, str] = {}
     sc_path = settings_dir / "SettingsCatalog.kt"
     if sc_path.is_file():
@@ -124,7 +124,7 @@ def _extract_catalog_info(repo: Path) -> dict[str, Any]:
 
 
 def _extract_recipe_components(repo: Path) -> dict[str, str]:
-    recipe_kt = repo / "sdk/src/main/kotlin/app/amphora/sdk/engine/Recipe.kt"
+    recipe_kt = repo / "sdk/src/main/kotlin/build/amphora/sdk/engine/Recipe.kt"
     text = recipe_kt.read_text(encoding="utf-8")
     mapping: dict[str, str] = {}
     for m in re.finditer(r'@SerialName\("([^"]+)"\)\s*(\w+)\(', text):
@@ -593,7 +593,7 @@ def tool_check_android_device(args: dict[str, Any]) -> dict[str, Any]:
     model = _adb_shell("getprop ro.product.model")
     android_ver = _adb_shell("getprop ro.build.version.release")
     abi = _adb_shell("getprop ro.product.cpu.abi")
-    pkg_ver = _adb_shell("dumpsys package app.amphora | grep -E 'versionName|versionCode' | head -n 2")
+    pkg_ver = _adb_shell("dumpsys package build.amphora | grep -E 'versionName|versionCode' | head -n 2")
     stray = _adb_shell("ps -A -o PID,NAME,ARGS | grep -E 'wineserver|explorer\\.exe|services\\.exe|winedevice\\.exe' | grep -v grep")
     stray_lines = [l for l in stray.splitlines() if l.strip()]
 
@@ -670,7 +670,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "check_android_device",
         "description": (
             "Optional read-only adb check: reports connected Android device model, installed "
-            "app.amphora version, and verifies zero stray Wine child processes. Safely returns "
+            "build.amphora version, and verifies zero stray Wine child processes. Safely returns "
             "connected=false when run on a machine without an Android device."
         ),
         "inputSchema": {

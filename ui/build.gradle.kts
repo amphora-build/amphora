@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.amphora.ui"
+    namespace = "build.amphora.ui"
 }
 
 dependencies {

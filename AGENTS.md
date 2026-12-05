@@ -25,7 +25,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 ./gradlew :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal   # CI's embeddability check: second host + AAR/POM to ~/.m2
 ./gradlew :sdk:testDebugUnitTest # Run :sdk unit & property-based tests only
 adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s HA262AAH logcat           # Package: app.amphora
+adb -s HA262AAH logcat           # Package: build.amphora
 tools/device/smoke.sh            # Fast on-device smoke (~20s): FEX, 3-arch Vulkan, 64-bit DX11, 32-bit DX9
 tools/device/smoke.sh full       # Full 39-item suite: all AIO backends x 64/32-bit, presentwait, audio, media, tls, dns, input, font, cow, maps, winver, fsyncstress, p0test
 tools/device/aio.sh 64 dx11      # Single-backend benchmark (8s); see tools/README.md for other scripts
@@ -38,7 +38,7 @@ Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip
 
 ## Conventions
 
-- `:app` may only consume `:sdk`'s public API; keep engine internals in `app.amphora.sdk.internal` marked `internal`. `:sample` must never depend on `:ui`: it proves a non-Amphora-themed host can embed `:sdk`.
+- `:app` may only consume `:sdk`'s public API; keep engine internals in `build.amphora.sdk.internal` marked `internal`. `:sample` must never depend on `:ui`: it proves a non-Amphora-themed host can embed `:sdk`.
 - `:ui` is the single source of truth for reusable UI controls (`SearchField`, `TextInput`, `Segmented`, `Chip`, `GameCover`, `Modifier.pressScale`, etc.) per `docs/UI-DESIGN-SYSTEM.md`; never duplicate `BasicTextField`, search bars, card press animations, or cover placeholders inside `:app`.
 - `:plugin-api` (AIDL contract, doc 17) depends on nothing but the Android SDK and Kotlin stdlib: no `:sdk`, `:ui`, Compose or coroutines (its build script strips the convention's coroutines dependency); AIDL methods and parcelable fields are append-only, and never use `Bundle`.
 - Do not add speculative extension points or interfaces until a second implementation exists (D1). Do not add Box64 or leave an interface for it (D5).
@@ -59,4 +59,4 @@ Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip
 
 - Primary reference device: Lenovo Legion Y700 `HA262AAH` (Adreno 830). Test binaries live under `/sdcard/Download/amphora-test/`: `x86/` (`hello64`, `hello32`), `vk/` (three `tools/vktest` builds), `aio/` (64/32-bit AIO graphics), `audio/` (`audiotest64`/`32`), `tls/` (`tlstest64`/`32`), `input/` (`inputtest64`/`32`), `font/` (`fonttest64`), and `cow/` (`cowtest64`).
 - DroidDeck (`com.droiddeck.launcher`) on the tablet is for controlled A/B comparisons only; turn off its debug switches afterwards.
-- `tools/probe/syscalls.c` targets the M1 host `app.amphora.next` (commit `4efaf0f`) and is no longer installed; `cowtest` has been migrated to `app.amphora` and `smoke.sh full`; `fextest` can be added directly as a game in the app.
+- `tools/probe/syscalls.c` targets the M1 host `app.amphora.next` (commit `4efaf0f`) and is no longer installed; `cowtest` has been migrated to `build.amphora` and `smoke.sh full`; `fextest` can be added directly as a game in the app.

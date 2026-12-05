@@ -7,14 +7,14 @@ description: Battle-tested Y700 (Adreno 830, Android 16) debugging playbook for 
 
 ## 1. Headless Session Launch & Log Capture
 
-Never launch graphical Wine programs directly via `run-as` shell: `win32u` initializes the display driver and blocks without the JNI host (`SessionActivity`). Always drive sessions through `tools/device/run.sh`, which uses debug-only `app.amphora/.debug.RunActivity`:
+Never launch graphical Wine programs directly via `run-as` shell: `win32u` initializes the display driver and blocks without the JNI host (`SessionActivity`). Always drive sessions through `tools/device/run.sh`, which uses debug-only `build.amphora/.debug.RunActivity`:
 
 ```bash
 # Start any fixture under /sdcard/Download/amphora-test/ (or an absolute path)
 tools/device/run.sh start vk/vktest64.exe "--window --frames 300 --mode fifo" display.frameRate=60
 
 # Override WINEDEBUG for a single run without touching global settings
-tools/device/run.sh start font/fonttest64.exe "--log Z:\data\user\0\app.amphora\cache\smoke.log" \
+tools/device/run.sh start font/fonttest64.exe "--log Z:\data\user\0\build.amphora\cache\smoke.log" \
   debug.wineLog=custom debug.wineLog.custom=-all,+font
 
 # Synchronize on a sentinel line or natural exit (never use sleep N)
@@ -68,7 +68,7 @@ tools/device/smoke.sh maps
 Manual check on any running Wine process:
 
 ```bash
-adb -s "${ANDROID_SERIAL:-HA262AAH}" shell 'run-as app.amphora sh -c "
+adb -s "${ANDROID_SERIAL:-HA262AAH}" shell 'run-as build.amphora sh -c "
   for p in /proc/[0-9]*; do
     cmd=\$(tr \"\\0\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
     case \"\$cmd\" in *.exe*)

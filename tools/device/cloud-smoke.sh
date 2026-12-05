@@ -196,7 +196,7 @@ adb -s "$SERIAL" shell '
   wm dismiss-keyguard
 ' >/dev/null 2>&1 || true
 
-# Push test binaries through Android's own storage layer so app.amphora can write
+# Push test binaries through Android's own storage layer so build.amphora can write
 # AIO benchmark results under /sdcard/Download/amphora-test/aio/ without permission issues.
 sudo rm -rf "$CI_DATA_DIR/media/0/Download/amphora-test"
 adb -s "$SERIAL" shell "mkdir -p /sdcard/Download/amphora-test"
@@ -213,20 +213,20 @@ adb -s "$SERIAL" shell "printf 'dxvk.enableGraphicsPipelineLibrary = False\n' > 
 # 4. Install debug APK and grant storage permission.
 echo "Installing $APK..."
 adb -s "$SERIAL" install -r "$APK"
-adb -s "$SERIAL" shell "appops set app.amphora MANAGE_EXTERNAL_STORAGE allow"
+adb -s "$SERIAL" shell "appops set build.amphora MANAGE_EXTERNAL_STORAGE allow"
 
-# 5. Ensure the recipe's runtime is installed inside app.amphora, then swap Turnip -> Lavapipe
+# 5. Ensure the recipe's runtime is installed inside build.amphora, then swap Turnip -> Lavapipe
 #    ONLY inside this ephemeral redroid-ci container.
 RUNTIME_NAME="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["runtime"]["name"])' "$RECIPE")"
-RT_DIR="/data/user/0/app.amphora/files/amphora/runtimes/${RUNTIME_NAME}"
+RT_DIR="/data/user/0/build.amphora/files/amphora/runtimes/${RUNTIME_NAME}"
 
-if ! adb -s "$SERIAL" shell "run-as app.amphora test -f '$RT_DIR/amphora-runtime.json'" 2>/dev/null; then
+if ! adb -s "$SERIAL" shell "run-as build.amphora test -f '$RT_DIR/amphora-runtime.json'" 2>/dev/null; then
   echo "Installing runtime $RUNTIME_NAME inside Amphora..."
   adb -s "$SERIAL" logcat -c
-  adb -s "$SERIAL" shell am start -W -n app.amphora/.debug.RunActivity --es install 1 >/dev/null
+  adb -s "$SERIAL" shell am start -W -n build.amphora/.debug.RunActivity --es install 1 >/dev/null
   ready=0
   for i in $(seq 1 120); do
-    if adb -s "$SERIAL" shell "run-as app.amphora test -f '$RT_DIR/amphora-runtime.json'" 2>/dev/null; then
+    if adb -s "$SERIAL" shell "run-as build.amphora test -f '$RT_DIR/amphora-runtime.json'" 2>/dev/null; then
       echo "Runtime installed in $((i * 2))s"
       ready=1
       break
@@ -244,7 +244,7 @@ else
 fi
 
 # Prune older runtimes inside ephemeral redroid-ci so disk usage stays bounded.
-adb -s "$SERIAL" shell "run-as app.amphora sh -c '
+adb -s "$SERIAL" shell "run-as build.amphora sh -c '
   for d in files/amphora/runtimes/*; do
     [ -d \"\$d\" ] && [ \"\$(basename \"\$d\")\" != \"$RUNTIME_NAME\" ] && rm -rf \"\$d\"
   done
@@ -252,7 +252,7 @@ adb -s "$SERIAL" shell "run-as app.amphora sh -c '
 
 # Inject Lavapipe into runtime/lib/libvulkan_freedreno.so (test rig only).
 adb -s "$SERIAL" push "$CI_LVP_DIR/libvulkan_lvp.so" /data/local/tmp/libvulkan_lvp.so >/dev/null
-adb -s "$SERIAL" shell "run-as app.amphora sh -c '
+adb -s "$SERIAL" shell "run-as build.amphora sh -c '
   chmod 755 \"$RT_DIR/lib\"
   rm -f \"$RT_DIR/lib/libvulkan_freedreno.so\"
   cp /data/local/tmp/libvulkan_lvp.so \"$RT_DIR/lib/libvulkan_freedreno.so\"
@@ -272,7 +272,7 @@ ANDROID_SERIAL="$SERIAL" BENCH="${BENCH:-4}" AIO_EXTRA_ENV="D3D_ALWAYS_SOFTWARE=
 
 # Collect artifacts (screenshots + per-test failure diagnostics + recent session logs).
 cp /tmp/smoke-*.png /tmp/smoke-fail-*.log "$CI_OUT_DIR/" 2>/dev/null || true
-adb -s "$SERIAL" shell "run-as app.amphora sh -c 'for f in \$(ls files/amphora/logs 2>/dev/null | tail -n 15); do echo \"=== \$f ===\"; grep -v \"amphora: env\" \"files/amphora/logs/\$f\" | tail -n 40; done'" \
+adb -s "$SERIAL" shell "run-as build.amphora sh -c 'for f in \$(ls files/amphora/logs 2>/dev/null | tail -n 15); do echo \"=== \$f ===\"; grep -v \"amphora: env\" \"files/amphora/logs/\$f\" | tail -n 40; done'" \
   > "$CI_OUT_DIR/session-logs.txt" 2>/dev/null || true
 
 exit "$rc"

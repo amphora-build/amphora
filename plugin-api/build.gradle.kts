@@ -6,7 +6,7 @@ plugins {
 // The game-source plugin contract (docs/research/17-PLUGIN-ARCHITECTURE.md):
 // structured AIDL plus thin Kotlin wrappers on the plain Android SDK.
 android {
-    namespace = "app.amphora.plugin"
+    namespace = "build.amphora.plugin"
 
     buildFeatures {
         aidl = true

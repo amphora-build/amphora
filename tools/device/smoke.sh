@@ -21,7 +21,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
 BENCH="${BENCH:-2}"
-LOG='Z:\data\user\0\app.amphora\cache\smoke.log'
+LOG='Z:\data\user\0\build.amphora\cache\smoke.log'
 AIO_RESULTS='/sdcard/Download/amphora-test/aio/AIO Results/Benchmark'
 S="${ANDROID_SERIAL:-HA262AAH}"
 failed=0
@@ -42,7 +42,7 @@ program() {
   local name="$1" exe="$2" args="$3" exits="${4:-}" verdict t0 out
   shift 4 2>/dev/null || shift $#
   t0="$(now)"
-  adb -s "$S" shell "run-as app.amphora rm -f cache/smoke.log"
+  adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
   if ! out="$("$RUN" start "$exe" "$args --log $LOG" "$@" 2>&1)"; then report "$name" "$t0" fail "$out"; return; fi
   if "$RUN" wait-line cache/smoke.log '^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)' 45; then
     verdict="$("$RUN" cat cache/smoke.log | tr -d '\r' | grep -E '^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)' | tail -n 1)"
@@ -51,7 +51,7 @@ program() {
         if [ -z "$exits" ]; then report "$name" "$t0" ok "$verdict"
         elif "$RUN" wait-exit 15; then report "$name" "$t0" ok "$verdict, exited by itself"
         else
-          adb -s "$S" shell 'run-as app.amphora sh -c "
+          adb -s "$S" shell 'run-as build.amphora sh -c "
             for p in /proc/[0-9]*; do
               [ -r \"\$p/cmdline\" ] || continue
               c=\$(tr \"\\000\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
@@ -95,10 +95,10 @@ program() {
 cow() {
   local t0 out pfx rt_file rt_name hash0 hash1 mode0 mode1 verdict log_body check_err="" note=""
   t0="$(now)"
-  rt_file="$(adb -s "$S" shell 'run-as app.amphora sh -c "ls /data/user/0/app.amphora/files/amphora/runtimes/*/amphora-runtime.json | head -n 1"' | tr -d '\r')"
+  rt_file="$(adb -s "$S" shell 'run-as build.amphora sh -c "ls /data/user/0/build.amphora/files/amphora/runtimes/*/amphora-runtime.json | head -n 1"' | tr -d '\r')"
   if [ -z "$rt_file" ]; then report cow "$t0" fail "no installed runtime manifest found"; return; fi
   rt_name="$(basename "$(dirname "$rt_file")")"
-  pfx="$(adb -s "$S" shell 'run-as app.amphora cat files/amphora/library.json 2>/dev/null' | python3 -c '
+  pfx="$(adb -s "$S" shell 'run-as build.amphora cat files/amphora/library.json 2>/dev/null' | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -110,13 +110,13 @@ except Exception:
     pass
 ')"
   if [ -z "$pfx" ] ||
-     ! adb -s "$S" shell "run-as app.amphora test -d 'files/amphora/prefixes/$pfx/drive_c'" ||
-     ! adb -s "$S" shell "run-as app.amphora grep -q '\"$rt_name\"' 'files/amphora/prefixes/$pfx/.amphora/prefix.json' 2>/dev/null"; then
+     ! adb -s "$S" shell "run-as build.amphora test -d 'files/amphora/prefixes/$pfx/drive_c'" ||
+     ! adb -s "$S" shell "run-as build.amphora grep -q '\"$rt_name\"' 'files/amphora/prefixes/$pfx/.amphora/prefix.json' 2>/dev/null"; then
     # Prime once so the game is registered and its thin prefix matches the current runtime
     # (otherwise starting cowtest64 rebuilds the prefix from the new template and wipes cowtest/).
     "$RUN" start cow/cowtest64.exe "--log $LOG" >/dev/null 2>&1 || { report cow "$t0" fail "failed to prime cowtest prefix"; return; }
     "$RUN" wait-exit 20 || "$RUN" end >/dev/null 2>&1 || true
-    pfx="$(adb -s "$S" shell 'run-as app.amphora cat files/amphora/library.json 2>/dev/null' | python3 -c '
+    pfx="$(adb -s "$S" shell 'run-as build.amphora cat files/amphora/library.json 2>/dev/null' | python3 -c '
 import json, sys
 for g in json.load(sys.stdin).get("games", []):
     if g.get("exePath", "").endswith("/cow/cowtest64.exe"):
@@ -126,9 +126,9 @@ for g in json.load(sys.stdin).get("games", []):
   fi
   if [ -z "$pfx" ]; then report cow "$t0" fail "could not locate cowtest prefix id"; return; fi
 
-  hash0="$(adb -s "$S" shell "run-as app.amphora sha256sum '$rt_file'" | awk '{print $1}')"
-  mode0="$(adb -s "$S" shell "run-as app.amphora stat -c '%a' '$rt_file'" | tr -d '\r')"
-  adb -s "$S" shell "run-as app.amphora sh -eu -c '
+  hash0="$(adb -s "$S" shell "run-as build.amphora sha256sum '$rt_file'" | awk '{print $1}')"
+  mode0="$(adb -s "$S" shell "run-as build.amphora stat -c '%a' '$rt_file'" | tr -d '\r')"
+  adb -s "$S" shell "run-as build.amphora sh -eu -c '
     d=\"files/amphora/prefixes/$pfx/drive_c/cowtest\"
     rm -rf \"\$d\" && mkdir -p \"\$d\"
     for n in read delete move create_always truncate overwrite attrib map replace_dst; do
@@ -146,11 +146,11 @@ for g in json.load(sys.stdin).get("games", []):
   "$RUN" wait-exit 15 || true
   "$RUN" end
 
-  hash1="$(adb -s "$S" shell "run-as app.amphora sha256sum '$rt_file'" | awk '{print $1}')"
-  mode1="$(adb -s "$S" shell "run-as app.amphora stat -c '%a' '$rt_file'" | tr -d '\r')"
+  hash1="$(adb -s "$S" shell "run-as build.amphora sha256sum '$rt_file'" | awk '{print $1}')"
+  mode1="$(adb -s "$S" shell "run-as build.amphora stat -c '%a' '$rt_file'" | tr -d '\r')"
   [ "$hash0" = "$hash1" ] || check_err="store hash mutated! "
   [ "$mode0" = "$mode1" ] || check_err="${check_err}store mode changed $mode0->$mode1! "
-  check_err="${check_err}$(adb -s "$S" shell "run-as app.amphora sh -c '
+  check_err="${check_err}$(adb -s "$S" shell "run-as build.amphora sh -c '
     d=\"files/amphora/prefixes/$pfx/drive_c/cowtest\"
     [ -L \"\$d/read.txt\" ] || printf \"read-not-link \"
     [ ! -e \"\$d/delete.txt\" ] && [ ! -L \"\$d/delete.txt\" ] || printf \"delete-remains \"
@@ -162,7 +162,7 @@ for g in json.load(sys.stdin).get("games", []):
   if printf '%s\n' "$log_body" | grep -q 'MoveFileEx_REPLACE.*XFAIL'; then
     note=", MoveFileEx_REPLACE XFAIL (known server/fd.c:3109)"
   else
-    check_err="${check_err}$(adb -s "$S" shell "run-as app.amphora sh -c '
+    check_err="${check_err}$(adb -s "$S" shell "run-as build.amphora sh -c '
       f=\"files/amphora/prefixes/$pfx/drive_c/cowtest/replace_dst.txt\"
       [ -f \"\$f\" ] && [ ! -L \"\$f\" ] || printf \"replace_dst-not-real \"
     '" | tr -d '\r')"
@@ -189,7 +189,7 @@ maps_check() {
     report maps "$t0" fail "audiotest did not start; $("$RUN" log 3 | tail -n 1)"; "$RUN" end; return
   fi
   sleep 0.5
-  out="$(adb -s "$S" shell 'run-as app.amphora sh -c "
+  out="$(adb -s "$S" shell 'run-as build.amphora sh -c "
     pids=\"\"
     for p in /proc/[0-9]*; do
       [ -r \"\$p/cmdline\" ] || continue
@@ -222,9 +222,9 @@ maps_check() {
 # relative mouse WM_INPUT (RIM_TYPEMOUSE), and hotplug removal. Driven by PHASE_* handshakes.
 input_test() {
   local name="$1" bits="$2" t0 out verdict log_body host_log extra_err=""
-  local recv="app.amphora/app.amphora.sdk.internal.session.DebugInputReceiver"
+  local recv="build.amphora/build.amphora.sdk.internal.session.DebugInputReceiver"
   t0="$(now)"
-  adb -s "$S" shell "run-as app.amphora rm -f cache/smoke.log"
+  adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
   if ! out="$("$RUN" start "input/inputtest${bits}.exe" "--log $LOG" 2>&1)"; then
     report "$name" "$t0" fail "$out"; return
   fi
@@ -281,10 +281,10 @@ winver() {
     report winver "$t0" fail "hello64 (win7) did not exit within 45 s"; "$RUN" end; return
   fi
   "$RUN" end
-  pfx="$(adb -s "$S" shell "run-as app.amphora sh -c 'cd files/amphora/logs; f=\$(ls | tail -1); head -n 20 \"\$f\"'" | sed -n 's/^amphora: prefix //p' | head -n1)"
-  stamp="$(adb -s "$S" shell "run-as app.amphora cat '$pfx/.amphora/winver'" 2>/dev/null | tr -d '\r\n' || true)"
+  pfx="$(adb -s "$S" shell "run-as build.amphora sh -c 'cd files/amphora/logs; f=\$(ls | tail -1); head -n 20 \"\$f\"'" | sed -n 's/^amphora: prefix //p' | head -n1)"
+  stamp="$(adb -s "$S" shell "run-as build.amphora cat '$pfx/.amphora/winver'" 2>/dev/null | tr -d '\r\n' || true)"
   if [ "$stamp" != "win7" ] ||
-     ! adb -s "$S" shell "run-as app.amphora grep -q '\"CurrentBuildNumber\"=\"7601\"' '$pfx/system.reg'" 2>/dev/null; then
+     ! adb -s "$S" shell "run-as build.amphora grep -q '\"CurrentBuildNumber\"=\"7601\"' '$pfx/system.reg'" 2>/dev/null; then
     report winver "$t0" fail "win7 not applied (stamp=$stamp)"; return
   fi
   if ! out="$("$RUN" start x86/hello64.exe "-q" wine.windowsVersion=win10 2>&1)"; then
@@ -294,9 +294,9 @@ winver() {
     report winver "$t0" fail "hello64 (win10) did not exit within 45 s"; "$RUN" end; return
   fi
   "$RUN" end
-  stamp="$(adb -s "$S" shell "run-as app.amphora cat '$pfx/.amphora/winver'" 2>/dev/null | tr -d '\r\n' || true)"
+  stamp="$(adb -s "$S" shell "run-as build.amphora cat '$pfx/.amphora/winver'" 2>/dev/null | tr -d '\r\n' || true)"
   if [ "$stamp" != "win10" ] ||
-     ! adb -s "$S" shell "run-as app.amphora grep -q '\"CurrentBuildNumber\"=\"19045\"' '$pfx/system.reg'" 2>/dev/null; then
+     ! adb -s "$S" shell "run-as build.amphora grep -q '\"CurrentBuildNumber\"=\"19045\"' '$pfx/system.reg'" 2>/dev/null; then
     report winver "$t0" fail "win10 reset not applied (stamp=$stamp)"; return
   fi
   report winver "$t0" ok "win7 (6.1/7601) -> win10 (6.3/19045) verified"
@@ -320,7 +320,7 @@ aio() {
   local tries=0
   until "$RUN" shot "$shot" && drawn="$("$RUN" drawn "$shot")"; do
     tries=$((tries + 1))
-    if ! adb -s "$S" shell "pidof app.amphora:wine" >/dev/null 2>&1; then
+    if ! adb -s "$S" shell "pidof build.amphora:wine" >/dev/null 2>&1; then
       report "$name" "$t0" fail "session exited before cube was drawn ($drawn), $shot"; "$RUN" end; return
     fi
     if [ "$tries" -ge $((BENCH * 2 + 4)) ]; then
@@ -343,7 +343,7 @@ aio() {
 crash_test() {
   local name="$1" exe="$2" t0 out log_text
   t0="$(now)"
-  adb -s "$S" shell "run-as app.amphora rm -f cache/smoke.log"
+  adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
   if ! out="$("$RUN" start "$exe" "--log $LOG" 2>&1)"; then report "$name" "$t0" fail "$out"; return; fi
   if ! "$RUN" wait-line cache/smoke.log '^CRASH_ARMED' 20; then
     report "$name" "$t0" fail "did not reach CRASH_ARMED"; "$RUN" end; return

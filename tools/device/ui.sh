@@ -20,7 +20,7 @@
 # ANDROID_SERIAL picks the device (default: the Y700).
 set -uo pipefail
 S="${ANDROID_SERIAL:-HA262AAH}"
-PKG=app.amphora
+PKG=build.amphora
 sh() { adb -s "$S" shell "$@"; }
 
 dump() {

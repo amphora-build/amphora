@@ -2,7 +2,7 @@ plugins {
     `kotlin-dsl`
 }
 
-group = "app.amphora.buildlogic"
+group = "build.amphora.buildlogic"
 
 dependencies {
     implementation(libs.android.gradlePlugin)
@@ -15,19 +15,19 @@ gradlePlugin {
     plugins {
         register("androidApplication") {
             id = "amphora.android.application"
-            implementationClass = "app.amphora.buildlogic.AndroidApplicationConventionPlugin"
+            implementationClass = "build.amphora.buildlogic.AndroidApplicationConventionPlugin"
         }
         register("androidLibrary") {
             id = "amphora.android.library"
-            implementationClass = "app.amphora.buildlogic.AndroidLibraryConventionPlugin"
+            implementationClass = "build.amphora.buildlogic.AndroidLibraryConventionPlugin"
         }
         register("androidPublishing") {
             id = "amphora.android.publishing"
-            implementationClass = "app.amphora.buildlogic.AndroidPublishingConventionPlugin"
+            implementationClass = "build.amphora.buildlogic.AndroidPublishingConventionPlugin"
         }
         register("androidCompose") {
             id = "amphora.android.compose"
-            implementationClass = "app.amphora.buildlogic.AndroidComposeConventionPlugin"
+            implementationClass = "build.amphora.buildlogic.AndroidComposeConventionPlugin"
         }
     }
 }
