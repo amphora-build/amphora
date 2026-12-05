@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -96,15 +98,15 @@ import app.amphora.Message
 import app.amphora.R
 import app.amphora.plugin.SourceGame
 import app.amphora.plugin.host.ActiveInstall
-import app.amphora.plugin.host.DiscoveredPlugin
 import app.amphora.plugin.host.HandshakeResult
-import app.amphora.plugin.host.TrustStatus
 import app.amphora.sdk.session.LaunchTarget
+import app.amphora.shell.ContentMaxWidth
 import app.amphora.shell.LaunchGate
 import app.amphora.shell.Screen
 import app.amphora.shell.ScreenLayout
 import app.amphora.shell.gridItems
 import app.amphora.shell.rememberLaunchGate
+import app.amphora.shell.screenInsets
 import app.amphora.ui.components.AmphoraButton
 import app.amphora.ui.components.AmphoraSideSheet
 import app.amphora.ui.components.ButtonKind
@@ -127,76 +129,8 @@ import app.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * Unified horizontal source tab bar shared by [app.amphora.library.LibraryScreen] and
- * [CatalogScreen] so switching between `Installed` and any enabled source plugin (itch.io, Steam,
- * GOG, …) happens in-place with zero header jump.
- */
-@Composable
-fun LibrarySourceTabs(
-    enabledPlugins: List<DiscoveredPlugin>,
-    selectedPluginId: String?,
-    installedCount: Int?,
-    onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val installedLabel = if (installedCount != null && installedCount > 0) {
-        "${stringResource(R.string.library_tab_installed)} · $installedCount"
-    } else {
-        stringResource(R.string.library_tab_installed)
-    }
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        SourceTabPill(
-            label = installedLabel,
-            selected = selectedPluginId == null,
-            onClick = { onSelect(null) },
-        )
-        enabledPlugins.forEach { plugin ->
-            SourceTabPill(
-                label = plugin.displayName.ifBlank { plugin.pluginId },
-                selected = selectedPluginId == plugin.pluginId,
-                onClick = { onSelect(plugin.pluginId) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SourceTabPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = Amphora.colors
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier = Modifier
-            .height(36.dp)
-            .clip(shape)
-            .background(if (selected) colors.accentSoft else colors.surface)
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.accent.copy(alpha = 0.42f) else colors.hairline,
-                shape = shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colors.accent else colors.textMuted,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * One enabled game source plugin embedded inside the unified Library (or opened standalone):
- * - Row 1 (44dp): shared [LibrarySourceTabs] (`Installed` · `itch.io` · …) + search + refresh + menu
- * - Row 2 (34dp): filter chips (`All / Installable / Installed`, plus plugin feeds if any) + account & count
+ * One enabled game source plugin embedded inside the unified Library (`embedded = true`) or opened
+ * standalone (`onBack != null`).
  */
 @Composable
 fun CatalogScreen(
@@ -205,9 +139,7 @@ fun CatalogScreen(
     onOpenGame: (String) -> Unit,
     onOpenLocalFolder: (() -> Unit)? = null,
     onOpenSources: (() -> Unit)? = null,
-    allPlugins: List<DiscoveredPlugin> = emptyList(),
-    installedCount: Int? = null,
-    onSelectSource: ((String?) -> Unit)? = null,
+    embedded: Boolean = false,
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -265,46 +197,40 @@ fun CatalogScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideScreen = maxWidth >= 600.dp
-
-        Screen(
-            title = name,
-            onBack = onBack,
-            state = listState,
-            header = {
-                CompactSourcesHeader(
-                    sourceName = name,
-                    accountName = info?.accountName,
-                    onBack = onBack,
-                    allPlugins = allPlugins,
-                    activePluginId = pluginId,
-                    installedCount = installedCount,
-                    setupIntent = if (ready) info?.setupIntent else null,
-                    onSelectSource = onSelectSource,
-                    onOpenSetup = openSetup,
-                    onOpenLocalFolder = onOpenLocalFolder,
-                    onOpenSources = onOpenSources,
-                    ready = ready,
-                    canSearch = connected?.canSearch == true,
-                    query = ui.query,
-                    onQuery = model::setQuery,
-                    onSubmitSearch = model::submitSearch,
-                    refreshing = isBusy || ui.connection == CatalogConnection.Connecting,
-                    onRefresh = { if (ready) model.reload() else model.connect() },
-                    feeds = connected?.feeds.orEmpty(),
-                    selectedFeedId = ui.selectedFeedId,
-                    onSelectFeed = model::selectFeed,
-                    filter = ui.filter,
-                    onSelectFilter = model::setFilter,
-                    isRemoteSearch = ui.isRemoteSearch,
-                    countText = if ((if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded) && ready) {
-                        displayedGames.size.toString() +
-                            if (hasNextPage && ui.filter != CatalogFilter.Installed) "+" else ""
-                    } else {
-                        null
-                    },
-                )
-            },
-        ) { layout ->
+        val countText = if ((if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded) && ready) {
+            displayedGames.size.toString() +
+                if (hasNextPage && ui.filter != CatalogFilter.Installed) "+" else ""
+        } else {
+            null
+        }
+        val toolbar: @Composable () -> Unit = {
+            CatalogToolbar(
+                sourceName = name,
+                accountName = info?.accountName,
+                onBack = onBack,
+                embedded = embedded,
+                activePluginId = pluginId,
+                setupIntent = if (ready) info?.setupIntent else null,
+                onOpenSetup = openSetup,
+                onOpenLocalFolder = onOpenLocalFolder,
+                onOpenSources = onOpenSources,
+                ready = ready,
+                canSearch = connected?.canSearch == true,
+                query = ui.query,
+                onQuery = model::setQuery,
+                onSubmitSearch = model::submitSearch,
+                refreshing = isBusy || ui.connection == CatalogConnection.Connecting,
+                onRefresh = { if (ready) model.reload() else model.connect() },
+                feeds = connected?.feeds.orEmpty(),
+                selectedFeedId = ui.selectedFeedId,
+                onSelectFeed = model::selectFeed,
+                filter = ui.filter,
+                onSelectFilter = model::setFilter,
+                isRemoteSearch = ui.isRemoteSearch,
+                countText = countText,
+            )
+        }
+        val body: LazyListScope.(ScreenLayout) -> Unit = { layout ->
             val active = installs.installs
             if (active.isNotEmpty()) {
                 item(key = "installs") {
@@ -364,6 +290,37 @@ fun CatalogScreen(
             }
         }
 
+        if (embedded) {
+            val compact = !wideScreen
+            val gutter = if (compact) 12.dp else 28.dp
+            val insets = screenInsets()
+            val layout = ScreenLayout(minOf(maxWidth, ContentMaxWidth) - gutter * 2)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = gutter,
+                        end = gutter,
+                        top = 2.dp,
+                        bottom = insets.calculateBottomPadding() + if (compact) 28.dp else 48.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+                ) {
+                    item(key = "toolbar", contentType = "header") { toolbar() }
+                    body(layout)
+                }
+            }
+        } else {
+            Screen(
+                title = name,
+                onBack = onBack,
+                state = listState,
+                header = toolbar,
+                content = body,
+            )
+        }
+
         val currentDetail = detail
         var retainedDetail by remember { mutableStateOf<GameDetail?>(null) }
         if (currentDetail != null) retainedDetail = currentDetail
@@ -403,15 +360,13 @@ fun CatalogScreen(
  * - Row 2 (36dp): horizontal feed & filter chips + right-aligned live count
  */
 @Composable
-private fun CompactSourcesHeader(
+private fun CatalogToolbar(
     sourceName: String,
     accountName: String?,
     onBack: (() -> Unit)?,
-    allPlugins: List<DiscoveredPlugin>,
+    embedded: Boolean,
     activePluginId: String,
-    installedCount: Int?,
     setupIntent: PendingIntent?,
-    onSelectSource: ((String?) -> Unit)?,
     onOpenSetup: (PendingIntent) -> Unit,
     onOpenLocalFolder: (() -> Unit)?,
     onOpenSources: (() -> Unit)?,
@@ -433,15 +388,13 @@ private fun CompactSourcesHeader(
     val colors = Amphora.colors
     var menuOpen by remember { mutableStateOf(false) }
     var searchExpanded by rememberSaveable(activePluginId) { mutableStateOf(false) }
-    val enabledPlugins = remember(allPlugins) { allPlugins.filter { it.trust == TrustStatus.Enabled } }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Row 1: Unified Library source tabs (or back+title) + Search + Refresh + Overflow menu
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val inlineSearch = maxWidth >= 560.dp
+            val inlineSearch = embedded || maxWidth >= 520.dp
             if (!inlineSearch && searchExpanded && ready) {
                 Row(
-                    Modifier.fillMaxWidth().height(44.dp),
+                    Modifier.fillMaxWidth().height(42.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -470,33 +423,19 @@ private fun CompactSourcesHeader(
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().height(44.dp),
+                    Modifier.fillMaxWidth().height(42.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (onBack != null) {
                         IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                    }
+                    if (!embedded) {
                         Text(
                             sourceName,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.text,
                             maxLines = 1,
-                        )
-                    } else if (onSelectSource != null && enabledPlugins.isNotEmpty()) {
-                        LibrarySourceTabs(
-                            enabledPlugins = enabledPlugins,
-                            selectedPluginId = activePluginId,
-                            installedCount = installedCount,
-                            onSelect = onSelectSource,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Text(
-                            sourceName,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.text,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f),
                         )
                     }
 
@@ -513,10 +452,10 @@ private fun CompactSourcesHeader(
                             ),
                             onQuery = onQuery,
                             onSubmit = onSubmitSearch,
-                            modifier = if (onBack != null) Modifier.weight(1f) else Modifier.width(248.dp),
+                            modifier = Modifier.weight(1f),
                         )
                     } else {
-                        if (onBack != null) Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
                         if (ready) {
                             IconAction(
                                 Icons.Outlined.Search,
@@ -623,7 +562,6 @@ private fun CompactSourcesHeader(
             }
         }
 
-        // Row 2: Feeds (if plugin exposes any) + Filter chips + Account/Count
         if (ready) {
             Row(
                 Modifier.fillMaxWidth(),

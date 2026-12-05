@@ -6,8 +6,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +22,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +35,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -90,7 +99,6 @@ import app.amphora.Message
 import app.amphora.R
 import app.amphora.plugin.host.TrustStatus
 import app.amphora.plugins.CatalogScreen
-import app.amphora.plugins.LibrarySourceTabs
 import app.amphora.sdk.container.PrefixInfo
 import app.amphora.sdk.engine.Component
 import app.amphora.sdk.engine.RuntimeState
@@ -101,12 +109,15 @@ import app.amphora.sdk.session.LaunchTarget
 import app.amphora.sdk.session.SessionState
 import app.amphora.sdk.settings.ResolvedSettings
 import app.amphora.sdk.settings.SettingsCatalog
+import app.amphora.shell.ContentMaxWidth
 import app.amphora.shell.LaunchGate
-import app.amphora.shell.Screen
+import app.amphora.shell.ScreenHeader
+import app.amphora.shell.ScreenLayout
 import app.amphora.shell.gridItems
 import app.amphora.shell.launchAnchor
 import app.amphora.shell.rememberLaunchGate
 import app.amphora.shell.rememberNow
+import app.amphora.shell.screenInsets
 import app.amphora.system.StorageAccess
 import app.amphora.ui.components.AmphoraButton
 import app.amphora.ui.components.ButtonKind
@@ -169,20 +180,6 @@ fun LibraryScreen(
         hasNotifications = hasNotificationPermission(context)
         onPauseOrDispose {}
     }
-
-    if (activeSourceId != null) {
-        CatalogScreen(
-            pluginId = activeSourceId,
-            onBack = null,
-            onOpenGame = onOpenGame,
-            onOpenLocalFolder = onAddGame,
-            onOpenSources = onOpenSourcesManager,
-            allPlugins = plugins,
-            installedCount = ui.games?.size,
-            onSelectSource = onSelectSource,
-        )
-        return
-    }
     val gate = rememberLaunchGate()
     val games = ui.games
     val showNotifPrompt = !hasNotifications && !notifDismissed
@@ -211,11 +208,83 @@ fun LibraryScreen(
             (heroArtwork?.palette ?: defaultCoverPalette(hero.id)).from
         }
     }
+    val ambientAlpha by animateFloatAsState(
+        targetValue = if (activeSourceId == null && ambientColor != null) 1f else 0f,
+        animationSpec = tween(260),
+        label = "libraryAmbient",
+    )
+    val sourceOptions: List<String?> = remember(enabledPlugins) {
+        listOf<String?>(null) + enabledPlugins.map { it.pluginId }
+    }
+    val installedTabLabel = stringResource(R.string.library_tab_installed)
+    val pluginLabels = remember(enabledPlugins) {
+        enabledPlugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } }
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    val addButton: @Composable () -> Unit = {
+        Box {
+            AmphoraButton(
+                stringResource(R.string.btn_add),
+                { addMenuOpen = true },
+                kind = ButtonKind.Secondary,
+                icon = Icons.Outlined.Add,
+            )
+            DropdownMenu(
+                expanded = addMenuOpen,
+                onDismissRequest = { addMenuOpen = false },
+                containerColor = Amphora.colors.surfaceRaised,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sources_local_folder), color = Amphora.colors.text) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = Amphora.colors.textMuted)
+                    },
+                    onClick = {
+                        addMenuOpen = false
+                        onAddGame()
+                    },
+                )
+                HorizontalDivider(color = Amphora.colors.hairline)
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(R.string.catalog_manage_sources), color = Amphora.colors.text)
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Extension,
+                            contentDescription = null,
+                            tint = Amphora.colors.textMuted,
+                        )
+                    },
+                    onClick = {
+                        addMenuOpen = false
+                        onOpenSourcesManager()
+                    },
+                )
+            }
+        }
+    }
+
+    val subtitle = when {
+        games == null -> " "
+        games.isEmpty() -> stringResource(R.string.library_subtitle_empty)
+        games.sumOf { it.playSeconds } < 60L ->
+            pluralStringResource(R.plurals.library_subtitle_games_only, games.size, games.size)
+        else ->
+            pluralStringResource(R.plurals.library_subtitle_count, games.size, games.size, playTotal(games))
+    }
+
+    val insets = screenInsets()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 600.dp
+        val gutter = if (compact) 12.dp else 28.dp
+        val contentWidth = minOf(maxWidth, ContentMaxWidth)
+        val layout = ScreenLayout(contentWidth - gutter * 2)
+
         // Static 6% top ambient light tinted from the Hero game's harmonized palette.
-        if (ambientColor != null) {
-            Canvas(Modifier.fillMaxWidth().height(340.dp)) {
+        if (ambientColor != null && ambientAlpha > 0.005f) {
+            Canvas(Modifier.fillMaxWidth().height(340.dp).alpha(ambientAlpha)) {
                 drawRect(
                     Brush.radialGradient(
                         colorStops = arrayOf(
@@ -229,86 +298,138 @@ fun LibraryScreen(
                 )
             }
         }
-        val addButton: @Composable () -> Unit = {
-            Box {
-                AmphoraButton(
-                    stringResource(R.string.btn_add),
-                    { addMenuOpen = true },
-                    kind = ButtonKind.Secondary,
-                    size = if (enabledPlugins.isNotEmpty()) ButtonSize.Compact else ButtonSize.Regular,
-                    icon = Icons.Outlined.Add,
-                )
-                DropdownMenu(
-                    expanded = addMenuOpen,
-                    onDismissRequest = { addMenuOpen = false },
-                    containerColor = Amphora.colors.surfaceRaised,
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.sources_local_folder), color = Amphora.colors.text) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Amphora.colors.textMuted)
-                        },
-                        onClick = {
-                            addMenuOpen = false
-                            onAddGame()
-                        },
-                    )
-                    HorizontalDivider(color = Amphora.colors.hairline)
-                    DropdownMenuItem(
-                        text = {
-                            Text(stringResource(R.string.catalog_manage_sources), color = Amphora.colors.text)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Outlined.Extension,
-                                contentDescription = null,
-                                tint = Amphora.colors.textMuted,
+
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier
+                    .widthIn(max = ContentMaxWidth)
+                    .fillMaxWidth()
+                    .padding(
+                        start = gutter,
+                        end = gutter,
+                        top = insets.calculateTopPadding() + if (compact) 10.dp else 20.dp,
+                        bottom = if (compact) 8.dp else 10.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ScreenHeader(
+                    title = stringResource(R.string.library_title),
+                    overline = "Library",
+                    subtitle = subtitle,
+                    onBack = null,
+                    actions = {
+                        if (!compact && enabledPlugins.isNotEmpty()) {
+                            Segmented(
+                                options = sourceOptions,
+                                selected = activeSourceId,
+                                onSelect = onSelectSource,
+                                label = { id -> id?.let { pluginLabels[it] ?: it } ?: installedTabLabel },
                             )
+                        }
+                        addButton()
+                    },
+                )
+                if (compact && enabledPlugins.isNotEmpty()) {
+                    Segmented(
+                        options = sourceOptions,
+                        selected = activeSourceId,
+                        onSelect = onSelectSource,
+                        label = { id -> id?.let { pluginLabels[it] ?: it } ?: installedTabLabel },
+                    )
+                }
+            }
+
+            AnimatedContent(
+                targetState = activeSourceId,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val fromIdx = sourceOptions.indexOf(initialState).coerceAtLeast(0)
+                    val toIdx = sourceOptions.indexOf(targetState).coerceAtLeast(0)
+                    val dir = if (toIdx >= fromIdx) 1 else -1
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { dir * it / 28 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { -dir * it / 28 })
+                },
+                label = "librarySource",
+            ) { sourceId ->
+                if (sourceId != null) {
+                    CatalogScreen(
+                        pluginId = sourceId,
+                        onBack = null,
+                        onOpenGame = onOpenGame,
+                        onOpenLocalFolder = onAddGame,
+                        onOpenSources = onOpenSourcesManager,
+                        embedded = true,
+                    )
+                } else {
+                    InstalledLibraryPane(
+                        ui = ui,
+                        mono = mono,
+                        model = model,
+                        hero = hero,
+                        heroArtwork = heroArtwork,
+                        layout = layout,
+                        compact = compact,
+                        gutter = gutter,
+                        bottomInset = insets.calculateBottomPadding(),
+                        hasStorageAccess = hasStorageAccess,
+                        showNotifPrompt = showNotifPrompt,
+                        toolsExpanded = toolsExpanded,
+                        gate = gate,
+                        onGrantStorage = { StorageAccess.request(context) },
+                        onRequestNotifications = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         },
-                        onClick = {
-                            addMenuOpen = false
-                            onOpenSourcesManager()
-                        },
+                        onDismissNotifications = { notifDismissed = true },
+                        onToggleTools = { toolsExpanded = !toolsExpanded },
+                        onOpenGame = onOpenGame,
+                        onAddGame = onAddGame,
+                        onOpenSourcesManager = onOpenSourcesManager,
+                        onOpenLog = onOpenLog,
                     )
                 }
             }
         }
+    }
+}
 
-        Screen(
-            title = stringResource(R.string.library_title),
-            overline = "Library",
-            subtitle =
-            when {
-                games == null -> " "
-                games.isEmpty() -> stringResource(R.string.library_subtitle_empty)
-                games.sumOf { it.playSeconds } < 60L ->
-                    pluralStringResource(R.plurals.library_subtitle_games_only, games.size, games.size)
-                else ->
-                    pluralStringResource(R.plurals.library_subtitle_count, games.size, games.size, playTotal(games))
-            },
-            actions = { if (enabledPlugins.isEmpty()) addButton() },
-            header = if (enabledPlugins.isNotEmpty()) {
-                {
-                    Row(
-                        Modifier.fillMaxWidth().height(44.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LibrarySourceTabs(
-                            enabledPlugins = enabledPlugins,
-                            selectedPluginId = null,
-                            installedCount = games?.size,
-                            onSelect = onSelectSource,
-                            modifier = Modifier.weight(1f),
-                        )
-                        addButton()
-                    }
-                }
-            } else {
-                null
-            },
-        ) { layout ->
+@Composable
+private fun InstalledLibraryPane(
+    ui: LibraryUi,
+    mono: app.amphora.sdk.engine.AddonState,
+    model: LibraryViewModel,
+    hero: Game?,
+    heroArtwork: GameArtwork?,
+    layout: ScreenLayout,
+    compact: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    hasStorageAccess: Boolean,
+    showNotifPrompt: Boolean,
+    toolsExpanded: Boolean,
+    gate: LaunchGate,
+    onGrantStorage: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onDismissNotifications: () -> Unit,
+    onToggleTools: () -> Unit,
+    onOpenGame: (String) -> Unit,
+    onAddGame: () -> Unit,
+    onOpenSourcesManager: () -> Unit,
+    onOpenLog: (String) -> Unit,
+) {
+    val games = ui.games
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = gutter,
+                end = gutter,
+                top = 2.dp,
+                bottom = bottomInset + if (compact) 28.dp else 48.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+        ) {
             ui.unsupported?.let { support ->
                 item(key = "unsupported", contentType = "unsupported") {
                     UnsupportedDeviceBanner(support, Modifier.animateItem())
@@ -330,13 +451,9 @@ fun LibraryScreen(
                     ReadinessStrip(
                         needsStorage = true,
                         needsNotifications = showNotifPrompt,
-                        onGrantStorage = { StorageAccess.request(context) },
-                        onRequestNotifications = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        onDismissNotifications = { notifDismissed = true },
+                        onGrantStorage = onGrantStorage,
+                        onRequestNotifications = onRequestNotifications,
+                        onDismissNotifications = onDismissNotifications,
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -491,7 +608,7 @@ fun LibraryScreen(
                     count = BuiltinTool.entries.size,
                     ready = ui.ready,
                     emptyLibrary = games.isNullOrEmpty(),
-                    onToggle = { toolsExpanded = !toolsExpanded },
+                    onToggle = onToggleTools,
                     modifier = Modifier.padding(top = if (games.isNullOrEmpty()) 4.dp else 12.dp),
                 )
             }
@@ -508,12 +625,8 @@ fun LibraryScreen(
             if (hasStorageAccess && showNotifPrompt) {
                 item(key = "notif-strip", contentType = "readiness") {
                     OptionalNotificationBar(
-                        onAllow = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        onDismiss = { notifDismissed = true },
+                        onAllow = onRequestNotifications,
+                        onDismiss = onDismissNotifications,
                     )
                 }
             }

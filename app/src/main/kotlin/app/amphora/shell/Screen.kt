@@ -50,6 +50,9 @@ val ContentMaxWidth: Dp = 1120.dp
 private val LocalScreenInsets = compositionLocalOf { PaddingValues(0.dp) }
 
 @Composable
+fun screenInsets(): PaddingValues = LocalScreenInsets.current
+
+@Composable
 fun ScreenInsets(insets: PaddingValues, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalScreenInsets provides insets, content = content)
 }
