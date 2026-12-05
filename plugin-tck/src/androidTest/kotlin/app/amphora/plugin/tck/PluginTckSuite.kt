@@ -1,5 +1,7 @@
 package app.amphora.plugin.tck
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -53,11 +55,17 @@ class PluginTckSuite {
     private val installTimeoutMs = TimeUnit.SECONDS.toMillis(args.getString("installTimeoutSec")?.toLongOrNull() ?: 120)
     private val roots = mutableListOf<File>()
     private lateinit var meta: PluginMetadata
+    private var hostActivity: Activity? = null
     private lateinit var connection: PluginConnection
     private val plugin get() = connection.plugin
 
     @Before
     fun bind() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        hostActivity =
+            inst.startActivitySync(
+                Intent(context, TckHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         val found = PluginDiscovery.find(context, pluginPackage)
         assertFalse("No ${PluginContract.ACTION_GAME_SOURCE_PLUGIN} service visible in $pluginPackage", found.isEmpty())
         meta = found.first()
@@ -66,10 +74,20 @@ class PluginTckSuite {
 
     @After
     fun unbind() {
-        val alive = connection.isAlive
-        connection.close()
+        var alive = false
+        val hadConnection = ::connection.isInitialized
+        if (hadConnection) {
+            alive = connection.isAlive
+            connection.close()
+        }
+        hostActivity?.let { act ->
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { act.finish() }
+        }
+        hostActivity = null
         roots.forEach(File::deleteRecursively)
-        assertTrue("The plugin process died during the test", alive)
+        if (hadConnection) {
+            assertTrue("The plugin process died during the test", alive)
+        }
     }
 
     @Test
