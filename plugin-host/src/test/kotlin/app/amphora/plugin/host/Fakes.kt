@@ -157,6 +157,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     val brokers = ConcurrentHashMap<String, IFileBroker>()
     val callbacks = ConcurrentHashMap<String, IInstallCallback>()
     val terminal = ConcurrentHashMap<String, InstallState>()
+    var onAttach: ((String) -> Unit)? = null
     private val nextId = AtomicInteger()
 
     override fun handshake(host: HostInfo): PluginInfo {
@@ -204,6 +205,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
 
     override fun attachInstall(installId: String, sink: IFileBroker, cb: IInstallCallback) {
         calls += "attach($installId)"
+        onAttach?.invoke(installId)
         if (!brokers.containsKey(installId)) throw IllegalStateException("[plugin-error:5:0] Unknown install")
         brokers[installId] = sink
         callbacks[installId] = cb
@@ -214,9 +216,14 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
         calls += "control($installId,$action)"
     }
 
-    /** Writes the exe through the current broker and records DONE; [deliver] sends it to the host now. */
-    fun finish(installId: String, exeRel: String = "game/bin/game.exe", deliver: Boolean = true) {
-        brokers.getValue(installId).open("Game/Bin/Game.exe", WRITE_CREATE)
+    /** Writes [writeRel] through the current broker and records DONE; [deliver] sends it to the host now. */
+    fun finish(
+        installId: String,
+        exeRel: String = "game/bin/game.exe",
+        writeRel: String = "Game/Bin/Game.exe",
+        deliver: Boolean = true,
+    ) {
+        brokers.getValue(installId).open(writeRel, WRITE_CREATE)
         val result = InstallResult().apply {
             this.installId = installId
             sourceGameId = "game-1"

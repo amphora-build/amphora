@@ -39,6 +39,7 @@ import app.amphora.sdk.library.AddResult
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -88,6 +89,7 @@ public class PluginHost internal constructor(
     private val tasks = HashMap<String, InstallTask>()
     private val sessions = ConcurrentHashMap<String, PluginSession>()
     private val dataPlanes = ConcurrentHashMap<String, Semaphore>()
+    private val reconnectDeaths = ConcurrentHashMap<String, AtomicInteger>()
 
     private val _plugins = MutableStateFlow<List<DiscoveredPlugin>>(emptyList())
     private val _installs = MutableStateFlow<List<ActiveInstall>>(emptyList())
@@ -328,6 +330,11 @@ public class PluginHost internal constructor(
      * unreachable plugin leaves the install pending with [ActiveInstall.error] set.
      */
     public suspend fun reconnectPendingInstalls() {
+        reconnectDeaths.clear()
+        doReconnectPendingInstalls()
+    }
+
+    private suspend fun doReconnectPendingInstalls() {
         ensureLoaded()
         val records = mutex.withLock { pending.values.toList() }.filter {
             synchronized(tasks) { tasks[it.installId] }?.session?.isAlive != true
@@ -431,13 +438,28 @@ public class PluginHost internal constructor(
     /** The plugin process died: forget the session and re-attach its installs on a fresh bind (17 §5.2). */
     private fun onSessionDied(session: PluginSession) {
         if (!session.close()) return
-        sessions.remove(session.plugin.pluginId, session)
-        val watched = synchronized(tasks) { tasks.values.any { it.session === session } }
-        if (watched) {
-            scope.launch {
-                delay(env.reconnectDelayMs)
-                attempt { reconnectPendingInstalls() }.onFailure { Log.w(TAG, "re-attach failed", it) }
+        val pluginId = session.plugin.pluginId
+        sessions.remove(pluginId, session)
+        val watched = synchronized(tasks) { tasks.filterValues { it.session === session }.toMap() }
+        if (watched.isEmpty()) return
+        val deaths = reconnectDeaths.computeIfAbsent(pluginId) { AtomicInteger(0) }.incrementAndGet()
+        if (deaths >= MAX_AUTO_RECONNECT_DEATHS) {
+            Log.w(TAG, "plugin $pluginId died $deaths times without progress; stopping auto-reattach")
+            val error =
+                pluginError(
+                    PluginError.CODE_UNKNOWN,
+                    "Plugin $pluginId stopped repeatedly; retry to reconnect",
+                    retryable = true,
+                )
+            watched.forEach { (id, task) ->
+                endTask(id, task)
+                updateInstall(id) { it.copy(error = error) }
             }
+            return
+        }
+        scope.launch {
+            delay(env.reconnectDelayMs)
+            attempt { doReconnectPendingInstalls() }.onFailure { Log.w(TAG, "re-attach failed", it) }
         }
     }
 
@@ -456,7 +478,7 @@ public class PluginHost internal constructor(
                 finish(record, task, InstallState.STATUS_FAILED, e.error)
             } else {
                 endTask(record.installId, task)
-                updateInstall(record.installId) { it.copy(error = e.error) }
+                updateInstall(record.installId) { it.copy(error = it.error ?: e.error) }
             }
         }
     }
@@ -485,6 +507,7 @@ public class PluginHost internal constructor(
             is InstallEvent.Progress -> {
                 val p = event.progress
                 if (p.installId != null && p.installId != id) return
+                reconnectDeaths.remove(record.pluginId)
                 updateInstall(id) {
                     it.copy(
                         bytesDone = p.bytesDone,
@@ -499,6 +522,7 @@ public class PluginHost internal constructor(
             is InstallEvent.State -> {
                 val s = event.state
                 if (s.installId != null && s.installId != id) return
+                reconnectDeaths.remove(record.pluginId)
                 when (s.status) {
                     InstallState.STATUS_DONE -> complete(record, task, s.result)
                     InstallState.STATUS_FAILED ->
@@ -569,19 +593,14 @@ public class PluginHost internal constructor(
                     null
                 }
             } ?: reject("Launch target ${primary.exeRelPath} is not a file inside the game directory")
-        val previous =
-            _managedGames.value.entries.firstOrNull {
-                it.value.pluginId == record.pluginId && it.value.sourceGameId == record.sourceGameId
-            }?.key
-        val gameId =
-            when (val added = library.add(exe, gameDir, result.steamAppId.takeIf { it > 0L })) {
-                is AddResult.Added -> added.game.id
-                is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
-                is AddResult.Rejected -> reject(added.reason)
-            }
-        // An update that moved the primary exe replaces the old library entry of the same directory.
-        if (previous != null && previous != gameId) library.remove(previous)
-        return gameId
+        // Do not remove a previous library entry when an update renames the primary exe:
+        // GameLibrary.remove deletes its Wine prefix and C:\users saves. Leaving the old entry
+        // orphaned avoids irreversible save loss until :sdk 0.3 adds GameLibrary.retarget (17 §3.4).
+        return when (val added = library.add(exe, gameDir, result.steamAppId.takeIf { it > 0L })) {
+            is AddResult.Added -> added.game.id
+            is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
+            is AddResult.Rejected -> reject(added.reason)
+        }
     }
 
     private suspend fun finish(record: InstallRecord, task: InstallTask?, status: Int, error: PluginError?) {
@@ -651,6 +670,9 @@ public class PluginHost internal constructor(
     public companion object {
         /** Concurrent data-plane calls (`listGames`, `getGame`, `openArtwork`) allowed per plugin. */
         public const val DATA_PLANE_PERMITS: Int = 4
+
+        /** Consecutive plugin deaths without progress/state before auto-reattach pauses (17 §5.2). */
+        internal const val MAX_AUTO_RECONNECT_DEATHS: Int = 3
 
         // Holds only the application context, through the platform adapters.
         @SuppressLint("StaticFieldLeak")

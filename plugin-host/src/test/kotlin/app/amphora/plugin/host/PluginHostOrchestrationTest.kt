@@ -322,6 +322,63 @@ class PluginHostOrchestrationTest {
     }
 
     @Test
+    fun `updating a game with a renamed primary exe keeps the previous library entry and prefix`() = runBlocking<Unit> {
+        val library = FakeLibrary()
+        val plugin = FakePlugin()
+        val f = enabledFixture(plugin, library)
+
+        val firstId = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+        plugin.finish(firstId, exeRel = "Game-1.2.exe", writeRel = "Game-1.2.exe")
+        val firstGameId = f.awaitStatus(firstId, InstallState.STATUS_DONE).gameId!!
+
+        val secondId = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+        plugin.finish(secondId, exeRel = "Game-1.3.exe", writeRel = "Game-1.3.exe")
+        val secondGameId = f.awaitStatus(secondId, InstallState.STATUS_DONE).gameId!!
+
+        assertTrue(firstGameId != secondGameId)
+        assertTrue(library.removed.isEmpty())
+        assertEquals(setOf(secondGameId), f.host.managedGames.value.keys)
+    }
+
+    @Test
+    fun `auto-reattach stops after three consecutive deaths without progress, and resets once progress arrives`() =
+        runBlocking<Unit> {
+            val plugin = FakePlugin()
+            val f = enabledFixture(plugin)
+            val id = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+            f.awaitStatus(id, InstallState.STATUS_RUNNING)
+
+            // Three normal LMK kills with healthy recovery in between all auto-reattach.
+            repeat(3) { i ->
+                f.connector.kill(PLUGIN_PKG)
+                withTimeout(5_000) { while (plugin.calls.count { it == "attach($id)" } <= i) delay(10) }
+                f.awaitStatus(id, InstallState.STATUS_RUNNING)
+            }
+            val bindsBeforeCrashLoop = f.connector.binds.size
+
+            // Now attachInstall crashes the plugin before reporting any progress/state: trips after 3 deaths.
+            plugin.onAttach = { throw android.os.DeadObjectException("crash on attach") }
+            f.connector.kill(PLUGIN_PKG)
+            val errored =
+                f.host.installs.await { list ->
+                    list.any { it.installId == id && it.error?.userMessage?.contains("stopped repeatedly") == true }
+                }.first { it.installId == id }
+            assertEquals(PluginError.CODE_UNKNOWN, errored.error?.code)
+            assertTrue(errored.error?.retryable == true)
+            val bindsAtTrip = f.connector.binds.size
+            assertEquals(bindsBeforeCrashLoop + PluginHost.MAX_AUTO_RECONNECT_DEATHS - 1, bindsAtTrip)
+            // No further auto-rebinds after tripping.
+            delay(150)
+            assertEquals(bindsAtTrip, f.connector.binds.size)
+
+            // Explicit manual reconnect resets the counter and recovers once the plugin stops crashing.
+            plugin.onAttach = null
+            f.host.reconnectPendingInstalls()
+            plugin.finish(id)
+            f.awaitStatus(id, InstallState.STATUS_DONE)
+        }
+
+    @Test
     fun `callbacks from another uid are dropped`() = runBlocking<Unit> {
         var caller = OTHER_UID
         val callback = HostInstallCallback(PLUGIN_UID) { caller }

@@ -102,6 +102,17 @@ PC 游戏商店不像漫画源有几百个，全球主流仅 **4–5 个**（Ste
 - `listGames` 单页大小硬上限 **≤ 64 KB**（`pageSize` 建议 50，硬上限 100；绝不放大到 512 KB 撞 1 MB 进程全局共享 Binder 缓冲）。
 - `openArtwork` 必须在 **< 50 ms** 内返回 `ParcelFileDescriptor.createReliablePipe()` 读端（并在插件后台线程把图片写入写端，随后关写端）；宿主关闭读端即取消传输，插件收到 `EPIPE` 立刻停止下载。
 
+### 3.4 语义契约（C1–C7，1.0 冻结，不动 AIDL）
+
+- **C1 大小口径**：`SourceGame.sizeBytes` 与 `GameVariant.sizeBytes` 一律表示**安装后的磁盘字节数**（下载体积若需要另行追加字段）。
+- **C2 终态封闭**：`InstallState` 终态集合永久封闭为 `{DONE, FAILED, CANCELLED}`；未知 `status` 按进行中处理，未知 `PluginError.code` 按 `CODE_UNKNOWN` 并保留 `retryable`，未知 `PluginInfo.state` 按 `STATE_NEEDS_SETUP` 处理。
+- **C3 授权失效口径**：授权/凭据失效时，插件同步调用须抛 `CODE_NEEDS_SETUP`，安装中须报 `FAILED(CODE_NEEDS_SETUP, retryable=true)`，**不得报成 `CODE_NETWORK`**；宿主未来若做自动重握手，须仅响应**插件抛出**的 `CODE_NEEDS_SETUP`（不得与宿主自身 `unavailable()` 混淆）。
+- **C4 稳定标识**：`pluginId` 与 `sourceGameId` 永不改变；`buildToken` 对宿主不透明，只做相等比较、禁止解析。
+- **C5 常驻设置入口**：插件**应当**在 `STATE_READY` 状态下也返回 `setupIntent`（切换账号 / 设置入口）；宿主在 `READY` 展示入口并在返回后重新 `handshake()`。
+- **C6 `LaunchTargetSpec` 1.0 行为**：1.0 宿主只执行主目标的 `exeRelPath`，`args`、`workingDirRel` 与次要目标在 `:sdk 0.3` 之前忽略。
+- **C7 `InstallAction` 兼容与基类冻结**：旧插件收到新 `InstallAction` 由基类抛 `IllegalArgumentException`，宿主按"不支持"处理；1.0 发布后 `GameSourcePluginService` 基类不再增加策略性逻辑。
+- **更新防丢档红线**：收敛更新若主 exe 改名，宿主**不得**调用 `GameLibrary.remove(previous)`（会连带清空 Wine 前缀与 `C:\users` 存档）；在 `:sdk 0.3` 增加 `GameLibrary.retarget` 之前，旧条目作为孤儿保留（存档不被删除，但不自动继承）。
+
 ---
 
 ## 四、v1.0 完整协议契约（7 方法 AIDL + Kotlin）
@@ -382,8 +393,8 @@ Windows 游戏 depot 经常同时包含 `Data/foo.pak` 与 `data/bar.pak`。在 
 
 - **下载归插件**：API 34+ 用 **User-Initiated Data Transfer Job**（无 6 小时上限、`setPersisted(true)` 跨重启、系统原生进度通知）；API 31–33 退回 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`。
 - **宿主被杀**：插件手里已打开的 fd 仍然有效；需要打开新文件时 `IFileBroker` 抛 `DeadObjectException` → 插件进入 `STATUS_WAITING_HOST` 并持久化进度；宿主重启后对所有未终结 `installId` 调 `attachInstall(installId, 新 Broker, 新 cb)`，插件立即无缝继续；若期间已完成则 `attachInstall` 直接重放 `STATUS_DONE(result)`，**零事件丢失**。
-- **插件被杀**：宿主收到 `DeathRecipient` → 自动重连后调 `attachInstall` 恢复观察。
-- **卸载**：目录归宿主所有，卸载游戏 = 宿主 `deleteRecursively(gameDir)` + 移除 `GameLibrary` 条目 + 调 `controlInstall(installId, FORGET)` 通知插件清理任务记录。
+- **插件被杀**：宿主收到 `DeathRecipient` → 自动重连后调 `attachInstall` 恢复观察；若连续 3 次在重连 / `attachInstall` 阶段未回报任何进度或状态即崩溃，则停止自动重连并展示重试入口（正常收到进度或状态后计数清零）。
+- **卸载**：目录归宿主所有，卸载游戏 = 宿主 `deleteRecursively(gameDir)` + 移除 `GameLibrary` 条目（`GameLibrary.remove` 会**一并删除该游戏的 Wine 前缀与 `C:\users` 存档**）+ 调 `controlInstall(installId, FORGET)` 通知插件清理任务记录。
 
 ### 5.3 安全边界（实事求是）
 
@@ -431,8 +442,20 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 ### 6.3 `1.1` 无状态演进蓝图（真有消费者时追加，不进 `1.0`）
 
 - **`LAUNCH_PREPARE`（`capabilities |= 8`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。仅允许返回静态/瞬时 `args[]`（默认全量视为敏感值在日志打码，无需平行 `argSecret` 数组，且不开放 `env` 以彻底根除环境劫持面）；配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
-- **`CLOUD_SYNC`（`capabilities |= 4`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
-- **`REDIST_HINTS`（`capabilities |= 16`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入。
+- **`CLOUD_SYNC`（`capabilities |= 4`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
+- **`REDIST_HINTS`（`capabilities |= 16`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。
+
+### 6.4 延后项与触发条件（不进 1.0，撞上真实痛点再做）
+
+| 延后项 | 触发条件 | 参考 / 实现注意 |
+|---|---|---|
+| `GameLibrary.retarget` / `remove(keepPrefix)` | `:sdk 0.3` 落地 | Heroic `shouldRemovePrefix`、GOG `/KEEPSAVES` |
+| 宿主自动重握手（拦截插件 `CODE_NEEDS_SETUP`） | 首个会话中途过期的 OAuth 插件（Steam / GOG / Epic） | Venera `retryZone`；须按 C3 区分宿主 `unavailable()` |
+| 落盘并执行完整 `LaunchTargetSpec` | `:sdk 0.3 LaunchExtras` 落地或首个返回 `args` 的插件 | GOG `playTasks`、Playnite `GameAction` |
+| 同步 Binder 看门狗 | 真机观测到插件同步调用卡死 | Heroic butlerd；阻塞 Binder 不响应协程取消，`withContext(io)` 直接套 `withTimeout` 无效且不释放按 `pluginId` 共享的信号量 |
+| `PACKAGE_*` 包变更实时广播 | 用户反馈装/卸插件后列表不刷新 | Mihon `ExtensionInstallReceiver`（串行 `Channel` 防卸载/安装乱序） |
+| 目录与封面磁盘缓存 | 出现离线浏览或千级大库实测慢 | Heroic `loadFromCache()` + ETag |
+| 安装前存储空间预检 | 首次出现 `disk_full` 失败 | Heroic；用 C1 `sizeBytes` 对照 `allocatableBytes()` |
 
 ---
 
