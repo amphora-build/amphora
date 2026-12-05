@@ -147,6 +147,21 @@ class GameLibraryTest {
     }
 
     @Test
+    fun `refresh keeps a passed AppID without steam_appid and takes one that appears`() = runTest {
+        val dir = temp.newFolder("Games", "TeamFortress2")
+        val exe = File(dir, "hl2.exe").apply { writeBytes(pe()) }
+        val library = library(backgroundScope)
+        val id = (library.add(exe, detectedAppId = 440L) as AddResult.Added).game.id
+
+        assertNull(library.refresh(id))
+        assertEquals(440L, library.find(id)?.detectedAppId)
+
+        File(dir, "steam_appid.txt").writeText("70\n")
+        assertNull(library.refresh(id))
+        assertEquals(70L, library.find(id)?.detectedAppId)
+    }
+
+    @Test
     fun `a passed AppID resolves into the effective config`() = runTest {
         val dir = temp.newFolder("Games", "TeamFortress2")
         val exe = File(dir, "hl2.exe").apply { writeBytes(pe()) }

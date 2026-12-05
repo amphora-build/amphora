@@ -208,7 +208,8 @@ public class GameLibrary internal constructor(
 
     /**
      * Re-reads steam_appid.txt and the exe's hash, e.g. after the game
-     * updated. Returns why it failed, or null.
+     * updated. Without a steam_appid.txt the stored AppID (e.g. one passed to
+     * [add]) is kept. Returns why it failed, or null.
      */
     public suspend fun refresh(id: String): String? {
         load()
@@ -219,7 +220,7 @@ public class GameLibrary internal constructor(
         }
         return guarded("refresh $id") {
             val hash = withContext(io) { sha256(exe) }
-            val appId = withContext(io) { detectAppId(exe.parentFile, game.directory) }
+            val appId = withContext(io) { detectAppId(exe.parentFile, game.directory) ?: game.detectedAppId }
             val size = withContext(io) { exe.length() }
             val updated = game.copy(exeSha256 = hash, exeSize = size, detectedAppId = appId)
             withContext(io) {
