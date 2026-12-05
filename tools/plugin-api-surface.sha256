@@ -1,0 +1,381 @@
+# :plugin-api public binary API (javap -public -constants), frozen for Protocol v1.0 (M6-Plugin P2). Do not edit by hand.
+# Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
+sha256:dc5bdf157019361bd3e7a2e5fc6b6fce5cd5b49e470101ebbdfa3872b4d0b9ce
+public final class build.amphora.plugin.ArtworkKind {
+  public static final build.amphora.plugin.ArtworkKind INSTANCE;
+  public static final java.lang.String COVER = "cover";
+  public static final java.lang.String HERO = "hero";
+  public static final java.lang.String ICON = "icon";
+}
+public final class build.amphora.plugin.Capability {
+  public static final build.amphora.plugin.Capability INSTANCE;
+  public static final int CATALOG = 1;
+  public static final int FEEDS = 8;
+  public static final int INSTALL = 2;
+  public static final int SEARCH = 4;
+}
+public class build.amphora.plugin.CatalogFeed implements android.os.Parcelable {
+  public build.amphora.plugin.CatalogFeed();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String id;
+  public java.lang.String label;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.CatalogFeed> CREATOR;
+}
+public class build.amphora.plugin.CatalogPage implements android.os.Parcelable {
+  public build.amphora.plugin.CatalogPage();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String nextPageToken;
+  public java.util.List<build.amphora.plugin.SourceGame> games;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.CatalogPage> CREATOR;
+}
+public final class build.amphora.plugin.FileBroker {
+  public build.amphora.plugin.FileBroker(build.amphora.plugin.IFileBroker);
+  public final android.os.ParcelFileDescriptor open(java.lang.String, int);
+  public final boolean delete(java.lang.String, boolean);
+  public final boolean rename(java.lang.String, java.lang.String);
+  public final build.amphora.plugin.FileListPage list(java.lang.String, java.lang.String, int);
+  public final build.amphora.plugin.FileStat stat(java.lang.String);
+  public final build.amphora.plugin.IFileBroker getRemote();
+  public final int writeAt(java.lang.String, long, java.nio.ByteBuffer);
+  public final java.nio.channels.FileChannel openReadChannel(java.lang.String);
+  public final java.nio.channels.FileChannel openWriteChannel(java.lang.String);
+  public final java.util.List<build.amphora.plugin.FileStat> listAll(java.lang.String);
+  public final long allocatableBytes();
+  public static boolean delete$default(build.amphora.plugin.FileBroker, java.lang.String, boolean, int, java.lang.Object);
+  public static build.amphora.plugin.FileListPage list$default(build.amphora.plugin.FileBroker, java.lang.String, java.lang.String, int, int, java.lang.Object);
+  public static final int WRITE_MODE = 671088640;
+}
+public class build.amphora.plugin.FileListPage implements android.os.Parcelable {
+  public build.amphora.plugin.FileListPage();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String nextPageToken;
+  public java.util.List<build.amphora.plugin.FileStat> entries;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.FileListPage> CREATOR;
+}
+public class build.amphora.plugin.FileStat implements android.os.Parcelable {
+  public boolean isDir;
+  public build.amphora.plugin.FileStat();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String relPath;
+  public long mtimeMs;
+  public long sizeBytes;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.FileStat> CREATOR;
+}
+public abstract class build.amphora.plugin.GameSourcePluginService extends android.app.Service {
+  public build.amphora.plugin.GameSourcePluginService();
+  public final android.os.IBinder onBind(android.content.Intent);
+  public final kotlin.jvm.functions.Function0<java.lang.Integer> getCallingUid$plugin_api();
+  public final void setCallingUid$plugin_api(kotlin.jvm.functions.Function0<java.lang.Integer>);
+  public void onDestroy();
+}
+public final class build.amphora.plugin.GameSourcePluginService$binder$1 extends build.amphora.plugin.IGameSourcePlugin$Stub {
+  public android.os.ParcelFileDescriptor openArtwork(java.lang.String, java.lang.String);
+  public build.amphora.plugin.CatalogPage listFeedGames(java.lang.String, java.lang.String, int);
+  public build.amphora.plugin.CatalogPage listGames(java.lang.String, int);
+  public build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int);
+  public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo);
+  public build.amphora.plugin.SourceGame getGame(java.lang.String);
+  public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
+  public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
+  public void controlInstall(java.lang.String, int);
+}
+public final class build.amphora.plugin.GameSourcePluginService$watch$recipient$1 implements android.os.IBinder$DeathRecipient {
+  public void binderDied();
+}
+public class build.amphora.plugin.GameVariant implements android.os.Parcelable {
+  public boolean isDefault;
+  public build.amphora.plugin.GameVariant();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String buildToken;
+  public java.lang.String id;
+  public java.lang.String label;
+  public long sizeBytes;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.GameVariant> CREATOR;
+}
+public class build.amphora.plugin.HostInfo implements android.os.Parcelable {
+  public build.amphora.plugin.HostInfo();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int hostApiVersion;
+  public int hostMinApiVersion;
+  public java.lang.String hostPackage;
+  public java.lang.String locale;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.HostInfo> CREATOR;
+}
+public interface build.amphora.plugin.IFileBroker extends android.os.IInterface {
+  public abstract android.os.ParcelFileDescriptor open(java.lang.String, int) throws android.os.RemoteException;
+  public abstract boolean delete(java.lang.String, boolean) throws android.os.RemoteException;
+  public abstract boolean rename(java.lang.String, java.lang.String) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.FileListPage list(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.FileStat stat(java.lang.String) throws android.os.RemoteException;
+  public abstract long allocatableBytes() throws android.os.RemoteException;
+  public static final java.lang.String DESCRIPTOR = "build.amphora.plugin.IFileBroker";
+}
+public class build.amphora.plugin.IFileBroker$Default implements build.amphora.plugin.IFileBroker {
+  public android.os.IBinder asBinder();
+  public android.os.ParcelFileDescriptor open(java.lang.String, int) throws android.os.RemoteException;
+  public boolean delete(java.lang.String, boolean) throws android.os.RemoteException;
+  public boolean rename(java.lang.String, java.lang.String) throws android.os.RemoteException;
+  public build.amphora.plugin.FileListPage list(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public build.amphora.plugin.FileStat stat(java.lang.String) throws android.os.RemoteException;
+  public build.amphora.plugin.IFileBroker$Default();
+  public long allocatableBytes() throws android.os.RemoteException;
+}
+public abstract class build.amphora.plugin.IFileBroker$Stub extends android.os.Binder implements build.amphora.plugin.IFileBroker {
+  public android.os.IBinder asBinder();
+  public boolean onTransact(int, android.os.Parcel, android.os.Parcel, int) throws android.os.RemoteException;
+  public build.amphora.plugin.IFileBroker$Stub();
+  public static build.amphora.plugin.IFileBroker asInterface(android.os.IBinder);
+}
+public class build.amphora.plugin.IFileBroker$_Parcel {
+  public build.amphora.plugin.IFileBroker$_Parcel();
+}
+public interface build.amphora.plugin.IGameSourcePlugin extends android.os.IInterface {
+  public abstract android.os.ParcelFileDescriptor openArtwork(java.lang.String, java.lang.String) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.CatalogPage listFeedGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.CatalogPage listGames(java.lang.String, int) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
+  public abstract java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
+  public abstract void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
+  public abstract void controlInstall(java.lang.String, int) throws android.os.RemoteException;
+  public static final java.lang.String DESCRIPTOR = "build.amphora.plugin.IGameSourcePlugin";
+}
+public class build.amphora.plugin.IGameSourcePlugin$Default implements build.amphora.plugin.IGameSourcePlugin {
+  public android.os.IBinder asBinder();
+  public android.os.ParcelFileDescriptor openArtwork(java.lang.String, java.lang.String) throws android.os.RemoteException;
+  public build.amphora.plugin.CatalogPage listFeedGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public build.amphora.plugin.CatalogPage listGames(java.lang.String, int) throws android.os.RemoteException;
+  public build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public build.amphora.plugin.IGameSourcePlugin$Default();
+  public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
+  public build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
+  public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
+  public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
+  public void controlInstall(java.lang.String, int) throws android.os.RemoteException;
+}
+public abstract class build.amphora.plugin.IGameSourcePlugin$Stub extends android.os.Binder implements build.amphora.plugin.IGameSourcePlugin {
+  public android.os.IBinder asBinder();
+  public boolean onTransact(int, android.os.Parcel, android.os.Parcel, int) throws android.os.RemoteException;
+  public build.amphora.plugin.IGameSourcePlugin$Stub();
+  public static build.amphora.plugin.IGameSourcePlugin asInterface(android.os.IBinder);
+}
+public class build.amphora.plugin.IGameSourcePlugin$_Parcel {
+  public build.amphora.plugin.IGameSourcePlugin$_Parcel();
+}
+public interface build.amphora.plugin.IInstallCallback extends android.os.IInterface {
+  public abstract void onProgress(build.amphora.plugin.InstallProgress) throws android.os.RemoteException;
+  public abstract void onState(build.amphora.plugin.InstallState) throws android.os.RemoteException;
+  public static final java.lang.String DESCRIPTOR = "build.amphora.plugin.IInstallCallback";
+}
+public class build.amphora.plugin.IInstallCallback$Default implements build.amphora.plugin.IInstallCallback {
+  public android.os.IBinder asBinder();
+  public build.amphora.plugin.IInstallCallback$Default();
+  public void onProgress(build.amphora.plugin.InstallProgress) throws android.os.RemoteException;
+  public void onState(build.amphora.plugin.InstallState) throws android.os.RemoteException;
+}
+public abstract class build.amphora.plugin.IInstallCallback$Stub extends android.os.Binder implements build.amphora.plugin.IInstallCallback {
+  public android.os.IBinder asBinder();
+  public boolean onTransact(int, android.os.Parcel, android.os.Parcel, int) throws android.os.RemoteException;
+  public build.amphora.plugin.IInstallCallback$Stub();
+  public static build.amphora.plugin.IInstallCallback asInterface(android.os.IBinder);
+}
+public class build.amphora.plugin.IInstallCallback$_Parcel {
+  public build.amphora.plugin.IInstallCallback$_Parcel();
+}
+public final class build.amphora.plugin.InstallAction {
+  public static final build.amphora.plugin.InstallAction INSTANCE;
+  public static final int CANCEL = 3;
+  public static final int FORGET = 4;
+  public static final int PAUSE = 1;
+  public static final int RESUME = 2;
+}
+public final class build.amphora.plugin.InstallCallback {
+  public build.amphora.plugin.InstallCallback(build.amphora.plugin.IInstallCallback);
+  public build.amphora.plugin.InstallCallback(build.amphora.plugin.IInstallCallback, kotlin.jvm.functions.Function0<java.lang.Long>);
+  public final boolean done(build.amphora.plugin.InstallResult);
+  public final boolean failed(java.lang.String, build.amphora.plugin.PluginError);
+  public final boolean isHostAlive();
+  public final boolean onProgress(build.amphora.plugin.InstallProgress);
+  public final boolean onState(build.amphora.plugin.InstallState);
+  public final boolean state(java.lang.String, int);
+  public final build.amphora.plugin.IInstallCallback getRemote();
+  public final void markDead$plugin_api();
+}
+public class build.amphora.plugin.InstallProgress implements android.os.Parcelable {
+  public build.amphora.plugin.InstallProgress();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int etaSeconds;
+  public int filesDone;
+  public int filesTotal;
+  public java.lang.String installId;
+  public long bytesDone;
+  public long bytesTotal;
+  public long speedBps;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.InstallProgress> CREATOR;
+}
+public class build.amphora.plugin.InstallRequest implements android.os.Parcelable {
+  public boolean allowMetered;
+  public boolean verify;
+  public build.amphora.plugin.InstallRequest();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String installedToken;
+  public java.lang.String locale;
+  public java.lang.String sourceGameId;
+  public java.lang.String variantId;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.InstallRequest> CREATOR;
+}
+public class build.amphora.plugin.InstallResult implements android.os.Parcelable {
+  public build.amphora.plugin.InstallResult();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String buildToken;
+  public java.lang.String installId;
+  public java.lang.String sourceGameId;
+  public java.lang.String variantId;
+  public java.util.List<build.amphora.plugin.LaunchTargetSpec> launchTargets;
+  public long sizeBytes;
+  public long steamAppId;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.InstallResult> CREATOR;
+}
+public class build.amphora.plugin.InstallState implements android.os.Parcelable {
+  public build.amphora.plugin.InstallResult result;
+  public build.amphora.plugin.InstallState();
+  public build.amphora.plugin.PluginError error;
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int status;
+  public java.lang.String installId;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.InstallState> CREATOR;
+  public static final int STATUS_CANCELLED = 9;
+  public static final int STATUS_DONE = 7;
+  public static final int STATUS_FAILED = 8;
+  public static final int STATUS_PAUSED = 3;
+  public static final int STATUS_QUEUED = 0;
+  public static final int STATUS_RUNNING = 1;
+  public static final int STATUS_VERIFYING = 2;
+  public static final int STATUS_WAITING_HOST = 6;
+  public static final int STATUS_WAITING_NETWORK = 4;
+  public static final int STATUS_WAITING_STORAGE = 5;
+}
+public class build.amphora.plugin.LaunchTargetSpec implements android.os.Parcelable {
+  public boolean primary;
+  public build.amphora.plugin.LaunchTargetSpec();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String exeRelPath;
+  public java.lang.String label;
+  public java.lang.String workingDirRel;
+  public java.lang.String[] args;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.LaunchTargetSpec> CREATOR;
+}
+public final class build.amphora.plugin.PluginContract {
+  public static final build.amphora.plugin.PluginContract INSTANCE;
+  public static final int API_VERSION = 1;
+  public static final int DEFAULT_PAGE_SIZE = 50;
+  public static final int MAX_PAGE_BYTES = 65536;
+  public static final int MAX_PAGE_SIZE = 100;
+  public static final java.lang.String ACTION_GAME_SOURCE_PLUGIN = "build.amphora.action.GAME_SOURCE_PLUGIN";
+  public static final java.lang.String META_API_VERSION = "build.amphora.plugin.api_version";
+  public static final java.lang.String META_DISPLAY_NAME = "build.amphora.plugin.display_name";
+  public static final java.lang.String META_HOMEPAGE = "build.amphora.plugin.homepage";
+  public static final java.lang.String META_PLUGIN_ID = "build.amphora.plugin.plugin_id";
+  public static final long PROGRESS_MIN_INTERVAL_MS = 250l;
+}
+public class build.amphora.plugin.PluginError implements android.os.Parcelable {
+  public boolean retryable;
+  public build.amphora.plugin.PluginError();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int code;
+  public int describeContents();
+  public java.lang.String debugMessage;
+  public java.lang.String userMessage;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.PluginError> CREATOR;
+  public static final int CODE_CORRUPT = 7;
+  public static final int CODE_IO = 6;
+  public static final int CODE_NEEDS_SETUP = 2;
+  public static final int CODE_NETWORK = 3;
+  public static final int CODE_NOT_FOUND = 5;
+  public static final int CODE_STORAGE = 4;
+  public static final int CODE_UNKNOWN = 0;
+  public static final int CODE_UNSUPPORTED = 1;
+}
+public class build.amphora.plugin.PluginException extends java.lang.RuntimeException {
+  public build.amphora.plugin.PluginException(build.amphora.plugin.PluginError, java.lang.Throwable);
+  public build.amphora.plugin.PluginException(build.amphora.plugin.PluginError, java.lang.Throwable, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.plugin.PluginError getError();
+  public final java.lang.RuntimeException toBinderException();
+  public static final build.amphora.plugin.PluginException fromRemote(java.lang.RuntimeException);
+  public static final build.amphora.plugin.PluginException$Companion Companion;
+}
+public final class build.amphora.plugin.PluginException$Companion {
+  public build.amphora.plugin.PluginException$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.plugin.PluginException fromRemote(java.lang.RuntimeException);
+}
+public final class build.amphora.plugin.PluginExceptionKt {
+  public static build.amphora.plugin.PluginError pluginError$default(int, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
+  public static final build.amphora.plugin.PluginError pluginError(int, java.lang.String, java.lang.String, boolean);
+  public static final java.lang.Void unsupported(java.lang.String);
+  public static java.lang.Void unsupported$default(java.lang.String, int, java.lang.Object);
+}
+public class build.amphora.plugin.PluginInfo implements android.os.Parcelable {
+  public android.app.PendingIntent setupIntent;
+  public build.amphora.plugin.PluginInfo();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int apiVersion;
+  public int capabilities;
+  public int describeContents();
+  public int state;
+  public java.lang.String accountName;
+  public java.lang.String displayName;
+  public java.lang.String implVersion;
+  public java.lang.String pluginId;
+  public java.lang.String setupHint;
+  public java.util.List<build.amphora.plugin.CatalogFeed> feeds;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.PluginInfo> CREATOR;
+  public static final int STATE_NEEDS_SETUP = 1;
+  public static final int STATE_READY = 0;
+}
+public class build.amphora.plugin.SourceGame implements android.os.Parcelable {
+  public boolean owned;
+  public build.amphora.plugin.SourceGame();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String developer;
+  public java.lang.String priceLabel;
+  public java.lang.String sourceGameId;
+  public java.lang.String storeUrl;
+  public java.lang.String summary;
+  public java.lang.String title;
+  public java.lang.String unsupportedReason;
+  public java.lang.String version;
+  public java.util.List<build.amphora.plugin.GameVariant> variants;
+  public long sizeBytes;
+  public long steamAppId;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.SourceGame> CREATOR;
+}
+public final class build.amphora.plugin.UnsupportedCapabilityException extends build.amphora.plugin.PluginException {
+  public build.amphora.plugin.UnsupportedCapabilityException(java.lang.String);
+}

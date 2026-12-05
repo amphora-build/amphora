@@ -78,7 +78,63 @@ internal class SandboxPath(root: File) {
     }
 
     private fun checkInside(file: File) {
-        if (!file.canonicalFile.toPath().startsWith(rootPath)) throw SecurityException("Path escapes the game root")
+        resolveChecked(file.toPath(), depth = 0)
+    }
+
+    /**
+     * Resolves symlinks step-by-step so dangling, chained, or looping links pointing outside
+     * [rootPath] are always caught (unlike [File.getCanonicalFile], which falls back to the
+     * lexical path when `realpath` hits ENOENT on a dangling link).
+     */
+    private fun resolveChecked(path: Path, depth: Int): Path {
+        if (depth > MAX_SYMLINK_DEPTH) throw SecurityException("Symlink loop escapes the game root")
+        var normalized = path.toAbsolutePath().normalize()
+        if (!normalized.startsWith(rootPath)) {
+            normalized = canonicalizeExistingPrefix(normalized)
+        }
+        if (!normalized.startsWith(rootPath)) throw SecurityException("Path escapes the game root")
+        if (normalized == rootPath) return rootPath
+        val rel = rootPath.relativize(normalized)
+        var cur = rootPath
+        for (i in 0 until rel.nameCount) {
+            cur = cur.resolve(rel.getName(i))
+            if (Files.isSymbolicLink(cur)) {
+                val target = Files.readSymbolicLink(cur)
+                val resolved = cur.parent.resolve(target)
+                val next = if (i + 1 < rel.nameCount) {
+                    resolved.resolve(rel.subpath(i + 1, rel.nameCount))
+                } else {
+                    resolved
+                }
+                return resolveChecked(next, depth + 1)
+            }
+        }
+        if (Files.exists(cur, LinkOption.NOFOLLOW_LINKS) && !cur.toRealPath().startsWith(rootPath)) {
+            throw SecurityException("Path escapes the game root")
+        }
+        return cur
+    }
+
+    /**
+     * Resolves OS-level ancestor symlinks (e.g. `/var -> /private/var`, `/sdcard -> /storage/emulated/0`)
+     * by canonicalizing the deepest existing ancestor while keeping any trailing dangling/new segments.
+     */
+    private fun canonicalizeExistingPrefix(normalized: Path): Path {
+        var existing: Path? = normalized
+        val tail = ArrayDeque<Path>()
+        while (existing != null && !Files.exists(existing)) {
+            existing.fileName?.let { tail.addFirst(it) }
+            existing = existing.parent
+        }
+        var resolved = existing?.toRealPath() ?: return normalized
+        for (segment in tail) {
+            resolved = resolved.resolve(segment)
+        }
+        return resolved.normalize()
+    }
+
+    private companion object {
+        const val MAX_SYMLINK_DEPTH = 40
     }
 }
 

@@ -164,7 +164,7 @@ class PluginTckSuite {
             assertNotNull("getGame(${game.sourceGameId})", detail)
             assertEquals(game.sourceGameId, detail!!.sourceGameId)
             assertTrue(ParcelSize.of(detail) <= PluginContract.MAX_PAGE_BYTES)
-            if (detail.unsupportedReason == null) {
+            if (detail.owned && detail.unsupportedReason == null) {
                 val variants = detail.variants.orEmpty()
                 assertFalse("Installable ${game.sourceGameId} has no variants", variants.isEmpty())
                 variants.forEach {
@@ -369,9 +369,9 @@ class PluginTckSuite {
     private fun target(arg: String, fallback: (List<SourceGame>) -> SourceGame?): Pair<SourceGame, GameVariant> {
         val games = CatalogWalk.walk { plugin.listGames(it, PluginContract.DEFAULT_PAGE_SIZE) }
             .flatMap { it.page.games }
-            .filter { it.unsupportedReason == null }
+            .filter { it.owned && it.unsupportedReason == null }
             .mapNotNull { plugin.getGame(it.sourceGameId) }
-            .filter { !it.variants.isNullOrEmpty() }
+            .filter { it.owned && !it.variants.isNullOrEmpty() }
         assumeTrue("No installable game in $pluginPackage", games.isNotEmpty())
         val game = args.getString(arg)?.let { id ->
             games.firstOrNull { it.sourceGameId == id }

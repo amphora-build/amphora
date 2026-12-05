@@ -45,6 +45,10 @@ jobs:
       - name: SDK API surface
         run: tools/check-sdk-api.sh
 
+      # M6-Plugin P2: the v1.0 plugin contract ABI is frozen (append-only).
+      - name: Plugin API surface
+        run: tools/check-plugin-api.sh
+
       - name: Format
         run: ./gradlew --console=plain spotlessCheck
 

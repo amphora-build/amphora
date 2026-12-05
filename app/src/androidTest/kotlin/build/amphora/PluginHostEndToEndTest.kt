@@ -264,6 +264,45 @@ class PluginHostEndToEndTest {
         // 8. tearDown disables the fixture again.
     }
 
+    @Test
+    fun signatureChangeAutoDisablesPluginOnRealPackageManager() = runBlocking {
+        host.refresh()
+        val discovered = host.plugins.value.firstOrNull { it.packageName == FIXTURE_PACKAGE }
+        assertNotNull("refresh() did not discover $FIXTURE_PACKAGE", discovered)
+        val realCert = discovered!!.certSha256.first()
+
+        // 1. Pin the real certificate, then swap the pinned digest in registry.json to a foreign
+        // SHA-256 so Android's real PackageManager.hasSigningCertificate() reports a mismatch.
+        host.enable(FIXTURE_PACKAGE, realCert)
+        assertEquals(TrustStatus.Enabled, host.plugins.value.first { it.packageName == FIXTURE_PACKAGE }.trust)
+        val registryFile = File(sdk.dataDir, "plugin-host/registry.json")
+        val foreignCert = "0".repeat(64)
+        val original = registryFile.readText()
+        assertTrue("registry.json did not contain real cert", realCert in original)
+        registryFile.writeText(original.replace(realCert, foreignCert))
+
+        // 2. Simulate a cold host restart so PluginHost reloads the tampered pin from disk, then
+        // verify refresh() + connect() auto-disable the plugin via real PackageManager.hasSigningCertificate().
+        PluginHost::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        host = PluginHost.get(context, sdk)
+        host.refresh()
+        val afterTamper = host.plugins.value.first { it.packageName == FIXTURE_PACKAGE }
+        assertEquals(TrustStatus.SignatureChanged, afterTamper.trust)
+        assertEquals(foreignCert, afterTamper.pinnedCertSha256)
+        assertNull("connect() must refuse a SignatureChanged plugin", host.connect(FIXTURE_PLUGIN_ID))
+        assertTrue(
+            "registry.json must persist signatureChanged=true",
+            registryFile.readText().contains("\"signatureChanged\": true"),
+        )
+
+        // 3. Re-enabling with the real certificate restores binding cleanly.
+        host.enable(FIXTURE_PACKAGE, realCert)
+        assertEquals(TrustStatus.Enabled, host.plugins.value.first { it.packageName == FIXTURE_PACKAGE }.trust)
+        val session = host.connect(FIXTURE_PLUGIN_ID)
+        assertNotNull("connect() failed after re-enabling with real cert", session)
+        assertEquals(PluginInfo.STATE_READY, session!!.state.value.info.state)
+    }
+
     private suspend fun awaitTerminal(started: ActiveInstall): ActiveInstall = withTimeout(INSTALL_TIMEOUT_MS) {
         host.installs
             .map { list -> list.firstOrNull { it.installId == started.installId } }
