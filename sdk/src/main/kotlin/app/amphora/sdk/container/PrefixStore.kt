@@ -301,6 +301,7 @@ public class PrefixStore internal constructor(
     }
 
     private fun inspect(id: String, template: TemplateRecord?): PrefixInfo {
+        check(id)
         val dir = paths.prefix(id)
         val record = readRecord(dir)
         val tree = measureTree(dir)

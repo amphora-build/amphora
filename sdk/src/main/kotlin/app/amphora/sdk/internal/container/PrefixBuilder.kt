@@ -56,7 +56,6 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
         if (!staging.mkdirs()) throw IOException("cannot create $staging")
         try {
             copyTemplate(template.toPath(), staging.toPath(), dir.toPath())
-            writeRegistryBaseline(staging)
             replayRegistry(dir, staging, id)
             mergeTree(File(template, USERS).toPath(), userdata.toPath())
             Files.createSymbolicLink(
@@ -81,73 +80,57 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
     }
 
     /**
-     * Records the eligible scope of the fresh template's `user.reg` and
-     * `system.reg` as `.amphora/reg-baseline.json` in [staging], so the next
-     * rebuild can tell game-written registry entries from template state.
-     */
-    private fun writeRegistryBaseline(staging: File) {
-        writeTextAtomically(
-            File(staging, WineRegistry.BASELINE_FILE),
-            WineRegistry.encodeBaseline(readRegistry(File(staging, REG_USER)), readRegistry(File(staging, REG_SYSTEM))),
-        )
-    }
-
-    /**
      * Replays registry entries the game wrote onto [staging]'s fresh copies
-     * ([WineRegistry]): a 3-way diff against the recorded baseline when the
-     * old prefix has one, a conservative 2-way fallback when it was built
-     * before baselines existed. A corrupt or unreadable old file never fails
-     * the rebuild — that file stays the template's clean copy.
+     * ([WineRegistry]): a 3-way diff against the old prefix's recorded
+     * baseline, or a conservative 2-way fallback where it has none. Then
+     * records the fresh templates' scope as the new baseline. Each `.reg` is
+     * parsed once; an unreadable file never fails the rebuild, it just leaves
+     * the template's clean copy (or no baseline scope) behind.
      */
     private fun replayRegistry(dir: File, staging: File, id: String) {
-        val baseline =
-            File(dir, WineRegistry.BASELINE_FILE).readTextOrNull()?.let { text ->
-                try {
-                    WineRegistry.decodeBaseline(text)
-                } catch (e: WineRegistry.FormatException) {
-                    AmphoraLog.w("prefix $id: ignoring unreadable registry baseline", e)
-                    null
-                }
-            }
-        var replayed = 0
+        val templates = REG_FILES.associateWith { readRegistry(File(staging, it), id) }
+        val baseline = readBaseline(dir, id)
+        var values = 0
         var sections = 0
-        for (name in REG_FILES) {
-            val oldText = File(dir, name).readTextOrNull() ?: continue
-            val newFile = File(staging, name)
-            val newText = newFile.readTextOrNull() ?: continue
-            val patch =
-                try {
-                    val current = WineRegistry.parse(oldText)
-                    val scope = baseline?.scope(name)
-                    if (scope != null) {
-                        WineRegistry.diff(scope, current)
-                    } else {
-                        WineRegistry.diffFallback(WineRegistry.parse(newText), current)
-                    }
-                } catch (e: Exception) {
-                    AmphoraLog.w("prefix $id: cannot diff $name of the old prefix, keeping the template's", e)
-                    continue
-                }
+        for ((name, template) in templates) {
+            template ?: continue
+            val old = readRegistry(File(dir, name), id) ?: continue
+            val scope = baseline?.scope(name)
+            val patch = if (scope != null) WineRegistry.diff(scope, old) else WineRegistry.diffFallback(template, old)
             if (patch.empty) continue
-            try {
-                writeTextAtomically(newFile, WineRegistry.applyPatch(newText, patch))
-            } catch (e: Exception) {
-                AmphoraLog.w("prefix $id: cannot replay $name onto the new template, keeping it clean", e)
-                continue
-            }
-            replayed += patch.valueCount
+            writeTextAtomically(File(staging, name), WineRegistry.emit(WineRegistry.applyPatch(template, patch)))
+            values += patch.valueCount
             sections += patch.sections.size
         }
-        if (replayed > 0) {
-            AmphoraLog.i("prefix $id: replayed $replayed registry values in $sections sections from the old prefix")
+        if (sections > 0) AmphoraLog.i("prefix $id: replayed $values registry values in $sections keys")
+        if (templates.values.any { it != null }) {
+            writeTextAtomically(
+                File(staging, WineRegistry.BASELINE_FILE),
+                WineRegistry.encodeBaseline(templates[WineRegistry.REG_USER], templates[WineRegistry.REG_SYSTEM]),
+            )
         }
     }
 
-    /** A parsed `.reg` file, or null when it is missing or unreadable. */
-    private fun readRegistry(file: File): WineRegistry.RegistryFile? = try {
-        file.readTextOrNull()?.let { WineRegistry.parse(it) }
-    } catch (_: Exception) {
-        null
+    /** The old prefix's baseline, or null when it has none or it cannot be used. */
+    private fun readBaseline(dir: File, id: String): WineRegistry.RegistryBaseline? {
+        val text = File(dir, WineRegistry.BASELINE_FILE).readTextOrNull() ?: return null
+        return try {
+            WineRegistry.decodeBaseline(text)
+        } catch (e: WineRegistry.FormatException) {
+            AmphoraLog.w("prefix $id: ignoring unusable registry baseline", e)
+            null
+        }
+    }
+
+    /** A parsed `.reg` file, or null when it is missing or not a registry file. */
+    private fun readRegistry(file: File, id: String): WineRegistry.RegistryFile? {
+        val text = file.readTextOrNull() ?: return null
+        return try {
+            WineRegistry.parse(text)
+        } catch (e: WineRegistry.FormatException) {
+            AmphoraLog.w("prefix $id: cannot read $file, not a registry file", e)
+            null
+        }
     }
 
     /**
@@ -247,7 +230,5 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
 
         /** The `.reg` files a rebuild replays (`userdef.reg` holds nothing a game writes). */
         val REG_FILES = listOf(WineRegistry.REG_USER, WineRegistry.REG_SYSTEM)
-        val REG_USER = WineRegistry.REG_USER
-        val REG_SYSTEM = WineRegistry.REG_SYSTEM
     }
 }

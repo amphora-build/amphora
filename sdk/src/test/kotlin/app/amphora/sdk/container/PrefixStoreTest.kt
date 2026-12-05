@@ -319,9 +319,15 @@ class PrefixStoreTest {
             |"Installed"="yes"
             |"Renderer"="vulkan"
             |[Software\\Capcom\\DMC5] 2
+            |#class="dmc"
             |"Serial"="ABCD-1234"
+            |[Software\\Capcom\\DMC5\\Activated] 2
             |[Software\\Wine\\Private] 2
             |"x"="y"
+            |[Software\\Microsoft\\Wow64\\x86] 2
+            |"x"="y"
+            |[Software\\Microsoft\\Windows\\CurrentVersion\\Run] 2
+            |"Game"="game.exe"
             |[Software\\Classes\\CLSID\\{game}] 2
             |@="noise"
             |[Software\\Microsoft\\Windows NT\\CurrentVersion\\GDR] 2
@@ -344,10 +350,18 @@ class PrefixStoreTest {
         assertEquals("the game's own change wins", "vulkan", szOf(sf6, "renderer"))
         assertEquals("what the game did not touch follows the new template", "pack2", szOf(sf6, "texture"))
         assertEquals("yes", szOf(sf6, "installed"))
-        assertEquals("ABCD-1234", szOf(regSection(system, "Software\\Capcom\\DMC5"), "serial"))
+        val dmc5 = regSection(system, "Software\\Capcom\\DMC5")
+        assertEquals("ABCD-1234", szOf(dmc5, "serial"))
+        assertEquals(listOf("#class=\"dmc\""), dmc5!!.options)
+        assertTrue(
+            "an empty leaf key is kept",
+            regSection(system, "Software\\Capcom\\DMC5\\Activated")!!.values.isEmpty(),
+        )
         for (
         gone in listOf(
             "Software\\Wine\\Private",
+            "Software\\Microsoft\\Wow64\\x86",
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
             "Software\\Classes\\CLSID\\{game}",
             "Software\\Microsoft\\Windows NT\\CurrentVersion\\GDR",
             "System\\CurrentControlSet\\Game",
@@ -411,6 +425,48 @@ class PrefixStoreTest {
         val user = WineRegistry.parse(File(dir, "user.reg").readText())
         assertEquals("high", szOf(regSection(user, "Software\\Wow6432Node\\Unigine\\Heaven"), "preset"))
     }
+
+    @Test
+    fun `a baseline without a scope for a file falls back for that file instead of replaying everything`() = runTest {
+        val store = store()
+        val dir = store.prepare("g1", runtime, defaultMounts)
+        // What a rebuild records when the template's system.reg could not be read.
+        File(dir, WineRegistry.BASELINE_FILE).writeText(
+            WineRegistry.encodeBaseline(WineRegistry.parse(File(dir, "user.reg").readText()), null),
+        )
+        File(dir, "system.reg").appendText("\n[Software\\\\Capcom\\\\DMC5] 2\n\"Serial\"=\"ABCD\"\n")
+        File(dir, "user.reg").appendText("\n[Software\\\\Unigine\\\\Heaven] 2\n\"Preset\"=\"high\"\n")
+
+        wine.generation = 2
+        File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+        store.prepare("g1", runtime, defaultMounts)
+
+        val system = WineRegistry.parse(File(dir, "system.reg").readText())
+        assertEquals(
+            "an empty scope would have replayed the old template's dx11 over the new template",
+            "dx12",
+            szOf(regSection(system, "Software\\Capcom\\SF6"), "renderer"),
+        )
+        assertEquals("ABCD", szOf(regSection(system, "Software\\Capcom\\DMC5"), "serial"))
+        val user = WineRegistry.parse(File(dir, "user.reg").readText())
+        assertEquals("high", szOf(regSection(user, "Software\\Unigine\\Heaven"), "preset"))
+    }
+
+    @Test
+    fun `an unreadable template registry records no scope for it, and no baseline when neither is readable`() =
+        runTest {
+            wine.unreadable = setOf("system.reg")
+            val dir = store().prepare("g1", runtime, defaultMounts)
+            val baseline = WineRegistry.decodeBaseline(File(dir, WineRegistry.BASELINE_FILE).readText())
+            assertNull(baseline.scope("system.reg"))
+            assertNotNull(baseline.scope("user.reg"))
+
+            wine.unreadable = setOf("system.reg", "user.reg")
+            wine.generation = 2
+            File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
+            store().prepare("g1", runtime, defaultMounts)
+            assertFalse(File(dir, WineRegistry.BASELINE_FILE).exists())
+        }
 
     @Test
     fun `reset throws the game's registry keys away with the prefix`() = runTest {
@@ -571,8 +627,9 @@ class PrefixStoreTest {
     @Test
     fun `ids that are not a plain name are refused`() = runTest {
         val store = store()
-        for (id in listOf("", ".", "..", ".hidden", "a/b", "../x", "a b")) {
+        for (id in listOf("", ".", "..", ".hidden", "a/b", "../x", "a b", "../evil")) {
             assertThrows(id, IllegalArgumentException::class.java) { runBlockingPrepare(store, id) }
+            assertThrows(id, IllegalArgumentException::class.java) { runBlocking { store.info(id) } }
         }
     }
 
@@ -913,6 +970,10 @@ class PrefixStoreTest {
             |"Installed"="1"
             |[Software\\Mono] 2
             |"x"="y"
+            |[Software\\Microsoft\\Wow64\\x86] 2
+            |"x"="y"
+            |[Software\\Microsoft\\Microsoft Games\\Halo] 2
+            |"Serial"="H"
             |
             """.trimMargin() + "\n",
         )
@@ -933,6 +994,7 @@ class PrefixStoreTest {
         )
         val system = WineRegistry.parse(File(dir, "system.reg").readText())
         assertEquals("yes", szOf(regSection(system, "Software\\Capcom\\SF6"), "installed"))
+        assertEquals("H", szOf(regSection(system, "Software\\Microsoft\\Microsoft Games\\Halo"), "serial"))
         for (
         gone in listOf(
             "Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\Products\\{mono}",
@@ -942,6 +1004,7 @@ class PrefixStoreTest {
             "Software\\Microsoft\\NET Framework Setup",
             "Software\\Microsoft\\XNA\\Framework",
             "Software\\Mono",
+            "Software\\Microsoft\\Wow64\\x86",
         )
         ) {
             assertNull(gone, regSection(system, gone))
@@ -1022,6 +1085,9 @@ class PrefixStoreTest {
         /** Which "version" of the registry Wine writes; bumping it simulates a template update. */
         var generation = 1
 
+        /** `.reg` files written as something that is not a registry. */
+        var unreadable: Set<String> = emptySet()
+
         override suspend fun initialize(prefix: File, runtime: InstalledRuntime, log: File) {
             runs++
             fontsAtInit =
@@ -1038,6 +1104,7 @@ class PrefixStoreTest {
             File(prefix, "system.reg").writeText(systemReg(generation))
             File(prefix, "user.reg").writeText(userReg(generation))
             File(prefix, "userdef.reg").writeText(USERDEF_REG)
+            for (name in unreadable) File(prefix, name).writeText("not a registry")
             File(prefix, ".update-timestamp").writeText("1794516340\n")
             File(prefix, "drive_c/windows/win.ini").writeText("[windows]")
             for (dir in listOf("steamuser/Documents", "steamuser/Saved Games", "Public")) {
