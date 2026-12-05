@@ -13,28 +13,23 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 
 | Directory | Role |
 |---|---|
-| `amphora-steam` (this repo) | `:sdk` engine, `:ui` design system, `:app` thin shell, `:sample` minimal second host (`:sdk` only), `:plugin-api` / `:plugin-host` / `:plugin-fixture` / `:plugin-tck` game-source plugin stack (doc 17); design docs; `tools/` device test harnesses |
-| `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, and Turnip; CI publishes runtime Releases on `main` (see its `AGENTS.md`) |
-| `wine-arm64ec` | Wine source on branch `amphora/exp-11.0-20261123b` (Valve Experimental + our patches), pushed to `amphora-build/proton-wine` |
+| `amphora-steam` (this repo) | `:sdk`, `:ui`, `:app`, `:sample` (`:sdk`-only second host), `:plugin-{api,host,fixture,tck}` (doc 17), docs, `tools/` |
+| `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, Turnip; CI publishes runtime Releases on `main` |
+| `amphora-plugin-itch` | Standalone itch.io game-source plugin APK (`build.amphora.plugin.itch`, consumes `build.amphora:amphora-plugin-api`) |
+| `wine-arm64ec` | Wine source on `amphora/exp-11.0-20261123b` (`amphora-build/proton-wine`) |
 
 ## Commands
 
 ```bash
-./gradlew spotlessApply          # Format Kotlin (ktlint, intellij_idea style, 120 cols)
-./gradlew spotlessCheck lint testDebugUnitTest assembleDebug   # Same gate as CI (.github/workflows/android.yml)
-./gradlew :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal   # CI's embeddability check: second host + AAR/POM to ~/.m2
-./gradlew :sdk:testDebugUnitTest # Run :sdk unit & property-based tests only
-adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s HA262AAH logcat           # Package: build.amphora
-tools/device/smoke.sh            # Fast on-device smoke (~20s): FEX, 3-arch Vulkan, 64-bit DX11, 32-bit DX9
-tools/device/smoke.sh full       # Full 39-item suite: all AIO backends x 64/32-bit, presentwait, audio, media, tls, dns, input, font, cow, maps, winver, fsyncstress, p0test
-tools/device/aio.sh 64 dx11      # Single-backend benchmark (8s); see tools/README.md for other scripts
-tools/device/plugin-tck.sh       # Run 7-test Plugin Protocol v1.0 TCK on device against :plugin-fixture (or PLUGIN_PKG=...)
+./gradlew spotlessApply
+./gradlew spotlessCheck lint testDebugUnitTest assembleDebug   # CI gate (.github/workflows/android.yml)
+./gradlew :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal && tools/check-sdk-api.sh
+adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk   # Package: build.amphora
+tools/device/smoke.sh            # Fast smoke (~20s); `smoke.sh full` runs full 39-item suite
+tools/device/plugin-tck.sh       # 7-test Plugin Protocol v1.0 TCK (`PLUGIN_PKG=...` for external plugins)
 ```
 
-After editing Kotlin, run at least `spotlessCheck` and the relevant module's `testDebugUnitTest`; after changing UI or session lifecycle, verify on the Y700 tablet.
-
-Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip), push locally built files into the installed runtime via `amphora-engine/dev/push.sh` and run `smoke.sh`; only push to CI to build the release runtime once local device verification passes. Test scripts launch headless via debug `RunActivity` and wait on completion events rather than fixed delays—do not add `sleep N` to wait for tests to finish.
+After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; after UI or session lifecycle changes, verify on Y700. For runtime changes, test locally via `amphora-engine/dev/push.sh` + `smoke.sh` before cutting a CI release. Test scripts wait on headless `RunActivity` completion events—never add `sleep N`.
 
 ## Conventions
 
@@ -52,11 +47,10 @@ Device testing order: after changing runtime components (Wine, FEX, DXVK, Turnip
 
 ## Runtime & Recipe
 
-- `sdk/src/main/assets/amphora/recipe.json` pins the runtime downloaded by the app. After a new `amphora-engine` Release, update `name`, `url`, `sha256`, `size` (`RUNTIME_SIZE`), `files`, and `bytes` from `runtime.env`, bump `id` (e.g. `2026.11-m3`), and sync `components` if runtime components changed.
-- **Only install CI-published runtimes.** Local VM `bst build` runs have produced all-zero i386 DLLs (see `TRACKING.md`) and must not be installed on devices. Exception for Wine development: `amphora-engine/dev/push.sh` swaps individual incremental `dev/wine.sh` outputs into an already-installed CI runtime (verifying non-zero payloads and MZ headers); note the non-release device state in `TRACKING.md`.
+- `sdk/src/main/assets/amphora/recipe.json` pins the CI-published runtime (`name`, `url`, `sha256`, `size`, `files`, `bytes` from `runtime.env`; bump `id` and sync `components`).
+- **Only install CI-published runtimes** (local VM `bst build` has produced all-zero i386 DLLs). For Wine dev, use `amphora-engine/dev/push.sh` to swap incremental outputs into an installed CI runtime.
 
 ## Device
 
-- Primary reference device: Lenovo Legion Y700 `HA262AAH` (Adreno 830). Test binaries live under `/sdcard/Download/amphora-test/`: `x86/` (`hello64`, `hello32`), `vk/` (three `tools/vktest` builds), `aio/` (64/32-bit AIO graphics), `audio/` (`audiotest64`/`32`), `tls/` (`tlstest64`/`32`), `input/` (`inputtest64`/`32`), `font/` (`fonttest64`), and `cow/` (`cowtest64`).
+- Primary reference device: Lenovo Legion Y700 `HA262AAH` (Adreno 830); test binaries live under `/sdcard/Download/amphora-test/` (see `tools/README.md`).
 - DroidDeck (`com.droiddeck.launcher`) on the tablet is for controlled A/B comparisons only; turn off its debug switches afterwards.
-- `tools/probe/syscalls.c` targets the M1 host `app.amphora.next` (commit `4efaf0f`) and is no longer installed; `cowtest` has been migrated to `build.amphora` and `smoke.sh full`; `fextest` can be added directly as a game in the app.
