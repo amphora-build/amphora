@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -16,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -139,6 +142,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val detail by model.detail.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var installsExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -288,6 +292,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                             onFocusSearch = {
                                 searchExpanded = true
                                 runCatching { searchFocus.requestFocus() }
+                                keyboard?.show()
                             },
                             model = model,
                         )
@@ -392,9 +397,10 @@ private fun CompactCatalogHeader(
                             sourceName,
                         ),
                         enabled = ready,
+                        focusRequester = searchFocus,
                         onQuery = onQuery,
                         onSubmit = onSubmitSearch,
-                        modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                        modifier = Modifier.weight(1f),
                     )
                 }
             } else {
@@ -431,9 +437,10 @@ private fun CompactCatalogHeader(
                                 sourceName,
                             ),
                             enabled = ready,
+                            focusRequester = searchFocus,
                             onQuery = onQuery,
                             onSubmit = onSubmitSearch,
-                            modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                            modifier = Modifier.weight(1f),
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -525,63 +532,87 @@ private fun CatalogSearchField(
     query: String,
     placeholder: String,
     enabled: Boolean,
+    focusRequester: FocusRequester,
     onQuery: (String) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.small
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .alpha(if (enabled) 1f else 0.5f)
-            .clip(shape)
-            .background(colors.surfaceSunken)
-            .border(1.dp, if (query.isNotEmpty()) colors.accent.copy(alpha = 0.45f) else colors.hairline, shape)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            Icons.Outlined.Search,
-            contentDescription = null,
-            tint = if (query.isNotEmpty()) colors.accent else colors.textFaint,
-            modifier = Modifier.size(16.dp),
-        )
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
-                Text(
-                    placeholder,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                enabled = enabled,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.text),
-                cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty() && enabled) {
-            Icon(
-                Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.btn_close),
-                tint = colors.textMuted,
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val edge by animateColorAsState(
+        when {
+            focused -> colors.accent.copy(alpha = 0.75f)
+            query.isNotEmpty() -> colors.accent.copy(alpha = 0.45f)
+            else -> colors.hairline
+        },
+        label = "searchEdge",
+    )
+    val style = MaterialTheme.typography.bodySmall.copy(color = colors.text)
+
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = SolidColor(colors.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(
+            onSearch = {
+                keyboard?.hide()
+                onSubmit()
+            },
+        ),
+        interactionSource = interaction,
+        modifier = modifier.focusRequester(focusRequester),
+        decorationBox = { innerTextField ->
+            Row(
                 modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .clickable { onQuery("") },
-            )
-        }
-    }
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .alpha(if (enabled) 1f else 0.5f)
+                    .clip(shape)
+                    .background(colors.surfaceSunken)
+                    .border(1.dp, edge, shape)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = if (focused || query.isNotEmpty()) colors.accent else colors.textFaint,
+                    modifier = Modifier.size(16.dp),
+                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            placeholder,
+                            style = style,
+                            color = colors.textFaint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+                if (query.isNotEmpty() && enabled) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.btn_close),
+                        tint = colors.textMuted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .clickable { onQuery("") },
+                    )
+                }
+            }
+        },
+    )
 }
 
 @SuppressLint("WrongConstant")
