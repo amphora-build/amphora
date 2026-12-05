@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stable view ids for the androidTest driver (SampleHostTest), which is
+         not allowed to call into the obfuscated :sdk at all. -->
+    <item name="sample_device_text" type="id" />
+    <item name="sample_runtime_text" type="id" />
+    <item name="sample_session_text" type="id" />
+    <item name="sample_result_text" type="id" />
+    <item name="sample_install" type="id" />
+    <item name="sample_notepad" type="id" />
+    <item name="sample_end" type="id" />
+</resources>

@@ -21,6 +21,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             testProguardFile("proguard-androidTest.pro")
+            if (providers.gradleProperty("amphora.sample.testRelease").orNull == "true") {
+                // The instrumentation runner and the kotlin-stdlib pieces it
+                // calls live in the app APK: keep them only for the
+                // release-under-test build; a normal release stays fully
+                // shrunk (note: still zero -keep rules for app.amphora.sdk).
+                proguardFile("proguard-androidTest.pro")
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }

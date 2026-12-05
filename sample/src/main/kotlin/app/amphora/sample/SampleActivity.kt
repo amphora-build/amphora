@@ -71,9 +71,12 @@ class SampleActivity : ComponentActivity() {
         }.also(column::addView)
 
         text().text = getString(R.string.sample_recipe, sdk.recipe.id, sdk.recipe.runtime.name)
-        deviceText = text().apply { setText(R.string.sample_device_probing) }
-        runtimeText = text()
-        sessionText = text()
+        deviceText = text().apply {
+            id = R.id.sample_device_text
+            setText(R.string.sample_device_probing)
+        }
+        runtimeText = text().apply { id = R.id.sample_runtime_text }
+        sessionText = text().apply { id = R.id.sample_session_text }
         gameText = text()
         exePath = EditText(this).apply {
             setHint(R.string.sample_exe_hint)
@@ -84,18 +87,20 @@ class SampleActivity : ComponentActivity() {
             val uri = Uri.fromParts("package", packageName, null)
             startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri))
         }
-        install = button(R.string.sample_install) { sdk.runtime.install() }
+        install = button(R.string.sample_install) { sdk.runtime.install() }.apply { id = R.id.sample_install }
         button(R.string.sample_add) { act { add(File(exePath.text.toString().trim())) } }
         play = button(R.string.sample_play) { game?.let { act { start(LaunchTarget.Play(it)) } } }
-        notepad = button(R.string.sample_notepad) { act { start(LaunchTarget.Tool(BuiltinTool.Notepad)) } }
+        notepad =
+            button(R.string.sample_notepad) { act { start(LaunchTarget.Tool(BuiltinTool.Notepad)) } }
+                .apply { id = R.id.sample_notepad }
         resume = button(R.string.sample_resume) { sdk.sessions.resume() }
         end = button(R.string.sample_end) {
             act {
                 sdk.sessions.end()
                 "ended"
             }
-        }
-        resultText = text()
+        }.apply { id = R.id.sample_end }
+        resultText = text().apply { id = R.id.sample_result_text }
         setContentView(ScrollView(this).apply { addView(column) })
 
         lifecycleScope.launch { deviceText.text = describe(sdk.device()) }
