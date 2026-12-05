@@ -16,28 +16,56 @@ internal object PluginTrust {
 
     /**
      * Classifies every [found] service against the [registry]:
-     * - packages sharing a `plugin_id` conflict; an enabled one keeps it, otherwise all of them conflict;
-     * - an enabled package whose certificate fails [hasCert] is auto-disabled: its entry is marked
-     *   `signatureChanged` in the returned registry and it reports [TrustStatus.SignatureChanged].
+     * - one APK may declare multiple plugin services with distinct `plugin_id`s, enabled independently;
+     * - services sharing a `plugin_id` (across APKs or within one APK) conflict; an enabled one keeps
+     *   it, otherwise all of them conflict;
+     * - an enabled service whose package certificate fails [hasCert] is auto-disabled: its entry is
+     *   marked `signatureChanged` in the returned registry and it reports [TrustStatus.SignatureChanged].
      */
     fun evaluate(
         found: List<PluginPackage>,
         registry: List<RegistryEntry>,
         hasCert: (String, ByteArray) -> Boolean,
     ): Evaluation {
-        val entries = registry.associateBy { it.packageName }.toMutableMap()
+        val mutableEntries = registry.toMutableList()
+        val foundIdsByPackage =
+            found.groupBy { it.packageName }.mapValues { (_, list) -> list.mapNotNull { it.pluginId }.toSet() }
+
+        fun findEntryIndex(pkg: PluginPackage): Int {
+            // 1. Exact (packageName, pluginId) match.
+            val id = pkg.pluginId
+            if (!id.isNullOrBlank()) {
+                val exact = mutableEntries.indexOfFirst { it.packageName == pkg.packageName && it.pluginId == id }
+                if (exact >= 0) return exact
+            }
+            // 2. Same bound service renamed its plugin_id.
+            val byService =
+                mutableEntries.indexOfFirst { it.packageName == pkg.packageName && it.serviceName == pkg.serviceName }
+            if (byService >= 0) return byService
+            // 3. Legacy entry without serviceName whose plugin_id disappeared from this package (renamed).
+            val declaredIds = foundIdsByPackage[pkg.packageName].orEmpty()
+            return mutableEntries.indexOfFirst {
+                it.packageName == pkg.packageName && it.serviceName == null && it.pluginId !in declaredIds
+            }
+        }
+
         val claimants = found.filter { problem(it) == null }.groupBy { it.pluginId!! }
         // A shared plugin_id goes to the enabled claimant; with none enabled nobody gets it, so an
         // impostor cannot win by its package name or install order.
         val owners = claimants.mapValues { (id, packages) ->
-            packages.firstOrNull {
-                entries[it.packageName]?.let { e -> e.pluginId == id && !e.signatureChanged } == true
+            packages.firstOrNull { pkg ->
+                val idx = findEntryIndex(pkg)
+                idx >= 0 && mutableEntries[idx].let { e -> e.pluginId == id && !e.signatureChanged }
             }
         }
+        val sortedFound = found.sortedWith(
+            compareBy<PluginPackage>({ it.packageName }, { it.pluginId.orEmpty() }, { it.serviceName }),
+        )
         val plugins =
-            found.sortedBy { it.packageName }.map { pkg ->
-                val entry = entries[pkg.packageName]
-                val rivals = pkg.pluginId?.let(claimants::get).orEmpty().filter { it.packageName != pkg.packageName }
+            sortedFound.map { pkg ->
+                val entryIdx = findEntryIndex(pkg)
+                val entry = if (entryIdx >= 0) mutableEntries[entryIdx] else null
+                val rivals = pkg.pluginId?.let(claimants::get).orEmpty().filter { it !== pkg }
                 val owner = pkg.pluginId?.let(owners::get)
                 val trust =
                     problem(pkg) ?: when {
@@ -48,7 +76,7 @@ internal object PluginTrust {
                             TrustStatus.Invalid("plugin_id changed from ${entry.pluginId} to ${pkg.pluginId}")
                         entry.signatureChanged -> TrustStatus.SignatureChanged
                         !hasCert(pkg.packageName, hexToBytes(entry.certSha256)) -> {
-                            entries[pkg.packageName] = entry.copy(signatureChanged = true)
+                            mutableEntries[entryIdx] = entry.copy(signatureChanged = true)
                             TrustStatus.SignatureChanged
                         }
                         else -> TrustStatus.Enabled
@@ -66,7 +94,7 @@ internal object PluginTrust {
                     trust = trust,
                 )
             }
-        return Evaluation(plugins, registry.map { entries[it.packageName] ?: it })
+        return Evaluation(plugins, mutableEntries)
     }
 
     private fun problem(pkg: PluginPackage): TrustStatus? = when {

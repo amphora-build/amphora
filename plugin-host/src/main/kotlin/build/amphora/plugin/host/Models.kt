@@ -23,7 +23,10 @@ public data class DiscoveredPlugin(
     /** The certificate pinned when the user enabled the plugin, or null. */
     val pinnedCertSha256: String?,
     val trust: TrustStatus,
-)
+) {
+    /** Stable key distinguishing multiple plugin services declared inside the same APK. */
+    public val key: String get() = "$packageName/$serviceName"
+}
 
 /** Why a [DiscoveredPlugin] can or cannot be used. Only [Enabled] plugins are ever bound. */
 public sealed interface TrustStatus {

@@ -230,4 +230,67 @@ class PluginRegistryStoreTest {
         assertNull(f.host.connect(PLUGIN_ID))
         assertEquals(1, f.connector.binds.size)
     }
+
+    @Test
+    fun `single apk exposing multiple plugin services can be enabled and disabled independently`() = runBlocking<Unit> {
+        val multiPkg = "org.example.multi"
+        val steam = pluginPackage(pkg = multiPkg, pluginId = "multi.steam", serviceName = "$multiPkg.SteamService")
+        val gog = pluginPackage(pkg = multiPkg, pluginId = "multi.gog", serviceName = "$multiPkg.GogService")
+        val epic = pluginPackage(pkg = multiPkg, pluginId = "multi.epic", serviceName = "$multiPkg.EpicService")
+        val f = HostFixture(
+            tmp.root,
+            packages = FakePackages(steam, gog, epic),
+            extraPlugins = mapOf(
+                "$multiPkg/$multiPkg.SteamService" to FakePlugin("multi.steam"),
+                "$multiPkg/$multiPkg.GogService" to FakePlugin("multi.gog"),
+            ),
+        ).also { fixtures += it }
+
+        f.host.refresh()
+        assertEquals(3, f.host.plugins.value.size)
+        assertTrue(f.host.plugins.value.all { it.trust == TrustStatus.Available })
+
+        // Ambiguous enable without pluginId fails cleanly.
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { f.host.enable(multiPkg, CERT) } }
+
+        // Enable Steam and GOG independently; Epic remains Available.
+        f.host.enable(multiPkg, CERT, pluginId = "multi.steam")
+        f.host.enable(multiPkg, CERT, pluginId = "multi.gog")
+        val byId = f.host.plugins.value.associate { it.pluginId to it.trust }
+        assertEquals(TrustStatus.Enabled, byId["multi.steam"])
+        assertEquals(TrustStatus.Enabled, byId["multi.gog"])
+        assertEquals(TrustStatus.Available, byId["multi.epic"])
+        assertEquals(2, f.store.readRegistry().size)
+
+        // Each enabled source binds its own distinct service component.
+        assertNotNull(f.host.connect("multi.steam"))
+        assertNotNull(f.host.connect("multi.gog"))
+        assertNull(f.host.connect("multi.epic"))
+        assertEquals(
+            listOf("$multiPkg/$multiPkg.SteamService", "$multiPkg/$multiPkg.GogService"),
+            f.connector.boundComponents,
+        )
+
+        // Disabling GOG leaves Steam enabled and intact.
+        f.host.disable(multiPkg, removeInstalledFiles = false, pluginId = "multi.gog")
+        val afterDisable = f.host.plugins.value.associate { it.pluginId to it.trust }
+        assertEquals(TrustStatus.Enabled, afterDisable["multi.steam"])
+        assertEquals(TrustStatus.Available, afterDisable["multi.gog"])
+        assertEquals(listOf("multi.steam"), f.store.readRegistry().map { it.pluginId })
+
+        // Changing the APK certificate auto-disables remaining enabled sources in that APK.
+        f.packages.signers[multiPkg] = setOf(OTHER_CERT)
+        f.host.refresh()
+        assertEquals(TrustStatus.SignatureChanged, f.host.plugins.value.first { it.pluginId == "multi.steam" }.trust)
+        assertEquals(TrustStatus.Available, f.host.plugins.value.first { it.pluginId == "multi.gog" }.trust)
+    }
+
+    @Test
+    fun `two services in the same apk declaring the same plugin id conflict`() {
+        val multiPkg = "org.example.dup"
+        val s1 = pluginPackage(pkg = multiPkg, pluginId = "dup.id", serviceName = "$multiPkg.One")
+        val s2 = pluginPackage(pkg = multiPkg, pluginId = "dup.id", serviceName = "$multiPkg.Two")
+        val plugins = PluginTrust.evaluate(listOf(s1, s2), emptyList()) { _, _ -> true }.plugins
+        assertTrue(plugins.all { it.trust is TrustStatus.Conflict })
+    }
 }

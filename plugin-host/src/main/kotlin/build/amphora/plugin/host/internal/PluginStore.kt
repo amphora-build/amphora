@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** An enabled plugin package and the certificate the user pinned (17 §5.3). */
+/** An enabled plugin source and the certificate the user pinned (17 §5.3). */
 @Serializable
 internal data class RegistryEntry(
     val packageName: String,
@@ -20,6 +20,8 @@ internal data class RegistryEntry(
     val enabledAt: Long,
     /** Set when the package's certificate stopped matching: auto-disabled until enabled again. */
     val signatureChanged: Boolean = false,
+    /** Bound service class name; null for legacy single-service entries written before multi-source support. */
+    val serviceName: String? = null,
 )
 
 /** An install that has not reached a terminal state, re-attached after a host restart. */
@@ -66,7 +68,8 @@ internal class PluginStore(val dir: File) {
     fun readRegistry(): List<RegistryEntry> = read(registryFile, RegistryFile.serializer())?.plugins.orEmpty()
 
     fun writeRegistry(entries: List<RegistryEntry>) {
-        write(registryFile, RegistryFile.serializer(), RegistryFile(plugins = entries.sortedBy { it.packageName }))
+        val sorted = entries.sortedWith(compareBy<RegistryEntry>({ it.packageName }, { it.pluginId }))
+        write(registryFile, RegistryFile.serializer(), RegistryFile(plugins = sorted))
     }
 
     fun readInstalls(): List<InstallRecord> = read(installsFile, InstallsFile.serializer())?.installs.orEmpty()

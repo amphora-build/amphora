@@ -68,14 +68,15 @@ internal fun pluginPackage(
     apiVersion: Int = 1,
     exported: Boolean = true,
     certs: List<String> = listOf(CERT),
+    serviceName: String = "$pkg.Service",
 ): PluginPackage = PluginPackage(
     packageName = pkg,
-    serviceName = "$pkg.Service",
+    serviceName = serviceName,
     uid = uid,
     exported = exported,
     apiVersion = apiVersion,
     pluginId = pluginId,
-    displayName = "Fake $pkg",
+    displayName = "Fake ${pluginId ?: pkg}",
     homepage = "https://example.com",
     certSha256 = certs,
 )
@@ -96,12 +97,15 @@ internal class FakePackages(vararg packages: PluginPackage) : PluginPackages {
 
 internal class FakeConnector(private val plugins: Map<String, IGameSourcePlugin>) : PluginConnector {
     val binds = CopyOnWriteArrayList<String>()
+    val boundComponents = CopyOnWriteArrayList<String>()
     val unbinds = AtomicInteger()
     private val deaths = ConcurrentHashMap<String, () -> Unit>()
 
     override suspend fun bind(packageName: String, serviceName: String, onDied: () -> Unit): PluginConnection? {
+        val component = "$packageName/$serviceName"
         binds += packageName
-        val plugin = plugins[packageName] ?: return null
+        boundComponents += component
+        val plugin = plugins[component] ?: plugins[packageName] ?: return null
         deaths[packageName] = onDied
         return PluginConnection(plugin) { unbinds.incrementAndGet() }
     }
@@ -277,9 +281,10 @@ internal class HostFixture(
     val packages: FakePackages = FakePackages(pluginPackage()),
     val library: FakeLibrary = FakeLibrary(),
     creatorUid: (PendingIntent) -> Int = { PLUGIN_UID },
+    extraPlugins: Map<String, IGameSourcePlugin> = emptyMap(),
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val connector = FakeConnector(mapOf(PLUGIN_PKG to plugin))
+    val connector = FakeConnector(mapOf(PLUGIN_PKG to plugin) + extraPlugins)
     val opener = RecordingOpener()
     val store = PluginStore(File(dir, "plugin-host"))
     val gamesRoot = File(dir, "games")

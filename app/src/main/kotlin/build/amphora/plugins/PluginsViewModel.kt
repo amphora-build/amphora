@@ -72,14 +72,14 @@ class PluginsViewModel(private val graph: AppGraph) : ViewModel() {
     /** Pins [certSha256] after the user compared it on the trust dialog. */
     fun enable(plugin: DiscoveredPlugin, certSha256: String) = graph.pluginAction(
         graph.string(R.string.msg_plugin_enabled, plugin.displayName),
-    ) { host.enable(plugin.packageName, certSha256) }
+    ) { host.enable(plugin.packageName, certSha256, plugin.pluginId) }
 
     fun disable(plugin: DiscoveredPlugin, removeInstalledFiles: Boolean) = graph.pluginAction(
         graph.string(
             if (removeInstalledFiles) R.string.msg_plugin_disabled_removed else R.string.msg_plugin_disabled,
             plugin.displayName,
         ),
-    ) { host.disable(plugin.packageName, removeInstalledFiles) }
+    ) { host.disable(plugin.packageName, removeInstalledFiles, plugin.pluginId) }
 
     fun control(install: ActiveInstall, action: Int) = graph.controlInstall(install, action)
 

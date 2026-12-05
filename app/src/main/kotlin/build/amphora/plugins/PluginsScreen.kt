@@ -126,14 +126,14 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                         games = ui.managedBy(plugin),
                         onEnable = {
                             if (plugin.trust == TrustStatus.SignatureChanged) {
-                                trusting = plugin.packageName
+                                trusting = plugin.key
                             } else {
                                 plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
                             }
                         },
                         onDisable = {
                             if (ui.managedBy(plugin) > 0) {
-                                disabling = plugin.packageName
+                                disabling = plugin.key
                             } else {
                                 model.disable(plugin, removeInstalledFiles = false)
                             }
@@ -152,10 +152,10 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
         }
     }
 
-    ui.plugins.firstOrNull { it.packageName == trusting }?.let { plugin ->
+    ui.plugins.firstOrNull { it.key == trusting }?.let { plugin ->
         TrustDialog(plugin, onConfirm = { model.enable(plugin, it) }, onDismiss = { trusting = null })
     }
-    ui.plugins.firstOrNull { it.packageName == disabling }?.let { plugin ->
+    ui.plugins.firstOrNull { it.key == disabling }?.let { plugin ->
         DisableDialog(
             plugin,
             games = ui.managedBy(plugin),

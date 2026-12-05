@@ -135,18 +135,23 @@ public class PluginHost internal constructor(
     }
 
     /**
-     * Enables [packageName] after the user confirmed it, pinning [pinnedCertSha256] (hex, `:` allowed),
+     * Enables [packageName] (optionally scoped to a specific [pluginId] when one APK exposes multiple
+     * game sources) after the user confirmed it, pinning [pinnedCertSha256] (hex, `:` allowed),
      * which must be one of its current signing certificates.
      *
-     * @throws IllegalArgumentException when the package is not a usable plugin or the certificate does not match.
+     * @throws IllegalArgumentException when the plugin is not usable, ambiguous, or the cert mismatches.
      */
-    public suspend fun enable(packageName: String, pinnedCertSha256: String) {
+    public suspend fun enable(packageName: String, pinnedCertSha256: String, pluginId: String? = null) {
         val cert = PluginTrust.normalizeCert(pinnedCertSha256)
         refresh()
-        val plugin =
-            requireNotNull(_plugins.value.firstOrNull { it.packageName == packageName }) {
-                "$packageName is not an installed plugin"
-            }
+        val matches = _plugins.value.filter {
+            it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+        }
+        require(matches.isNotEmpty()) { "$packageName is not an installed plugin" }
+        require(matches.size == 1) {
+            "$packageName declares multiple plugin sources; pass pluginId to enable a specific source"
+        }
+        val plugin = matches.single()
         require(
             plugin.trust == TrustStatus.Available || plugin.trust == TrustStatus.Enabled ||
                 plugin.trust == TrustStatus.SignatureChanged,
@@ -155,27 +160,43 @@ public class PluginHost internal constructor(
             "$packageName is not signed by certificate $cert"
         }
         mutex.withLock {
-            val entry = RegistryEntry(packageName, plugin.pluginId, cert, env.clock())
-            registry = registry.filterNot { it.packageName == packageName } + entry
+            val entry = RegistryEntry(
+                packageName = packageName,
+                pluginId = plugin.pluginId,
+                certSha256 = cert,
+                enabledAt = env.clock(),
+                serviceName = plugin.serviceName,
+            )
+            registry = registry.filterNot {
+                it.packageName == packageName &&
+                    (it.pluginId == plugin.pluginId || it.serviceName == plugin.serviceName)
+            } + entry
             withContext(io) { store.writeRegistry(registry) }
         }
         refresh()
     }
 
     /**
-     * Disables [packageName]: cancels its pending installs and unbinds it. With [removeInstalledFiles]
-     * its games are uninstalled first (see [uninstallManagedGame]); otherwise they stay playable.
+     * Disables [packageName] (or only [pluginId] when provided): cancels its pending installs and
+     * unbinds it. With [removeInstalledFiles] its games are uninstalled first (see
+     * [uninstallManagedGame]); otherwise they stay playable.
      */
-    public suspend fun disable(packageName: String, removeInstalledFiles: Boolean = false) {
+    public suspend fun disable(packageName: String, removeInstalledFiles: Boolean = false, pluginId: String? = null) {
         ensureLoaded()
-        val entry = registry.firstOrNull { it.packageName == packageName } ?: return
-        if (removeInstalledFiles) {
-            _managedGames.value.filterValues { it.pluginId == entry.pluginId }.keys.forEach { uninstallManagedGame(it) }
+        val targets = registry.filter {
+            it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
         }
-        _installs.value.filter { it.pluginId == entry.pluginId && !it.isTerminal }
+        if (targets.isEmpty()) return
+        val targetIds = targets.map { it.pluginId }.toSet()
+        if (removeInstalledFiles) {
+            _managedGames.value.filterValues { it.pluginId in targetIds }.keys.forEach { uninstallManagedGame(it) }
+        }
+        _installs.value.filter { it.pluginId in targetIds && !it.isTerminal }
             .forEach { controlInstall(it.installId, InstallAction.CANCEL) }
         mutex.withLock {
-            registry = registry.filterNot { it.packageName == packageName }
+            registry = registry.filterNot {
+                it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+            }
             withContext(io) { store.writeRegistry(registry) }
         }
         refresh()
