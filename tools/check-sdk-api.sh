@@ -21,14 +21,14 @@ cd "$ROOT"
 
 SDK_DIR='sdk/src/main/kotlin/app/amphora/sdk'
 FROZEN='tools/sdk-api-surface.sha256'
-PUBLIC_DECL_RE='^[ \t]*(@[A-Za-z0-9_]+[ \t]+)*public([ \t]|$)'
+PUBLIC_DECL_RE='^[[:space:]]*(@[A-Za-z0-9_]+[[:space:]]+)*public([[:space:]]|$)'
 
 list_surface() {
     find "$SDK_DIR" -path '*/internal' -prune -o -type f -name '*.kt' -print |
         sort |
         while IFS= read -r f; do
             grep -hE "$PUBLIC_DECL_RE" "$f" |
-                sed -e 's/^[ \t]*//' -e 's/[ \t]*$//' -e "s|^|$f:|" || true
+                sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s|^|$f:|" || true
         done | sort
 }
 

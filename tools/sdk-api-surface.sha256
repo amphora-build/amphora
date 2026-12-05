@@ -1,6 +1,6 @@
 # :sdk public API surface, frozen at 0.2.0 (M4 gate G1). Do not edit by hand.
 # Regenerate after an intentional change: tools/check-sdk-api.sh --update
-sha256:673c0be888ac215b44ce5e927dacf24547deab67dc298799fd11dee3f5602b01
+sha256:7edaf7481f8fde126762498977902513cc3993b006d558514f46a6c0302a13c4
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraLocale.kt:public enum class AppLanguage(public val tag: String) {
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraLocale.kt:public fun current(context: Context): AppLanguage {
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraLocale.kt:public fun languageForTag(tag: String): AppLanguage = when {
@@ -11,7 +11,7 @@ sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public class AmphoraSdk privat
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public companion object {
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public fun get(context: Context): AmphoraSdk = instance ?: synchronized(this) {
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public suspend fun device(): DeviceInfo = withContext(io) {
-sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public val dataDir: File get() = paths.roo
+sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public val dataDir: File get() = paths.root
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public val library: GameLibrary =
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public val logs: LogStore = LogStore(app, paths, io)
 sdk/src/main/kotlin/app/amphora/sdk/AmphoraSdk.kt:public val mono: MonoManager =
@@ -33,7 +33,7 @@ sdk/src/main/kotlin/app/amphora/sdk/container/PrefixStore.kt:public suspend fun 
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public data class DeviceInfo(
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public data class Unsupported(
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public data class Untested(
-sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public data object Supported : Suppor
+sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public data object Supported : Support
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public fun reason(context: Context): String = context.getString(reasonRes)
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public fun reason(context: Context): String = if (reasonArgs.isEmpty()) {
 sdk/src/main/kotlin/app/amphora/sdk/engine/DeviceInfo.kt:public sealed interface Support {
@@ -41,12 +41,12 @@ sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public class MonoManag
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Downloading(val artifact: AddonArtifact, val done: Long, val total: Long) : AddonState {
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Failed(val artifact: AddonArtifact, val error: RuntimeError) : AddonState {
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Failed(val error: RuntimeError) : AddonResult {
-sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Installed(val version: String, val bytes: Long) : AddonResul
+sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Installed(val version: String, val bytes: Long) : AddonResult
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Installed(val version: String, val bytes: Long) : AddonState
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class Installing(val artifact: AddonArtifact) : AddonState
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data class NotInstalled(val artifact: AddonArtifact, val downloaded: Long = 0) : AddonState
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data object Checking : AddonState
-sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data object Unavailable : AddonResul
+sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data object Unavailable : AddonResult
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public data object Unavailable : AddonState
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public sealed interface AddonResult {
 sdk/src/main/kotlin/app/amphora/sdk/engine/MonoManager.kt:public sealed interface AddonState {
@@ -118,9 +118,9 @@ sdk/src/main/kotlin/app/amphora/sdk/library/Game.kt:public val label: String,
 sdk/src/main/kotlin/app/amphora/sdk/library/Game.kt:public val native: Boolean,
 sdk/src/main/kotlin/app/amphora/sdk/library/Game.kt:public val title: String,
 sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public class GameLibrary internal constructor(
-sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class Added(val game: Game) : AddResul
-sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class AlreadyAdded(val game: Game) : AddResul
-sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class Rejected(val reason: String) : AddResul
+sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class Added(val game: Game) : AddResult
+sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class AlreadyAdded(val game: Game) : AddResult
+sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public data class Rejected(val reason: String) : AddResult
 sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public fun find(id: String): Game? = _games.value?.firstOrNull { it.id == id }
 sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public fun iconFile(game: Game): File = paths.cover(game.id)
 sdk/src/main/kotlin/app/amphora/sdk/library/GameLibrary.kt:public sealed interface AddResult {
@@ -143,18 +143,18 @@ sdk/src/main/kotlin/app/amphora/sdk/logs/LogStore.kt:public suspend fun delete(i
 sdk/src/main/kotlin/app/amphora/sdk/logs/LogStore.kt:public suspend fun list(): List<LogFile> = withContext(io) {
 sdk/src/main/kotlin/app/amphora/sdk/logs/LogStore.kt:public suspend fun tail(id: String, maxLines: Int = 500, maxBytes: Int = 256 * 1024): List<String> =
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public class LaunchPresentation(
-sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Busy(val session: LiveSession) : LaunchResul
+sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Busy(val session: LiveSession) : LaunchResult
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class EndedSession(
-sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Failed(val message: String) : LaunchResul
+sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Failed(val message: String) : LaunchResult
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Idle(val last: EndedSession?) : SessionState
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class LaunchPreview(
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Launching(val title: String, val step: LaunchStep = LaunchStep.Planning) : SessionState
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Live(val session: LiveSession) : SessionState
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class LiveSession(
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Play(val game: Game) : LaunchTarget {
-sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Started(val sessionId: String, val warnings: List<String>) : LaunchResul
+sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Started(val sessionId: String, val warnings: List<String>) : LaunchResult
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data class Tool(val tool: BuiltinTool) : LaunchTarget {
-sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data object RuntimeNotReady : LaunchResul
+sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public data object RuntimeNotReady : LaunchResult
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public enum class LaunchStep(
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public enum class SessionPhase(
 sdk/src/main/kotlin/app/amphora/sdk/session/Session.kt:public enum class SessionProblem(
@@ -202,7 +202,7 @@ sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public operator fun g
 sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public sealed interface Availability {
 sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public sealed interface ValueSource {
 sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public val label: String
-sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public val labelRes: In
+sdk/src/main/kotlin/app/amphora/sdk/settings/Resolution.kt:public val labelRes: Int
 sdk/src/main/kotlin/app/amphora/sdk/settings/SettingSpec.kt:public class SettingSpec internal constructor(
 sdk/src/main/kotlin/app/amphora/sdk/settings/SettingSpec.kt:public class Text internal constructor(
 sdk/src/main/kotlin/app/amphora/sdk/settings/SettingSpec.kt:public const val OFF: String = "off"
