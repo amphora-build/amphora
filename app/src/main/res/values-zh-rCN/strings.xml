@@ -2,7 +2,7 @@
 <resources>
     <!-- Tabs & Shell -->
     <string name="tab_library">游戏库</string>
-    <string name="tab_store">商店</string>
+    <string name="tab_sources">来源</string>
     <string name="tab_settings">设置</string>
     <string name="tab_system">系统</string>
     <string name="nav_back">返回</string>
@@ -75,7 +75,6 @@
     <string name="library_section_games">游戏</string>
     <string name="library_empty_title">还没有游戏</string>
     <string name="library_empty_detail">选一个 .exe 加进来。游戏文件留在原处，amphora 只记路径，运行时把它的目录挂成 D: 盘。</string>
-    <string name="library_add_game">添加游戏</string>
     <string name="library_section_tools">Wine 工具</string>
     <string name="library_section_try_engine">快速体验引擎</string>
     <plurals name="library_utilities_toggle_expand">
@@ -541,8 +540,6 @@
     <string name="catalog_setup_rejected">插件给的设置页面属于另一个应用，Amphora 已拦截。</string>
     <string name="catalog_setup_failed">打不开插件的设置：%1$s</string>
     <string name="btn_open_setup">打开设置</string>
-    <string name="btn_setup">设置</string>
-    <string name="catalog_section_games">游戏</string>
     <string name="catalog_section_search_results">搜索结果</string>
     <string name="catalog_search_remote_hint">搜索 %1$s 全站…</string>
     <string name="catalog_search_local_hint">筛选 %1$s 库…</string>
@@ -556,6 +553,16 @@
     </plurals>
     <string name="catalog_play">开始游戏</string>
     <string name="msg_install_done">已安装 %1$s</string>
+    <string name="sources_feed_library">我的库</string>
+    <string name="sources_filter_all">全部</string>
+    <string name="sources_filter_installable">可直接安装</string>
+    <string name="sources_filter_installed">已安装</string>
+    <string name="sources_local_folder">本机文件夹（.exe）</string>
+    <string name="sources_local_folder_detail">从设备存储导入已解压的 Windows 游戏目录。</string>
+    <string name="sources_menu_account">账号与设置</string>
+    <string name="sources_menu_install_from">从 %1$s 安装</string>
+    <string name="sources_empty_guide">安装伴生插件 APK（itch.io、Steam、GOG、NAS 等）并在「管理来源」中启用，即可直接在这里浏览和安装游戏。</string>
+    <string name="sources_browse">浏览来源</string>
     <string name="btn_load_more">加载更多</string>
     <string name="catalog_no_install">这个插件只列出游戏，不能安装。</string>
     <string name="catalog_unsupported">不能安装：%1$s</string>

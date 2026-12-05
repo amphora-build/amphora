@@ -76,6 +76,7 @@ fun Screen(
     maxWidth: Dp = ContentMaxWidth,
     onBack: (() -> Unit)? = null,
     state: LazyListState = rememberLazyListState(),
+    header: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.(ScreenLayout) -> Unit,
 ) {
@@ -98,7 +99,7 @@ fun Screen(
             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         ) {
             item(key = "header", contentType = "header") {
-                ScreenHeader(title, overline, subtitle, onBack, actions)
+                if (header != null) header() else ScreenHeader(title, overline, subtitle, onBack, actions)
             }
             content(layout)
         }

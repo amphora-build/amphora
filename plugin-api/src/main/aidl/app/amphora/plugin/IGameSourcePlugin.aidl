@@ -42,4 +42,10 @@ interface IGameSourcePlugin {
      * Variants may be empty here; call getGame() for full build options.
      */
     CatalogPage searchGames(String query, @nullable String pageToken, int pageSize);
+
+    /**
+     * 9. Synchronous page of a plugin-declared feed from PluginInfo.feeds (<= 64 KB, pageSize <= 100);
+     * requires Capability.FEEDS. listGames() remains the user's own library.
+     */
+    CatalogPage listFeedGames(String feedId, @nullable String pageToken, int pageSize);
 }

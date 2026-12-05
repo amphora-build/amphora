@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="plugin_name">Amphora 测试插件</string>
+    <string name="feed_installable">可直接安装</string>
     <string name="setup_title">测试插件设置</string>
     <string name="setup_hint">请先在测试插件设置中批准此宿主。</string>
     <string name="setup_caller">宿主：%1$s</string>

@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable object LibraryGraph
 
-@Serializable object StoreGraph
+@Serializable object SourcesGraph
 
 @Serializable object SettingsGraph
 
@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable object LibraryRoute
 
-@Serializable object StoreRoute
+@Serializable object SourcesRoute
 
 @Serializable data class GameRoute(val id: String)
 

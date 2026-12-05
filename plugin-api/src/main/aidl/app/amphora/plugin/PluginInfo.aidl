@@ -1,6 +1,7 @@
 package app.amphora.plugin;
 
 import android.app.PendingIntent;
+import app.amphora.plugin.CatalogFeed;
 
 parcelable PluginInfo {
     const int STATE_READY = 0;
@@ -12,7 +13,7 @@ parcelable PluginInfo {
     String displayName;
     int apiVersion = 1;
     String implVersion;
-    /** Bitmask: CATALOG=1, INSTALL=2. */
+    /** Bitmask: CATALOG=1, INSTALL=2, SEARCH=4, FEEDS=8. */
     int capabilities = 0;
     /** STATE_READY | STATE_NEEDS_SETUP. */
     int state = 0;
@@ -22,4 +23,6 @@ parcelable PluginInfo {
     @nullable String setupHint;
     /** Started by the host in the foreground after verifying creatorUid == plugin UID. */
     @nullable PendingIntent setupIntent;
+    /** Optional browsable feeds when Capability.FEEDS is declared; may be empty or null. */
+    @nullable List<CatalogFeed> feeds;
 }

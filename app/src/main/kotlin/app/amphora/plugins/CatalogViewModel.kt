@@ -12,6 +12,7 @@ import app.amphora.Message
 import app.amphora.R
 import app.amphora.plugin.ArtworkKind
 import app.amphora.plugin.Capability
+import app.amphora.plugin.CatalogFeed
 import app.amphora.plugin.InstallState
 import app.amphora.plugin.PluginContract
 import app.amphora.plugin.PluginException
@@ -52,15 +53,32 @@ sealed interface CatalogConnection {
     data class Connected(val handshake: HandshakeResult) : CatalogConnection {
         val canInstall: Boolean get() = handshake.info.capabilities and Capability.INSTALL != 0
         val canSearch: Boolean get() = handshake.info.capabilities and Capability.SEARCH != 0
+        val canFeeds: Boolean get() = handshake.info.capabilities and Capability.FEEDS != 0
+        val feeds: List<CatalogFeed>
+            get() = if (canFeeds) {
+                handshake.info.feeds.orEmpty().filterNotNull().filter { !it.id.isNullOrBlank() }
+            } else {
+                emptyList()
+            }
     }
+}
+
+/** Host-side 3-state filter applied over any source catalog or feed. */
+enum class CatalogFilter {
+    All,
+    Installable,
+    Installed,
 }
 
 data class CatalogUi(
     val connection: CatalogConnection = CatalogConnection.Connecting,
+    /** Null = user's own library (`listGames`); non-null = plugin feed (`listFeedGames`). */
+    val selectedFeedId: String? = null,
+    val filter: CatalogFilter = CatalogFilter.All,
     val games: List<SourceGame> = emptyList(),
     /** Null once the last page is in. */
     val nextPageToken: String? = null,
-    /** At least one page arrived since the catalog was (re)loaded. */
+    /** At least one page arrived since the catalog/feed was (re)loaded. */
     val loaded: Boolean = false,
     val loading: Boolean = false,
     val pageError: String? = null,
@@ -76,16 +94,37 @@ data class CatalogUi(
     val isRemoteSearch: Boolean
         get() = (connection as? CatalogConnection.Connected)?.canSearch == true && trimmedQuery.length >= 2
 
-    val displayedGames: List<SourceGame>
-        get() = when {
-            isRemoteSearch -> searchResults
-            trimmedQuery.isEmpty() -> games
-            else -> games.filter { g ->
-                g.title.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
-                    g.developer.orEmpty().contains(trimmedQuery, ignoreCase = true) ||
-                    g.summary.orEmpty().contains(trimmedQuery, ignoreCase = true)
+    fun filteredGames(installs: CatalogInstalls): List<SourceGame> {
+        if (filter == CatalogFilter.Installed && !isRemoteSearch) {
+            val loadedById = (games + searchResults).associateBy { it.sourceGameId }
+            val installedItems = installs.managed.values.map { rec ->
+                loadedById[rec.sourceGameId] ?: SourceGame().apply {
+                    sourceGameId = rec.sourceGameId
+                    title = installs.sdkGameFor(rec.sourceGameId)?.title ?: rec.sourceGameId
+                    variants = emptyList()
+                }
+            }
+            return if (trimmedQuery.isEmpty()) {
+                installedItems
+            } else {
+                installedItems.filter { it.matchesQuery(trimmedQuery) }
             }
         }
+        val base = when {
+            isRemoteSearch -> searchResults
+            trimmedQuery.isEmpty() -> games
+            else -> games.filter { it.matchesQuery(trimmedQuery) }
+        }
+        return when (filter) {
+            CatalogFilter.All -> base
+            CatalogFilter.Installable -> base.filter { it.unsupportedReason == null }
+            CatalogFilter.Installed -> base.filter { installs.managed.containsKey(it.sourceGameId) }
+        }
+    }
+
+    private fun SourceGame.matchesQuery(q: String): Boolean = title.orEmpty().contains(q, ignoreCase = true) ||
+        developer.orEmpty().contains(q, ignoreCase = true) ||
+        summary.orEmpty().contains(q, ignoreCase = true)
 }
 
 /** The game whose details and variants the user is inspecting. */
@@ -130,6 +169,7 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     private var connectJob: Job? = null
     private var pageJob: Job? = null
     private var searchJob: Job? = null
+    private var userPickedFeed = false
     private val artworkLock = Any()
     private val artwork = LruCache<String, Artwork>(ARTWORK_CACHE_SIZE)
     private val notifiedDone = HashSet<String>()
@@ -189,7 +229,9 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         pageJob?.cancel()
         searchJob?.cancel()
         val preservedQuery = _ui.value.query
-        _ui.value = CatalogUi(query = preservedQuery)
+        val preservedFeed = _ui.value.selectedFeedId
+        val preservedFilter = _ui.value.filter
+        _ui.value = CatalogUi(query = preservedQuery, selectedFeedId = preservedFeed, filter = preservedFilter)
         connectJob =
             viewModelScope.launch {
                 val connected =
@@ -227,8 +269,32 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     }
 
     private fun onHandshake(handshake: HandshakeResult) {
-        _ui.update { it.copy(connection = CatalogConnection.Connected(handshake)) }
-        if (!handshake.needsSetup && !_ui.value.loaded) loadPage(null)
+        val conn = CatalogConnection.Connected(handshake)
+        val validFeed = _ui.value.selectedFeedId?.takeIf { id -> conn.feeds.any { it.id == id } }
+        _ui.update { it.copy(connection = conn, selectedFeedId = validFeed) }
+        if (!handshake.needsSetup && !_ui.value.loaded) loadPage(validFeed, null)
+    }
+
+    /** Switches between the user's own library (`null`) and a plugin-declared feed. */
+    fun selectFeed(feedId: String?) {
+        userPickedFeed = true
+        if (_ui.value.selectedFeedId == feedId && _ui.value.loaded) return
+        pageJob?.cancel()
+        _ui.update {
+            it.copy(
+                selectedFeedId = feedId,
+                games = emptyList(),
+                nextPageToken = null,
+                loaded = false,
+                loading = false,
+                pageError = null,
+            )
+        }
+        loadPage(feedId, null)
+    }
+
+    fun setFilter(filter: CatalogFilter) {
+        _ui.update { it.copy(filter = filter) }
     }
 
     /** Drops the loaded pages and starts again from the first (preserving the cover LruCache). */
@@ -240,10 +306,11 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
             runSearch(_ui.value.trimmedQuery, token = null, immediate = true)
             return
         }
+        val feed = _ui.value.selectedFeedId
         _ui.update {
             it.copy(games = emptyList(), nextPageToken = null, loaded = false, loading = false, pageError = null)
         }
-        loadPage(null)
+        loadPage(feed, null)
     }
 
     fun setQuery(value: String) {
@@ -253,8 +320,9 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         val trimmed = value.trim()
         if (!canSearch) {
             searchJob?.cancel()
-            // Local filter: pull remaining pages automatically so filtering covers the whole library.
-            if (trimmed.isNotEmpty() && state.nextPageToken != null && !state.loading) loadMore()
+            if (trimmed.isNotEmpty() && state.nextPageToken != null && !state.loading) {
+                drainRemainingPages()
+            }
             return
         }
         if (trimmed.length < 2) {
@@ -282,16 +350,17 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
 
     fun loadMore() {
         val state = _ui.value
+        if (state.filter == CatalogFilter.Installed && !state.isRemoteSearch) return
         if (state.isRemoteSearch) {
             if (state.searching || !state.searchLoaded || state.searchNextPageToken == null) return
             runSearch(state.trimmedQuery, token = state.searchNextPageToken, immediate = true)
             return
         }
         if (state.loading || !state.loaded || state.nextPageToken == null) return
-        loadPage(state.nextPageToken)
+        loadPage(state.selectedFeedId, state.nextPageToken)
     }
 
-    /** Retries the page that failed: search or catalog. */
+    /** Retries the page that failed: search or catalog/feed. */
     fun retryPage() {
         val current = session
         if (current == null || !current.isAlive) return connect()
@@ -303,8 +372,44 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
                 immediate = true,
             )
         } else {
-            loadPage(if (state.loaded) state.nextPageToken else null)
+            loadPage(state.selectedFeedId, if (state.loaded) state.nextPageToken else null)
         }
+    }
+
+    /** For plugins without `Capability.SEARCH`, finishes pulling remaining pages so local filtering is complete. */
+    private fun drainRemainingPages() {
+        val current = session ?: return
+        pageJob?.cancel()
+        val feedId = _ui.value.selectedFeedId
+        pageJob =
+            viewModelScope.launch {
+                var hops = 0
+                while (hops < MAX_DRAIN_PAGES) {
+                    val state = _ui.value
+                    val token = state.nextPageToken ?: break
+                    if (state.selectedFeedId != feedId || state.trimmedQuery.isEmpty()) break
+                    _ui.update { it.copy(loading = true, pageError = null) }
+                    try {
+                        val page = fetchPage(current, feedId, token)
+                        _ui.update { s ->
+                            val known = s.games.mapTo(HashSet()) { it.sourceGameId }
+                            val fresh = page.games.orEmpty().filterNotNull().filter { it.sourceGameId !in known }
+                            s.copy(
+                                games = s.games + fresh,
+                                nextPageToken = page.nextPageToken?.takeIf { it != token },
+                                loaded = true,
+                                loading = false,
+                            )
+                        }
+                        hops++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _ui.update { it.copy(loading = false, pageError = pluginErrorText(e)) }
+                        break
+                    }
+                }
+            }
     }
 
     private fun runSearch(query: String, token: String?, immediate: Boolean) {
@@ -348,16 +453,37 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
             }
     }
 
-    private fun loadPage(token: String?) {
+    private fun loadPage(feedId: String?, token: String?) {
         val current = session ?: return
         _ui.update { it.copy(loading = true, pageError = null) }
         pageJob =
             viewModelScope.launch {
                 try {
-                    val page = current.listGames(token, PluginContract.DEFAULT_PAGE_SIZE)
+                    val page = fetchPage(current, feedId, token)
+                    val freshRaw = page.games.orEmpty().filterNotNull()
+                    // Empty personal library on initial open: automatically switch to the plugin's first feed
+                    // so brand-new accounts immediately browse real playable games instead of an empty screen.
+                    val conn = _ui.value.connection as? CatalogConnection.Connected
+                    if (feedId == null && token == null && freshRaw.isEmpty() &&
+                        !userPickedFeed && conn != null && conn.feeds.isNotEmpty()
+                    ) {
+                        val firstFeed = conn.feeds.first().id
+                        _ui.update {
+                            it.copy(
+                                selectedFeedId = firstFeed,
+                                games = emptyList(),
+                                nextPageToken = null,
+                                loaded = false,
+                                loading = false,
+                            )
+                        }
+                        loadPage(firstFeed, null)
+                        return@launch
+                    }
                     _ui.update { state ->
+                        if (state.selectedFeedId != feedId) return@update state
                         val known = state.games.mapTo(HashSet()) { it.sourceGameId }
-                        val fresh = page.games.orEmpty().filterNotNull().filter { it.sourceGameId !in known }
+                        val fresh = freshRaw.filter { it.sourceGameId !in known }
                         state.copy(
                             games = state.games + fresh,
                             nextPageToken = page.nextPageToken?.takeIf { it != token },
@@ -371,6 +497,12 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
                     _ui.update { it.copy(loading = false, pageError = pluginErrorText(e)) }
                 }
             }
+    }
+
+    private suspend fun fetchPage(session: PluginSession, feedId: String?, token: String?) = if (feedId == null) {
+        session.listGames(token, PluginContract.DEFAULT_PAGE_SIZE)
+    } else {
+        session.listFeedGames(feedId, token, PluginContract.DEFAULT_PAGE_SIZE)
     }
 
     /** Fetches [game]'s details with all its variants; preserves [game] as preview while loading. */
@@ -419,8 +551,8 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         synchronized(artworkLock) { artwork.get(sourceGameId)?.bitmap }
 
     /**
-     * The cover of [sourceGameId], downsampled for a store grid card, or null when the plugin has
-     * none. Cached in an LRU cache across reloads and searches; misses are remembered too.
+     * The cover of [sourceGameId], downsampled for a grid card, or null when the plugin has none.
+     * Cached in an LRU cache across reloads, feed switches and searches; misses are remembered too.
      */
     suspend fun cover(sourceGameId: String): ImageBitmap? {
         synchronized(artworkLock) { artwork.get(sourceGameId) }?.let { return it.bitmap }
@@ -448,8 +580,9 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     private companion object {
         const val MAX_ARTWORK_BYTES = 8 * 1024 * 1024
         const val THUMB_PX = 512
-        const val ARTWORK_CACHE_SIZE = 96
+        const val ARTWORK_CACHE_SIZE = 128
         const val SEARCH_DEBOUNCE_MS = 350L
+        const val MAX_DRAIN_PAGES = 15
 
         fun decode(input: InputStream): ImageBitmap? {
             val out = ByteArrayOutputStream()

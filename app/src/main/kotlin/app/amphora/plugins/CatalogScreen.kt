@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,18 +38,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +69,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,6 +98,7 @@ import app.amphora.Message
 import app.amphora.R
 import app.amphora.plugin.SourceGame
 import app.amphora.plugin.host.ActiveInstall
+import app.amphora.plugin.host.DiscoveredPlugin
 import app.amphora.plugin.host.HandshakeResult
 import app.amphora.plugin.host.TrustStatus
 import app.amphora.sdk.session.LaunchTarget
@@ -104,6 +116,8 @@ import app.amphora.ui.components.EmptyState
 import app.amphora.ui.components.GameCover
 import app.amphora.ui.components.Hairline
 import app.amphora.ui.components.IconAction
+import app.amphora.ui.components.IconTile
+import app.amphora.ui.components.ListRow
 import app.amphora.ui.components.Panel
 import app.amphora.ui.components.ProgressTrack
 import app.amphora.ui.components.Readout
@@ -111,47 +125,40 @@ import app.amphora.ui.components.SectionHeader
 import app.amphora.ui.components.SectionLabel
 import app.amphora.ui.components.StatusDot
 import app.amphora.ui.components.StatusPill
-import app.amphora.ui.components.Tag
 import app.amphora.ui.components.Tone
 import app.amphora.ui.format.Formats
 import app.amphora.ui.theme.Amphora
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * First-class Store tab: shown in the Rail / BottomBar whenever at least one game source plugin is
- * enabled. With one enabled plugin it opens that catalog directly; with multiple it offers a clean
- * source switcher chip strip at the top.
+ * Permanent Sources tab: shows where games come from (remote plugin sources + local folder import).
+ * With zero enabled plugins it presents a clean landing page for local folder import and installed
+ * plugin management; with >=1 enabled plugins it opens the active source directly with an always-
+ * visible source switcher dropdown in the title.
  */
 @Composable
-fun StoreScreen(onOpenGame: (String) -> Unit, onOpenSources: () -> Unit) {
+fun SourcesScreen(
+    selectedPluginId: String?,
+    onSelectPlugin: (String?) -> Unit,
+    onOpenGame: (String) -> Unit,
+    onOpenLocalFolder: () -> Unit,
+    onOpenSources: () -> Unit,
+) {
     val graph = LocalAppGraph.current
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
     val enabled = remember(plugins) { plugins.filter { it.trust == TrustStatus.Enabled } }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeId = enabled.firstOrNull { it.pluginId == selectedPluginId }?.pluginId ?: enabled.firstOrNull()?.pluginId
 
-    val activeId = enabled.firstOrNull { it.pluginId == selectedId }?.pluginId ?: enabled.firstOrNull()?.pluginId
     LaunchedEffect(activeId) {
-        if (activeId != null && selectedId != activeId) selectedId = activeId
+        if (activeId != null && selectedPluginId != activeId) onSelectPlugin(activeId)
     }
 
     if (activeId == null) {
-        Screen(title = stringResource(R.string.tab_store), overline = "Store") {
-            item(key = "empty") {
-                Panel(Modifier.fillMaxWidth()) {
-                    EmptyState(
-                        Icons.Outlined.Extension,
-                        stringResource(R.string.plugins_empty_title),
-                        action = {
-                            AmphoraButton(
-                                stringResource(R.string.catalog_manage_sources),
-                                onOpenSources,
-                                kind = ButtonKind.Primary,
-                                icon = Icons.Outlined.Extension,
-                            )
-                        },
-                    )
-                }
-            }
-        }
+        EmptySourcesLanding(
+            discovered = plugins,
+            onOpenLocalFolder = onOpenLocalFolder,
+            onOpenSources = onOpenSources,
+        )
         return
     }
 
@@ -159,40 +166,88 @@ fun StoreScreen(onOpenGame: (String) -> Unit, onOpenSources: () -> Unit) {
         pluginId = activeId,
         onBack = null,
         onOpenGame = onOpenGame,
+        onOpenLocalFolder = onOpenLocalFolder,
         onOpenSources = onOpenSources,
-        sourceSwitcher = if (enabled.size > 1) {
-            {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    enabled.forEach { p ->
-                        Chip(
-                            label = p.displayName.ifBlank { p.pluginId },
-                            selected = p.pluginId == activeId,
-                            onClick = { selectedId = p.pluginId },
-                        )
-                    }
-                }
-            }
-        } else {
-            null
-        },
+        allPlugins = plugins,
+        onSelectPlugin = onSelectPlugin,
     )
 }
 
+@Composable
+private fun EmptySourcesLanding(
+    discovered: List<DiscoveredPlugin>,
+    onOpenLocalFolder: () -> Unit,
+    onOpenSources: () -> Unit,
+) {
+    val colors = Amphora.colors
+    Screen(
+        title = stringResource(R.string.tab_sources),
+        overline = "Sources",
+        actions = {
+            AmphoraButton(
+                stringResource(R.string.catalog_manage_sources),
+                onOpenSources,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Extension,
+            )
+        },
+    ) {
+        item(key = "local-folder") {
+            Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+                ListRow(
+                    title = stringResource(R.string.sources_local_folder),
+                    detail = stringResource(R.string.sources_local_folder_detail),
+                    leading = { IconTile(Icons.Outlined.Folder) },
+                    trailing = {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textFaint,
+                        )
+                    },
+                    onClick = onOpenLocalFolder,
+                )
+            }
+        }
+        item(key = "plugins-guide") {
+            Panel(Modifier.fillMaxWidth()) {
+                EmptyState(
+                    icon = Icons.Outlined.Extension,
+                    title = if (discovered.isNotEmpty()) {
+                        stringResource(R.string.plugins_section_installed)
+                    } else {
+                        stringResource(R.string.plugins_empty_title)
+                    },
+                    detail = stringResource(R.string.sources_empty_guide),
+                    action = {
+                        AmphoraButton(
+                            stringResource(R.string.catalog_manage_sources),
+                            onOpenSources,
+                            kind = ButtonKind.Primary,
+                            icon = Icons.Outlined.Extension,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
 /**
- * One enabled game source plugin: unified remote/local search, 3:4 cover grid, collapsible active
- * download bar, and a swipeable [AmphoraSideSheet] detail drawer with Play / Install / Browser CTA.
+ * One enabled game source plugin: ultra-compact 2-row header (source switcher dropdown + inline
+ * search + refresh; feed & filter chips + count), 4:3 cover grid with infinite scroll prefetch,
+ * collapsible active downloads bar, and a swipeable [AmphoraSideSheet] detail drawer.
  */
 @Composable
 fun CatalogScreen(
     pluginId: String,
     onBack: (() -> Unit)?,
     onOpenGame: (String) -> Unit,
+    onOpenLocalFolder: (() -> Unit)? = null,
     onOpenSources: (() -> Unit)? = null,
-    sourceSwitcher: (@Composable () -> Unit)? = null,
+    allPlugins: List<DiscoveredPlugin> = emptyList(),
+    onSelectPlugin: ((String) -> Unit)? = null,
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -202,6 +257,7 @@ fun CatalogScreen(
     val plugin by model.plugin.collectAsStateWithLifecycle()
     val installs by model.installs.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
     var installsExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -229,66 +285,65 @@ fun CatalogScreen(
     val info = connected?.handshake?.info
     val name = plugin?.displayName?.ifBlank { null } ?: info?.displayName ?: pluginId
     val ready = connected != null && !connected.handshake.needsSetup
+    val displayedGames = remember(ui, installs) { ui.filteredGames(installs) }
+    val hasNextPage = if (ui.isRemoteSearch) ui.searchNextPageToken != null else ui.nextPageToken != null
+    val isBusy = if (ui.isRemoteSearch) ui.searching else ui.loading
+
+    // True infinite scroll: prefetch the next page automatically when within 2 rows of the bottom.
+    LaunchedEffect(listState, ui.isRemoteSearch, ui.selectedFeedId, ui.filter, hasNextPage) {
+        if (!hasNextPage || ui.filter == CatalogFilter.Installed) return@LaunchedEffect
+        snapshotFlow {
+            val infoLayout = listState.layoutInfo
+            val last = infoLayout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            last to infoLayout.totalItemsCount
+        }.distinctUntilChanged().collect { (last, total) ->
+            if (total > 0 && last >= total - 3) {
+                model.loadMore()
+            }
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideScreen = maxWidth >= 600.dp
 
         Screen(
             title = name,
-            overline = "Store",
-            subtitle = info?.accountName?.let { stringResource(R.string.catalog_account, it) } ?: plugin?.packageName,
             onBack = onBack,
-            actions = {
-                val intent = info?.setupIntent
-                if (intent != null && ready) {
-                    AmphoraButton(
-                        stringResource(R.string.btn_setup),
-                        { openSetup(intent) },
-                        kind = ButtonKind.Secondary,
-                        size = ButtonSize.Compact,
-                        icon = Icons.Outlined.Settings,
-                    )
-                }
-                if (onOpenSources != null) {
-                    AmphoraButton(
-                        stringResource(R.string.catalog_manage_sources),
-                        onOpenSources,
-                        kind = ButtonKind.Secondary,
-                        size = ButtonSize.Compact,
-                        icon = Icons.Outlined.Extension,
-                    )
-                }
-                AmphoraButton(
-                    stringResource(R.string.btn_refresh),
-                    { if (ready) model.reload() else model.connect() },
-                    kind = ButtonKind.Secondary,
-                    size = ButtonSize.Compact,
-                    icon = Icons.Outlined.Refresh,
-                    enabled = !ui.loading && !ui.searching && ui.connection != CatalogConnection.Connecting,
+            state = listState,
+            header = {
+                CompactSourcesHeader(
+                    sourceName = name,
+                    accountName = info?.accountName,
+                    onBack = onBack,
+                    allPlugins = allPlugins,
+                    activePluginId = pluginId,
+                    setupIntent = if (ready) info?.setupIntent else null,
+                    onSelectPlugin = onSelectPlugin,
+                    onOpenSetup = openSetup,
+                    onOpenLocalFolder = onOpenLocalFolder,
+                    onOpenSources = onOpenSources,
+                    ready = ready,
+                    canSearch = connected?.canSearch == true,
+                    query = ui.query,
+                    onQuery = model::setQuery,
+                    onSubmitSearch = model::submitSearch,
+                    refreshing = isBusy || ui.connection == CatalogConnection.Connecting,
+                    onRefresh = { if (ready) model.reload() else model.connect() },
+                    feeds = connected?.feeds.orEmpty(),
+                    selectedFeedId = ui.selectedFeedId,
+                    onSelectFeed = model::selectFeed,
+                    filter = ui.filter,
+                    onSelectFilter = model::setFilter,
+                    isRemoteSearch = ui.isRemoteSearch,
+                    countText = if ((if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded) && ready) {
+                        displayedGames.size.toString() +
+                            if (hasNextPage && ui.filter != CatalogFilter.Installed) "+" else ""
+                    } else {
+                        null
+                    },
                 )
             },
         ) { layout ->
-            if (sourceSwitcher != null) {
-                item(key = "sources-switcher") { sourceSwitcher() }
-            }
-            if (ready) {
-                item(key = "search-bar") {
-                    CatalogSearchField(
-                        query = ui.query,
-                        placeholder = stringResource(
-                            if (connected.canSearch) {
-                                R.string.catalog_search_remote_hint
-                            } else {
-                                R.string.catalog_search_local_hint
-                            },
-                            name,
-                        ),
-                        onQuery = model::setQuery,
-                        onSubmit = model::submitSearch,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
             val active = installs.installs
             if (active.isNotEmpty()) {
                 item(key = "installs") {
@@ -334,7 +389,7 @@ fun CatalogScreen(
                     if (connection.handshake.needsSetup) {
                         item(key = "state") { NeedsSetup(connection.handshake, openSetup) }
                     } else {
-                        catalogGrid(layout, ui, installs, connection.canInstall, model)
+                        catalogGrid(layout, ui, displayedGames, installs, connection.canInstall, model)
                     }
             }
         }
@@ -372,6 +427,351 @@ fun CatalogScreen(
     }
 }
 
+/**
+ * Ultra-compact 2-row Sources header:
+ * - Row 1 (48dp): permanent source switcher pill (`itch.io ▾`) + elastic search field + refresh
+ * - Row 2 (36dp): horizontal feed & filter chips + right-aligned live count
+ */
+@Composable
+private fun CompactSourcesHeader(
+    sourceName: String,
+    accountName: String?,
+    onBack: (() -> Unit)?,
+    allPlugins: List<DiscoveredPlugin>,
+    activePluginId: String,
+    setupIntent: PendingIntent?,
+    onSelectPlugin: ((String) -> Unit)?,
+    onOpenSetup: (PendingIntent) -> Unit,
+    onOpenLocalFolder: (() -> Unit)?,
+    onOpenSources: (() -> Unit)?,
+    ready: Boolean,
+    canSearch: Boolean,
+    query: String,
+    onQuery: (String) -> Unit,
+    onSubmitSearch: () -> Unit,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    feeds: List<app.amphora.plugin.CatalogFeed>,
+    selectedFeedId: String?,
+    onSelectFeed: (String?) -> Unit,
+    filter: CatalogFilter,
+    onSelectFilter: (CatalogFilter) -> Unit,
+    isRemoteSearch: Boolean,
+    countText: String?,
+) {
+    val colors = Amphora.colors
+    var menuOpen by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable(activePluginId) { mutableStateOf(false) }
+    val enabledPlugins = remember(allPlugins) { allPlugins.filter { it.trust == TrustStatus.Enabled } }
+    val pendingPlugins = remember(allPlugins) { allPlugins.filter { it.trust == TrustStatus.Available } }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Row 1: Source switcher + Search + Refresh
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val inlineSearch = maxWidth >= 420.dp
+            if (!inlineSearch && searchExpanded && ready) {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconAction(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        stringResource(R.string.nav_back),
+                        onClick = {
+                            searchExpanded = false
+                            if (query.isNotEmpty()) onQuery("")
+                        },
+                    )
+                    CatalogSearchField(
+                        query = query,
+                        placeholder = stringResource(
+                            if (canSearch) {
+                                R.string.catalog_search_remote_hint
+                            } else {
+                                R.string.catalog_search_local_hint
+                            },
+                            sourceName,
+                        ),
+                        onQuery = onQuery,
+                        onSubmit = onSubmitSearch,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (onBack != null) {
+                        IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                    }
+                    Box {
+                        val pillShape = RoundedCornerShape(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(colors.surface)
+                                .border(1.dp, colors.hairlineStrong, pillShape)
+                                .clickable { menuOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                sourceName,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.text,
+                                maxLines = 1,
+                            )
+                            Icon(
+                                Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            containerColor = colors.surfaceRaised,
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            if (enabledPlugins.isNotEmpty() && onSelectPlugin != null) {
+                                enabledPlugins.forEach { p ->
+                                    val isActive = p.pluginId == activePluginId
+                                    val label = p.displayName.ifBlank { p.pluginId }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    label,
+                                                    color = if (isActive) colors.accent else colors.text,
+                                                    fontWeight = if (isActive) {
+                                                        FontWeight.SemiBold
+                                                    } else {
+                                                        FontWeight.Normal
+                                                    },
+                                                )
+                                                if (isActive && !accountName.isNullOrBlank()) {
+                                                    Text(
+                                                        accountName,
+                                                        style = Amphora.type.monoSmall,
+                                                        color = colors.textMuted,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            if (isActive) {
+                                                Icon(
+                                                    Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.accent,
+                                                )
+                                            } else {
+                                                Spacer(Modifier.size(20.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            onSelectPlugin(p.pluginId)
+                                        },
+                                    )
+                                }
+                            } else if (!accountName.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(R.string.catalog_account, accountName),
+                                            style = Amphora.type.monoSmall,
+                                            color = colors.textMuted,
+                                        )
+                                    },
+                                    onClick = { menuOpen = false },
+                                )
+                            }
+                            if (setupIntent != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sources_menu_account), color = colors.text) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Settings,
+                                            contentDescription = null,
+                                            tint = colors.textMuted,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onOpenSetup(setupIntent)
+                                    },
+                                )
+                            }
+                            if (pendingPlugins.isNotEmpty() && onOpenSources != null) {
+                                HorizontalDivider(color = colors.hairline)
+                                pendingPlugins.forEach { p ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            val name = p.displayName.ifBlank { p.pluginId }
+                                            Text(
+                                                "$name · ${stringResource(R.string.pill_available)}",
+                                                color = colors.textMuted,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.Extension,
+                                                contentDescription = null,
+                                                tint = colors.textFaint,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            onOpenSources()
+                                        },
+                                    )
+                                }
+                            }
+                            if (onOpenLocalFolder != null || onOpenSources != null) {
+                                HorizontalDivider(color = colors.hairline)
+                            }
+                            if (onOpenLocalFolder != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sources_local_folder), color = colors.text) },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = colors.textMuted)
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onOpenLocalFolder()
+                                    },
+                                )
+                            }
+                            if (onOpenSources != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.catalog_manage_sources), color = colors.text)
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Extension,
+                                            contentDescription = null,
+                                            tint = colors.textMuted,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onOpenSources()
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (ready && inlineSearch) {
+                        CatalogSearchField(
+                            query = query,
+                            placeholder = stringResource(
+                                if (canSearch) {
+                                    R.string.catalog_search_remote_hint
+                                } else {
+                                    R.string.catalog_search_local_hint
+                                },
+                                sourceName,
+                            ),
+                            onQuery = onQuery,
+                            onSubmit = onSubmitSearch,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                        if (ready) {
+                            IconAction(
+                                Icons.Outlined.Search,
+                                stringResource(R.string.catalog_section_search_results),
+                                onClick = { searchExpanded = true },
+                            )
+                        }
+                    }
+
+                    IconAction(
+                        Icons.Outlined.Refresh,
+                        stringResource(R.string.btn_refresh),
+                        onClick = { if (!refreshing) onRefresh() },
+                    )
+                }
+            }
+        }
+
+        // Row 2: Feeds + Filter chips + Live count
+        if (ready) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!isRemoteSearch && feeds.isNotEmpty()) {
+                        Chip(
+                            label = stringResource(R.string.sources_feed_library),
+                            selected = selectedFeedId == null && filter != CatalogFilter.Installed,
+                            onClick = {
+                                if (filter == CatalogFilter.Installed) onSelectFilter(CatalogFilter.All)
+                                onSelectFeed(null)
+                            },
+                        )
+                        feeds.forEach { feed ->
+                            Chip(
+                                label = feed.label?.ifBlank { null } ?: feed.id,
+                                selected = selectedFeedId == feed.id && filter != CatalogFilter.Installed,
+                                onClick = {
+                                    if (filter == CatalogFilter.Installed) onSelectFilter(CatalogFilter.All)
+                                    onSelectFeed(feed.id)
+                                },
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .padding(horizontal = 2.dp)
+                                .width(1.dp)
+                                .height(18.dp)
+                                .background(colors.hairlineStrong),
+                        )
+                    }
+                    Chip(
+                        label = stringResource(R.string.sources_filter_all),
+                        selected = filter == CatalogFilter.All,
+                        onClick = { onSelectFilter(CatalogFilter.All) },
+                    )
+                    Chip(
+                        label = stringResource(R.string.sources_filter_installable),
+                        selected = filter == CatalogFilter.Installable,
+                        onClick = { onSelectFilter(CatalogFilter.Installable) },
+                    )
+                    Chip(
+                        label = stringResource(R.string.sources_filter_installed),
+                        selected = filter == CatalogFilter.Installed,
+                        onClick = { onSelectFilter(CatalogFilter.Installed) },
+                    )
+                }
+                if (countText != null) {
+                    Text(
+                        countText,
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CatalogSearchField(
     query: String,
@@ -384,7 +784,7 @@ private fun CatalogSearchField(
     val shape = MaterialTheme.shapes.small
     Row(
         modifier = modifier
-            .height(36.dp)
+            .height(38.dp)
             .clip(shape)
             .background(colors.surfaceSunken)
             .border(1.dp, if (query.isNotEmpty()) colors.accent.copy(alpha = 0.45f) else colors.hairline, shape)
@@ -578,32 +978,24 @@ private fun NeedsSetup(handshake: HandshakeResult, onSetup: (PendingIntent) -> U
 private fun LazyListScope.catalogGrid(
     layout: ScreenLayout,
     ui: CatalogUi,
+    games: List<SourceGame>,
     installs: CatalogInstalls,
     canInstall: Boolean,
     model: CatalogViewModel,
 ) {
-    val games = ui.displayedGames
     val isSearch = ui.isRemoteSearch
     val isBusy = if (isSearch) ui.searching else ui.loading
     val isLoaded = if (isSearch) ui.searchLoaded else ui.loaded
     val nextToken = if (isSearch) ui.searchNextPageToken else ui.nextPageToken
     val err = if (isSearch) ui.searchError else ui.pageError
 
-    item(key = "catalog-header") {
-        SectionHeader(
-            stringResource(if (isSearch) R.string.catalog_section_search_results else R.string.catalog_section_games),
-            tag = if (isSearch) "Search" else "Catalog",
-        ) {
-            if (isLoaded) Tag(games.size.toString() + if (nextToken != null) "+" else "")
-        }
-    }
     if (isLoaded && games.isEmpty() && err == null && !isBusy) {
         item(key = "catalog-empty") {
             Panel(Modifier.fillMaxWidth()) {
                 EmptyState(
                     Icons.Outlined.SportsEsports,
                     stringResource(
-                        if (ui.trimmedQuery.isNotEmpty()) {
+                        if (ui.trimmedQuery.isNotEmpty() || ui.filter != CatalogFilter.All) {
                             R.string.catalog_search_empty
                         } else {
                             R.string.catalog_empty_title
@@ -652,8 +1044,8 @@ private fun LazyListScope.catalogGrid(
                         icon = Icons.Outlined.Refresh,
                     )
                 }
-                nextToken != null ->
-                    AmphoraButton(stringResource(R.string.btn_load_more), model::loadMore, kind = ButtonKind.Secondary)
+                nextToken != null && ui.filter != CatalogFilter.Installed ->
+                    AmphoraButton(stringResource(R.string.btn_load_more), model::loadMore, kind = ButtonKind.Ghost)
             }
             if (!canInstall && isLoaded) {
                 Spacer(Modifier.height(8.dp))
@@ -794,10 +1186,6 @@ private fun StoreGameCard(
     }
 }
 
-/**
- * Landscape-friendly 4:3 store cover (matching itch.io 630x500 and desktop store art without
- * slicing edge-to-edge logos), falling back to [GameCover]'s matte monogram when artwork is absent.
- */
 @Composable
 private fun StoreCover(
     seed: String,
@@ -891,7 +1279,6 @@ private fun GameDetailSheetContent(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
@@ -921,7 +1308,6 @@ private fun GameDetailSheetContent(
 
         Spacer(Modifier.height(14.dp))
 
-        // Scrollable body
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1028,7 +1414,6 @@ private fun GameDetailSheetContent(
         Hairline()
         Spacer(Modifier.height(12.dp))
 
-        // Fixed bottom CTA bar
         val storeUrl = shown?.storeUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         when {
             active != null -> {

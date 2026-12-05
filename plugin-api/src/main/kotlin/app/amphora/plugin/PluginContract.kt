@@ -55,6 +55,9 @@ public object Capability {
 
     /** `searchGames` (remote store/catalog search). */
     public const val SEARCH: Int = 4
+
+    /** `listFeedGames` (plugin-declared browsable feeds in [PluginInfo.feeds]). */
+    public const val FEEDS: Int = 8
 }
 
 /** `action` values of `IGameSourcePlugin.controlInstall`. */

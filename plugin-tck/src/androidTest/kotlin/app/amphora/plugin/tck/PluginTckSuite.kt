@@ -112,7 +112,8 @@ class PluginTckSuite {
         assertEquals(
             "Unknown capability bits",
             0,
-            info.capabilities and (Capability.CATALOG or Capability.INSTALL or Capability.SEARCH).inv(),
+            info.capabilities and
+                (Capability.CATALOG or Capability.INSTALL or Capability.SEARCH or Capability.FEEDS).inv(),
         )
         assertTrue(info.state == PluginInfo.STATE_READY || info.state == PluginInfo.STATE_NEEDS_SETUP)
         if (info.state ==

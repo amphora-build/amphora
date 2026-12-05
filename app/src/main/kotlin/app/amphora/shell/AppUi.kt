@@ -37,9 +37,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,14 +102,13 @@ import app.amphora.nav.PluginCatalogRoute
 import app.amphora.nav.PluginsRoute
 import app.amphora.nav.SettingsGraph
 import app.amphora.nav.SettingsRoute
-import app.amphora.nav.StoreGraph
-import app.amphora.nav.StoreRoute
+import app.amphora.nav.SourcesGraph
+import app.amphora.nav.SourcesRoute
 import app.amphora.nav.SystemGraph
 import app.amphora.nav.SystemRoute
-import app.amphora.plugin.host.TrustStatus
 import app.amphora.plugins.CatalogScreen
 import app.amphora.plugins.PluginsScreen
-import app.amphora.plugins.StoreScreen
+import app.amphora.plugins.SourcesScreen
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.session.SessionState
 import app.amphora.settings.SettingsScreen
@@ -125,7 +124,7 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any) {
     Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph),
-    Store(R.string.tab_store, Icons.Outlined.Storefront, StoreGraph),
+    Sources(R.string.tab_sources, Icons.Outlined.Explore, SourcesGraph),
     Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph),
     System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph),
 }
@@ -134,7 +133,7 @@ private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, 
 private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destination ->
     when {
         destination.hasRoute<LibraryGraph>() -> Tab.Library
-        destination.hasRoute<StoreGraph>() -> Tab.Store
+        destination.hasRoute<SourcesGraph>() -> Tab.Sources
         destination.hasRoute<SettingsGraph>() -> Tab.Settings
         destination.hasRoute<SystemGraph>() -> Tab.System
         else -> null
@@ -169,16 +168,8 @@ fun AmphoraAppUi() {
     var lastTab by rememberSaveable { mutableStateOf(Tab.Library) }
     LaunchedEffect(current) { if (current != null) lastTab = current }
     val selected = current ?: lastTab
-    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
-    val hasEnabledSources = remember(plugins) { plugins.any { it.trust == TrustStatus.Enabled } }
-    val visibleTabs = remember(hasEnabledSources) {
-        if (hasEnabledSources) Tab.entries else Tab.entries.filterNot { it == Tab.Store }
-    }
-    LaunchedEffect(hasEnabledSources, selected) {
-        if (!hasEnabledSources && selected == Tab.Store) {
-            nav.openTab(Tab.Library)
-        }
-    }
+    var selectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    val visibleTabs = Tab.entries
     val onTab: (Tab) -> Unit = { tab -> nav.openTab(tab) }
 
     val messages: @Composable (Modifier) -> Unit = { modifier ->
@@ -220,7 +211,11 @@ fun AmphoraAppUi() {
                                     bottom = system.calculateBottomPadding(),
                                 ),
                             ) {
-                                AppNavHost(nav)
+                                AppNavHost(
+                                    nav = nav,
+                                    selectedSourceId = selectedSourceId,
+                                    onSelectSource = { selectedSourceId = it },
+                                )
                             }
                             messages(
                                 Modifier
@@ -234,7 +229,13 @@ fun AmphoraAppUi() {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             // The bottom bar takes the navigation bar inset.
-                            ScreenInsets(PaddingValues(top = system.calculateTopPadding())) { AppNavHost(nav) }
+                            ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
+                                AppNavHost(
+                                    nav = nav,
+                                    selectedSourceId = selectedSourceId,
+                                    onSelectSource = { selectedSourceId = it },
+                                )
+                            }
                             messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
                         }
                         BottomBar(visibleTabs, selected, onTab)
@@ -255,7 +256,7 @@ private fun NavHostController.openTab(tab: Tab) {
 }
 
 @Composable
-private fun AppNavHost(nav: NavHostController) {
+private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSelectSource: (String?) -> Unit) {
     NavHost(
         navController = nav,
         startDestination = LibraryGraph,
@@ -269,6 +270,14 @@ private fun AppNavHost(nav: NavHostController) {
                 LibraryScreen(
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                     onAddGame = { nav.navigate(AddGameRoute) },
+                    onOpenSource = { pluginId ->
+                        onSelectSource(pluginId)
+                        nav.openTab(Tab.Sources)
+                    },
+                    onOpenSourcesManager = {
+                        nav.openTab(Tab.Sources)
+                        nav.navigate(PluginsRoute)
+                    },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                 )
             }
@@ -293,10 +302,32 @@ private fun AppNavHost(nav: NavHostController) {
                 )
             }
         }
-        navigation<StoreGraph>(startDestination = StoreRoute) {
-            composable<StoreRoute> {
-                StoreScreen(
+        navigation<SourcesGraph>(startDestination = SourcesRoute) {
+            composable<SourcesRoute> {
+                SourcesScreen(
+                    selectedPluginId = selectedSourceId,
+                    onSelectPlugin = onSelectSource,
                     onOpenGame = { nav.navigate(GameRoute(it)) },
+                    onOpenLocalFolder = { nav.navigate(AddGameRoute) },
+                    onOpenSources = { nav.navigate(PluginsRoute) },
+                )
+            }
+            composable<PluginsRoute> {
+                PluginsScreen(
+                    onBack = nav::popBackStack,
+                    onOpenCatalog = { pluginId ->
+                        onSelectSource(pluginId)
+                        nav.popBackStack()
+                    },
+                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                )
+            }
+            composable<PluginCatalogRoute> { entry ->
+                CatalogScreen(
+                    pluginId = entry.toRoute<PluginCatalogRoute>().pluginId,
+                    onBack = nav::popBackStack,
+                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                    onOpenLocalFolder = { nav.navigate(AddGameRoute) },
                     onOpenSources = { nav.navigate(PluginsRoute) },
                 )
             }
@@ -306,20 +337,12 @@ private fun AppNavHost(nav: NavHostController) {
         }
         navigation<SystemGraph>(startDestination = SystemRoute) {
             composable<SystemRoute> {
-                SystemScreen(onOpenLogs = { nav.navigate(LogsRoute) }, onOpenSources = { nav.navigate(PluginsRoute) })
-            }
-            composable<PluginsRoute> {
-                PluginsScreen(
-                    onBack = nav::popBackStack,
-                    onOpenCatalog = { nav.navigate(PluginCatalogRoute(it)) },
-                    onOpenGame = { nav.navigate(GameRoute(it)) },
-                )
-            }
-            composable<PluginCatalogRoute> { entry ->
-                CatalogScreen(
-                    pluginId = entry.toRoute<PluginCatalogRoute>().pluginId,
-                    onBack = nav::popBackStack,
-                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                SystemScreen(
+                    onOpenLogs = { nav.navigate(LogsRoute) },
+                    onOpenSources = {
+                        nav.openTab(Tab.Sources)
+                        nav.navigate(PluginsRoute)
+                    },
                 )
             }
         }

@@ -402,6 +402,13 @@ class PluginHostOrchestrationTest {
         assertTrue(session.supportsSearch)
         session.searchGames("celeste", pageToken = "2", pageSize = 500)
         assertEquals("search(celeste,2,${PluginContract.MAX_PAGE_SIZE})", plugin.calls.last())
+
+        assertTrue(session.feeds.isEmpty())
+        assertThrows(UnsupportedCapabilityException::class.java) { runBlocking { session.listFeedGames("free") } }
+        plugin.capabilities = Capability.CATALOG or Capability.INSTALL or Capability.FEEDS
+        session.handshake()
+        session.listFeedGames("free", pageToken = "3", pageSize = 500)
+        assertEquals("feed(free,3,${PluginContract.MAX_PAGE_SIZE})", plugin.calls.last())
     }
 
     @Test

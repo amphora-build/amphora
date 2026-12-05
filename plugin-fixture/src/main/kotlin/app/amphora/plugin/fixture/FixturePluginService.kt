@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.ParcelFileDescriptor
 import app.amphora.plugin.ArtworkKind
 import app.amphora.plugin.Capability
+import app.amphora.plugin.CatalogFeed
 import app.amphora.plugin.CatalogPage
 import app.amphora.plugin.FileBroker
 import app.amphora.plugin.GameSourcePluginService
@@ -31,7 +32,7 @@ class FixturePluginService : GameSourcePluginService() {
     override val pluginId = "app.amphora.fixture"
     override val displayName: String get() = getString(R.string.plugin_name)
     override val implVersion: String by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "0" }
-    override val capabilities = Capability.CATALOG or Capability.INSTALL
+    override val capabilities = Capability.CATALOG or Capability.INSTALL or Capability.FEEDS
 
     private val settings by lazy { FixtureSettings(this) }
     private val installer by lazy { installer(applicationContext) }
@@ -49,10 +50,24 @@ class FixturePluginService : GameSourcePluginService() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        feeds = listOf(
+            CatalogFeed().apply {
+                id = FEED_INSTALLABLE
+                label = getString(R.string.feed_installable)
+            },
+        )
     }
 
     override fun onListGames(callerUid: Int, pageToken: String?, pageSize: Int): CatalogPage =
         FixtureCatalog.page(games(callerUid), pageToken, pageSize)
+
+    override fun onListFeedGames(callerUid: Int, feedId: String, pageToken: String?, pageSize: Int): CatalogPage {
+        val list = when (feedId) {
+            FEED_INSTALLABLE -> games(callerUid).filter { it.unsupportedReason == null }
+            else -> fail(PluginError.CODE_NOT_FOUND, R.string.error_unknown_game)
+        }
+        return FixtureCatalog.page(list, pageToken, pageSize)
+    }
 
     override fun onGetGame(callerUid: Int, sourceGameId: String): SourceGame? =
         games(callerUid).find { it.id == sourceGameId }?.detail()
@@ -107,6 +122,7 @@ class FixturePluginService : GameSourcePluginService() {
     private fun fail(code: Int, message: Int): Nothing = throw PluginException(pluginError(code, getString(message)))
 
     private companion object {
+        const val FEED_INSTALLABLE = "installable"
         const val HTTP_TIMEOUT_MS = 5_000
         const val ARTWORK_CHUNK = 8 * 1024
         val COVER = png(0x3D7EFFFF)

@@ -3,6 +3,7 @@ package app.amphora.plugin.host
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import app.amphora.plugin.Capability
+import app.amphora.plugin.CatalogFeed
 import app.amphora.plugin.CatalogPage
 import app.amphora.plugin.IGameSourcePlugin
 import app.amphora.plugin.PluginContract
@@ -74,6 +75,36 @@ public class PluginSession internal constructor(
 
     /** Whether the plugin declared [Capability.SEARCH]. */
     public val supportsSearch: Boolean get() = (_state.value.info.capabilities and Capability.SEARCH) != 0
+
+    /** Browsable feeds declared by the plugin when [Capability.FEEDS] is set. */
+    public val feeds: List<CatalogFeed>
+        get() = if ((_state.value.info.capabilities and Capability.FEEDS) != 0) {
+            _state.value.info.feeds.orEmpty().filterNotNull().filter { !it.id.isNullOrBlank() }
+        } else {
+            emptyList()
+        }
+
+    /**
+     * One page of a declared feed. Requires [Capability.FEEDS]; [pageSize] is clamped to
+     * `1..MAX_PAGE_SIZE` and pages exceeding `MAX_PAGE_BYTES` (64 KB) are rejected with `CODE_CORRUPT`.
+     */
+    public suspend fun listFeedGames(
+        feedId: String,
+        pageToken: String? = null,
+        pageSize: Int = PluginContract.DEFAULT_PAGE_SIZE,
+    ): CatalogPage {
+        requireCapability(Capability.FEEDS)
+        val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
+        val page = dataCall { it.listFeedGames(feedId, pageToken, size) }
+        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+            ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
+        ) {
+            throw PluginException(
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized feed page"),
+            )
+        }
+        return page
+    }
 
     /**
      * One search result page. Requires [Capability.SEARCH]; [pageSize] is clamped to

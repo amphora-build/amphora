@@ -56,6 +56,14 @@ public abstract class GameSourcePluginService : Service() {
     protected open fun onSearchGames(callerUid: Int, query: String, pageToken: String?, pageSize: Int): CatalogPage =
         unsupported()
 
+    /** One page of a feed listed in `PluginInfo.feeds` (requires [Capability.FEEDS]). */
+    protected open fun onListFeedGames(
+        callerUid: Int,
+        feedId: String,
+        pageToken: String?,
+        pageSize: Int,
+    ): CatalogPage = unsupported()
+
     /** Details with all variants, or null for an unknown id. */
     protected open fun onGetGame(callerUid: Int, sourceGameId: String): SourceGame? = unsupported()
 
@@ -223,6 +231,11 @@ public abstract class GameSourcePluginService : Service() {
             override fun searchGames(query: String, pageToken: String?, pageSize: Int): CatalogPage = call { uid ->
                 require(pageSize >= 1) { "pageSize must be >= 1, was $pageSize" }
                 onSearchGames(uid, query, pageToken, pageSize.coerceAtMost(PluginContract.MAX_PAGE_SIZE))
+            }
+
+            override fun listFeedGames(feedId: String, pageToken: String?, pageSize: Int): CatalogPage = call { uid ->
+                require(pageSize >= 1) { "pageSize must be >= 1, was $pageSize" }
+                onListFeedGames(uid, feedId, pageToken, pageSize.coerceAtMost(PluginContract.MAX_PAGE_SIZE))
             }
         }
 }

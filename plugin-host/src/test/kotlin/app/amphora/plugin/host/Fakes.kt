@@ -184,6 +184,9 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     override fun searchGames(query: String, pageToken: String?, pageSize: Int): CatalogPage =
         data("search($query,$pageToken,$pageSize)") { page }
 
+    override fun listFeedGames(feedId: String, pageToken: String?, pageSize: Int): CatalogPage =
+        data("feed($feedId,$pageToken,$pageSize)") { page }
+
     override fun getGame(sourceGameId: String): SourceGame? = data("get($sourceGameId)") { null }
 
     override fun openArtwork(sourceGameId: String, kind: String): ParcelFileDescriptor? =

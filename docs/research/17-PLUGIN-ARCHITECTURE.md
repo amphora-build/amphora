@@ -21,7 +21,8 @@ Android 跨进程协议 5 年后腐烂，99% 不是功能不够，而是**进程
    - `startInstall(req, sink, cb)` — **收敛语义**：新装 / 差分更新 / 校验修复三合一幂等入口（删掉 `checkUpdate`；宿主保存并回传 `installedToken`，插件对已装游戏零持久状态）；
    - `attachInstall(installId, sink, cb)` — 重放当前进度**或终态**（防止宿主死亡期间错过 `DONE`/`FAILED`，删掉 `getInstallState`）；
    - `controlInstall(installId, action)` — `PAUSE | RESUME | CANCEL | FORGET`（目录归宿主删，插件只需 `FORGET` 清日志，删掉 `uninstall`）；
-   - `searchGames(query, pageToken, pageSize)` — 可选远程全站搜索（`Capability.SEARCH = 4`；未声明该能力位时宿主同一搜索框自动退回本地库内筛选）。`SourceGame` 另带 `@nullable summary`（简介）与 `@nullable storeUrl`（浏览器查看/购买链接）。
+   - `searchGames(query, pageToken, pageSize)` — 可选远程全站搜索（`Capability.SEARCH = 4`；未声明该能力位时宿主同一搜索框自动退回本地库内筛选）；
+   - `listFeedGames(feedId, pageToken, pageSize)` — 可选多页频道浏览（`Capability.FEEDS = 8`，频道清单在 `PluginInfo.feeds` 声明，使 `listGames` 保持纯净的"我的库"语义）。`SourceGame` 另带 `@nullable summary`（简介）与 `@nullable storeUrl`（浏览器查看/购买链接）。
 4. **零 `Bundle extras`**：传输采用 **AIDL 接口 + 结构化（structured）AIDL Parcelable**（带长度前缀，方法与字段**只追加不删改不重排**）。**所有 DTO 均不带 `Bundle extras/options/filter`**——结构化 AIDL 本身即可安全追加类型字段，`Bundle` 只是多余的第二套扩展机制与跨进程反序列化攻击面。
 5. **严守 D1：`1.0` 只冻结 `handshake + CATALOG + INSTALL`**：`LAUNCH_PREPARE`（Epic 瞬时 exchange code）、`CLOUD_SYNC`、`REDIST_HINTS` 与模式 B（`OWN_MEDIA_DIR`）全部延至真有消费者的 `1.1` 再以追加方法 + 新能力位引入（§六.3 给出无状态演进蓝图）。
 6. **零拷贝文件交接（`IFileBroker`）**：游戏目录归宿主所有（默认 app-private `files/amphora/games/<pluginId>/<gameId>/`，直走 ext4/f2fs 无 FUSE 损耗；可选 `/sdcard/Amphora/Games`），插件经 `IFileBroker.open(relPath, mode)` 拿 `ParcelFileDescriptor` 直接 `pwrite`——**零拷贝、插件零存储权限、宿主零新增权限**。两条硬语义：
@@ -233,7 +234,7 @@ parcelable PluginInfo {
     String displayName;
     int apiVersion = 1;
     String implVersion;
-    int capabilities = 0;             // 位掩码：CATALOG=1, INSTALL=2（1.1 起追加 CLOUD_SYNC=4, LAUNCH_PREPARE=8, REDIST_HINTS=16）
+    int capabilities = 0;             // 位掩码：CATALOG=1, INSTALL=2, SEARCH=4, FEEDS=8（1.1 起追加 CLOUD_SYNC=16, LAUNCH_PREPARE=32, REDIST_HINTS=64）
     int state = 0;                    // STATE_READY | STATE_NEEDS_SETUP
     @nullable String accountName;     // 展示用昵称，非凭据
     @nullable String setupHint;       // NEEDS_SETUP 时的本地化引导文案
@@ -442,9 +443,9 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 
 ### 6.3 `1.1` 无状态演进蓝图（真有消费者时追加，不进 `1.0`）
 
-- **`LAUNCH_PREPARE`（`capabilities |= 8`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。仅允许返回静态/瞬时 `args[]`（默认全量视为敏感值在日志打码，无需平行 `argSecret` 数组，且不开放 `env` 以彻底根除环境劫持面）；配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
-- **`CLOUD_SYNC`（`capabilities |= 4`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
-- **`REDIST_HINTS`（`capabilities |= 16`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。
+- **`LAUNCH_PREPARE`（`capabilities |= 32`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。仅允许返回静态/瞬时 `args[]`（默认全量视为敏感值在日志打码，无需平行 `argSecret` 数组，且不开放 `env` 以彻底根除环境劫持面）；配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
+- **`CLOUD_SYNC`（`capabilities |= 16`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
+- **`REDIST_HINTS`（`capabilities |= 64`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。
 
 ### 6.4 延后项与触发条件（不进 1.0，撞上真实痛点再做）
 
