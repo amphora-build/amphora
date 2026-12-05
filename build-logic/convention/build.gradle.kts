@@ -9,6 +9,7 @@ dependencies {
     implementation(libs.kotlin.gradlePlugin)
     implementation(libs.compose.gradlePlugin)
     implementation(libs.serialization.gradlePlugin)
+    implementation(libs.vanniktech.mavenPublish.gradlePlugin)
 }
 
 gradlePlugin {
