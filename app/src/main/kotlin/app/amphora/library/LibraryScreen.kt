@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -90,6 +89,8 @@ import app.amphora.LocalAppGraph
 import app.amphora.Message
 import app.amphora.R
 import app.amphora.plugin.host.TrustStatus
+import app.amphora.plugins.CatalogScreen
+import app.amphora.plugins.LibrarySourceTabs
 import app.amphora.sdk.container.PrefixInfo
 import app.amphora.sdk.engine.Component
 import app.amphora.sdk.engine.RuntimeState
@@ -132,9 +133,10 @@ private val QUICK_START_TOOLS = listOf(BuiltinTool.Minesweeper, BuiltinTool.Cons
 
 @Composable
 fun LibraryScreen(
+    selectedSourceId: String?,
+    onSelectSource: (String?) -> Unit,
     onOpenGame: (String) -> Unit,
     onAddGame: () -> Unit,
-    onOpenSource: (String?) -> Unit,
     onOpenSourcesManager: () -> Unit,
     onOpenLog: (String) -> Unit,
 ) {
@@ -144,6 +146,12 @@ fun LibraryScreen(
     val mono by model.mono.collectAsStateWithLifecycle()
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
     val enabledPlugins = remember(plugins) { plugins.filter { it.trust == TrustStatus.Enabled } }
+    val activeSourceId = remember(enabledPlugins, selectedSourceId) {
+        enabledPlugins.firstOrNull { it.pluginId == selectedSourceId }?.pluginId
+    }
+    LaunchedEffect(selectedSourceId, activeSourceId) {
+        if (selectedSourceId != null && activeSourceId == null) onSelectSource(null)
+    }
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var hasNotifications by remember { mutableStateOf(hasNotificationPermission(context)) }
@@ -160,6 +168,20 @@ fun LibraryScreen(
         hasStorageAccess = StorageAccess.granted()
         hasNotifications = hasNotificationPermission(context)
         onPauseOrDispose {}
+    }
+
+    if (activeSourceId != null) {
+        CatalogScreen(
+            pluginId = activeSourceId,
+            onBack = null,
+            onOpenGame = onOpenGame,
+            onOpenLocalFolder = onAddGame,
+            onOpenSources = onOpenSourcesManager,
+            allPlugins = plugins,
+            installedCount = ui.games?.size,
+            onSelectSource = onSelectSource,
+        )
+        return
     }
     val gate = rememberLaunchGate()
     val games = ui.games
@@ -207,6 +229,52 @@ fun LibraryScreen(
                 )
             }
         }
+        val addButton: @Composable () -> Unit = {
+            Box {
+                AmphoraButton(
+                    stringResource(R.string.btn_add),
+                    { addMenuOpen = true },
+                    kind = ButtonKind.Secondary,
+                    size = if (enabledPlugins.isNotEmpty()) ButtonSize.Compact else ButtonSize.Regular,
+                    icon = Icons.Outlined.Add,
+                )
+                DropdownMenu(
+                    expanded = addMenuOpen,
+                    onDismissRequest = { addMenuOpen = false },
+                    containerColor = Amphora.colors.surfaceRaised,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sources_local_folder), color = Amphora.colors.text) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Amphora.colors.textMuted)
+                        },
+                        onClick = {
+                            addMenuOpen = false
+                            onAddGame()
+                        },
+                    )
+                    HorizontalDivider(color = Amphora.colors.hairline)
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(R.string.catalog_manage_sources), color = Amphora.colors.text)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Extension,
+                                contentDescription = null,
+                                tint = Amphora.colors.textMuted,
+                            )
+                        },
+                        onClick = {
+                            addMenuOpen = false
+                            onOpenSourcesManager()
+                        },
+                    )
+                }
+            }
+        }
+
         Screen(
             title = stringResource(R.string.library_title),
             overline = "Library",
@@ -219,74 +287,26 @@ fun LibraryScreen(
                 else ->
                     pluralStringResource(R.plurals.library_subtitle_count, games.size, games.size, playTotal(games))
             },
-            actions = {
-                Box {
-                    AmphoraButton(
-                        stringResource(R.string.btn_add),
-                        { addMenuOpen = true },
-                        kind = ButtonKind.Secondary,
-                        icon = Icons.Outlined.Add,
-                    )
-                    DropdownMenu(
-                        expanded = addMenuOpen,
-                        onDismissRequest = { addMenuOpen = false },
-                        containerColor = Amphora.colors.surfaceRaised,
-                        shape = MaterialTheme.shapes.medium,
+            actions = { if (enabledPlugins.isEmpty()) addButton() },
+            header = if (enabledPlugins.isNotEmpty()) {
+                {
+                    Row(
+                        Modifier.fillMaxWidth().height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sources_local_folder), color = Amphora.colors.text) },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Folder, contentDescription = null, tint = Amphora.colors.textMuted)
-                            },
-                            onClick = {
-                                addMenuOpen = false
-                                onAddGame()
-                            },
+                        LibrarySourceTabs(
+                            enabledPlugins = enabledPlugins,
+                            selectedPluginId = null,
+                            installedCount = games?.size,
+                            onSelect = onSelectSource,
+                            modifier = Modifier.weight(1f),
                         )
-                        if (enabledPlugins.isNotEmpty()) {
-                            HorizontalDivider(color = Amphora.colors.hairline)
-                            enabledPlugins.forEach { plugin ->
-                                val label = plugin.displayName.ifBlank { plugin.pluginId }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(R.string.sources_menu_install_from, label),
-                                            color = Amphora.colors.text,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.Explore,
-                                            contentDescription = null,
-                                            tint = Amphora.colors.accent,
-                                        )
-                                    },
-                                    onClick = {
-                                        addMenuOpen = false
-                                        onOpenSource(plugin.pluginId)
-                                    },
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = Amphora.colors.hairline)
-                        DropdownMenuItem(
-                            text = {
-                                Text(stringResource(R.string.catalog_manage_sources), color = Amphora.colors.textMuted)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Extension,
-                                    contentDescription = null,
-                                    tint = Amphora.colors.textMuted,
-                                )
-                            },
-                            onClick = {
-                                addMenuOpen = false
-                                onOpenSourcesManager()
-                            },
-                        )
+                        addButton()
                     }
                 }
+            } else {
+                null
             },
         ) { layout ->
             ui.unsupported?.let { support ->
@@ -365,24 +385,16 @@ fun LibraryScreen(
                                 action = {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         AmphoraButton(
-                                            stringResource(R.string.sources_browse),
-                                            { onOpenSource(enabledPlugins.firstOrNull()?.pluginId) },
-                                            kind = if (enabledPlugins.isNotEmpty()) {
-                                                ButtonKind.Primary
-                                            } else {
-                                                ButtonKind.Secondary
-                                            },
-                                            icon = Icons.Outlined.Explore,
-                                        )
-                                        AmphoraButton(
                                             stringResource(R.string.sources_local_folder),
                                             onAddGame,
-                                            kind = if (enabledPlugins.isEmpty()) {
-                                                ButtonKind.Primary
-                                            } else {
-                                                ButtonKind.Secondary
-                                            },
+                                            kind = ButtonKind.Primary,
                                             icon = Icons.Outlined.Folder,
+                                        )
+                                        AmphoraButton(
+                                            stringResource(R.string.catalog_manage_sources),
+                                            onOpenSourcesManager,
+                                            kind = ButtonKind.Secondary,
+                                            icon = Icons.Outlined.Extension,
                                         )
                                     }
                                 },

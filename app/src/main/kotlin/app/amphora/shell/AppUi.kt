@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
@@ -102,13 +101,10 @@ import app.amphora.nav.PluginCatalogRoute
 import app.amphora.nav.PluginsRoute
 import app.amphora.nav.SettingsGraph
 import app.amphora.nav.SettingsRoute
-import app.amphora.nav.SourcesGraph
-import app.amphora.nav.SourcesRoute
 import app.amphora.nav.SystemGraph
 import app.amphora.nav.SystemRoute
 import app.amphora.plugins.CatalogScreen
 import app.amphora.plugins.PluginsScreen
-import app.amphora.plugins.SourcesScreen
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.session.SessionState
 import app.amphora.settings.SettingsScreen
@@ -124,7 +120,6 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any) {
     Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph),
-    Sources(R.string.tab_sources, Icons.Outlined.Explore, SourcesGraph),
     Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph),
     System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph),
 }
@@ -133,7 +128,6 @@ private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, 
 private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destination ->
     when {
         destination.hasRoute<LibraryGraph>() -> Tab.Library
-        destination.hasRoute<SourcesGraph>() -> Tab.Sources
         destination.hasRoute<SettingsGraph>() -> Tab.Settings
         destination.hasRoute<SystemGraph>() -> Tab.System
         else -> null
@@ -268,16 +262,11 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
         navigation<LibraryGraph>(startDestination = LibraryRoute) {
             composable<LibraryRoute> {
                 LibraryScreen(
+                    selectedSourceId = selectedSourceId,
+                    onSelectSource = onSelectSource,
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                     onAddGame = { nav.navigate(AddGameRoute) },
-                    onOpenSource = { pluginId ->
-                        onSelectSource(pluginId)
-                        nav.openTab(Tab.Sources)
-                    },
-                    onOpenSourcesManager = {
-                        nav.openTab(Tab.Sources)
-                        nav.navigate(PluginsRoute)
-                    },
+                    onOpenSourcesManager = { nav.navigate(PluginsRoute) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                 )
             }
@@ -299,17 +288,6 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
                     onAdded = { id ->
                         nav.navigate(GameRoute(id)) { popUpTo<AddGameRoute> { inclusive = true } }
                     },
-                )
-            }
-        }
-        navigation<SourcesGraph>(startDestination = SourcesRoute) {
-            composable<SourcesRoute> {
-                SourcesScreen(
-                    selectedPluginId = selectedSourceId,
-                    onSelectPlugin = onSelectSource,
-                    onOpenGame = { nav.navigate(GameRoute(it)) },
-                    onOpenLocalFolder = { nav.navigate(AddGameRoute) },
-                    onOpenSources = { nav.navigate(PluginsRoute) },
                 )
             }
             composable<PluginsRoute> {
@@ -340,7 +318,7 @@ private fun AppNavHost(nav: NavHostController, selectedSourceId: String?, onSele
                 SystemScreen(
                     onOpenLogs = { nav.navigate(LogsRoute) },
                     onOpenSources = {
-                        nav.openTab(Tab.Sources)
+                        nav.openTab(Tab.Library)
                         nav.navigate(PluginsRoute)
                     },
                 )
