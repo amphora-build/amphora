@@ -36,4 +36,10 @@ interface IGameSourcePlugin {
 
     /** 7. PAUSE=1 | RESUME=2 | CANCEL=3 | FORGET=4 (FORGET after the host deleted the game directory). */
     void controlInstall(String installId, int action);
+
+    /**
+     * 8. Synchronous remote catalog search (<= 64 KB, pageSize <= 100); requires Capability.SEARCH.
+     * Variants may be empty here; call getGame() for full build options.
+     */
+    CatalogPage searchGames(String query, @nullable String pageToken, int pageSize);
 }

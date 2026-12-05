@@ -32,6 +32,7 @@ internal data class InstallRecord(
     val installedToken: String? = null,
     val gameDir: String,
     val startedAt: Long,
+    val title: String? = null,
 )
 
 @Serializable

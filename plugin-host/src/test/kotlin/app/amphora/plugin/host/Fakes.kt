@@ -117,6 +117,7 @@ internal class FakeLibrary : LibraryPort {
 
     val added = CopyOnWriteArrayList<Add>()
     val removed = CopyOnWriteArrayList<String>()
+    val renamed = ConcurrentHashMap<String, String>()
     var rejectWith: String? = null
 
     override suspend fun add(exe: File, rootDir: File, detectedAppId: Long?): AddResult {
@@ -141,6 +142,11 @@ internal class FakeLibrary : LibraryPort {
     }
 
     override suspend fun refresh(id: String): String? = null
+
+    override suspend fun rename(id: String, title: String): String? {
+        renamed[id] = title
+        return null
+    }
 }
 
 /** An in-process plugin: records calls, keeps the host's brokers/callbacks, replays terminal states. */
@@ -174,6 +180,9 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     }
 
     override fun listGames(pageToken: String?, pageSize: Int): CatalogPage = data("list($pageToken,$pageSize)") { page }
+
+    override fun searchGames(query: String, pageToken: String?, pageSize: Int): CatalogPage =
+        data("search($query,$pageToken,$pageSize)") { page }
 
     override fun getGame(sourceGameId: String): SourceGame? = data("get($sourceGameId)") { null }
 

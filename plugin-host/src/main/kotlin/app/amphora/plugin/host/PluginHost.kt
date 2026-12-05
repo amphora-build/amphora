@@ -240,6 +240,7 @@ public class PluginHost internal constructor(
         verify: Boolean = false,
         allowMetered: Boolean = false,
         gamesRoot: File? = null,
+        title: String? = null,
     ): ActiveInstall = installMutex.withLock {
         ensureLoaded()
         _installs.value.firstOrNull { it.pluginId == pluginId && it.sourceGameId == sourceGameId && !it.isTerminal }
@@ -279,7 +280,16 @@ public class PluginHost internal constructor(
                 throw e
             }
         val record =
-            InstallRecord(installId, pluginId, sourceGameId, variantId, managed?.buildToken, gameDir.path, env.clock())
+            InstallRecord(
+                installId,
+                pluginId,
+                sourceGameId,
+                variantId,
+                managed?.buildToken,
+                gameDir.path,
+                env.clock(),
+                title?.trim()?.ifEmpty { null },
+            )
         mutex.withLock {
             pending[installId] = record
             saveInstalls()
@@ -596,11 +606,17 @@ public class PluginHost internal constructor(
         // Do not remove a previous library entry when an update renames the primary exe:
         // GameLibrary.remove deletes its Wine prefix and C:\users saves. Leaving the old entry
         // orphaned avoids irreversible save loss until :sdk 0.3 adds GameLibrary.retarget (17 §3.4).
-        return when (val added = library.add(exe, gameDir, result.steamAppId.takeIf { it > 0L })) {
-            is AddResult.Added -> added.game.id
-            is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
-            is AddResult.Rejected -> reject(added.reason)
+        val gameId =
+            when (val added = library.add(exe, gameDir, result.steamAppId.takeIf { it > 0L })) {
+                is AddResult.Added -> added.game.id
+                is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
+                is AddResult.Rejected -> reject(added.reason)
+            }
+        val displayTitle = record.title?.ifBlank { null } ?: primary.label?.trim()?.ifEmpty { null }
+        if (displayTitle != null) {
+            library.rename(gameId, displayTitle)
         }
+        return gameId
     }
 
     private suspend fun finish(record: InstallRecord, task: InstallTask?, status: Int, error: PluginError?) {
@@ -636,7 +652,7 @@ public class PluginHost internal constructor(
     }
 
     private fun InstallRecord.toActive(): ActiveInstall =
-        ActiveInstall(installId, pluginId, sourceGameId, variantId, File(gameDir))
+        ActiveInstall(installId, pluginId, sourceGameId, variantId, File(gameDir), title = title)
 
     private fun unavailable(pluginId: String): PluginError =
         pluginError(PluginError.CODE_NEEDS_SETUP, "Plugin $pluginId is not enabled or not reachable", retryable = true)

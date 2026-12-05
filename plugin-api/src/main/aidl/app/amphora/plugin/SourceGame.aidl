@@ -15,4 +15,8 @@ parcelable SourceGame {
     @nullable String unsupportedReason;
     /** May be empty in listGames; getGame returns at least one for installable games. */
     List<GameVariant> variants;
+    /** Optional short localized description shown on cards and game details. */
+    @nullable String summary;
+    /** Optional http(s) store page URL for viewing details or purchasing in the browser. */
+    @nullable String storeUrl;
 }

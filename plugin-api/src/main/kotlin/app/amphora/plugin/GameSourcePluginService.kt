@@ -52,6 +52,10 @@ public abstract class GameSourcePluginService : Service() {
     /** One catalog page; `pageSize` is already within `1..MAX_PAGE_SIZE`, the parcel must stay under 64 KB. */
     protected open fun onListGames(callerUid: Int, pageToken: String?, pageSize: Int): CatalogPage = unsupported()
 
+    /** One search result page (requires [Capability.SEARCH]); `pageSize` is clamped to `1..MAX_PAGE_SIZE`. */
+    protected open fun onSearchGames(callerUid: Int, query: String, pageToken: String?, pageSize: Int): CatalogPage =
+        unsupported()
+
     /** Details with all variants, or null for an unknown id. */
     protected open fun onGetGame(callerUid: Int, sourceGameId: String): SourceGame? = unsupported()
 
@@ -214,6 +218,11 @@ public abstract class GameSourcePluginService : Service() {
                     onControlInstall(uid, installId, action)
                     if (action == InstallAction.FORGET) unwatch(uid, installId)
                 }
+            }
+
+            override fun searchGames(query: String, pageToken: String?, pageSize: Int): CatalogPage = call { uid ->
+                require(pageSize >= 1) { "pageSize must be >= 1, was $pageSize" }
+                onSearchGames(uid, query, pageToken, pageSize.coerceAtMost(PluginContract.MAX_PAGE_SIZE))
             }
         }
 }

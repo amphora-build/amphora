@@ -20,7 +20,8 @@ Android 跨进程协议 5 年后腐烂，99% 不是功能不够，而是**进程
    - `openArtwork(sourceGameId, kind)` — 立即返回 `ParcelFileDescriptor.createReliablePipe()` 读端，宿主 `close(fd)` 即取消；
    - `startInstall(req, sink, cb)` — **收敛语义**：新装 / 差分更新 / 校验修复三合一幂等入口（删掉 `checkUpdate`；宿主保存并回传 `installedToken`，插件对已装游戏零持久状态）；
    - `attachInstall(installId, sink, cb)` — 重放当前进度**或终态**（防止宿主死亡期间错过 `DONE`/`FAILED`，删掉 `getInstallState`）；
-   - `controlInstall(installId, action)` — `PAUSE | RESUME | CANCEL | FORGET`（目录归宿主删，插件只需 `FORGET` 清日志，删掉 `uninstall`）。
+   - `controlInstall(installId, action)` — `PAUSE | RESUME | CANCEL | FORGET`（目录归宿主删，插件只需 `FORGET` 清日志，删掉 `uninstall`）；
+   - `searchGames(query, pageToken, pageSize)` — 可选远程全站搜索（`Capability.SEARCH = 4`；未声明该能力位时宿主同一搜索框自动退回本地库内筛选）。`SourceGame` 另带 `@nullable summary`（简介）与 `@nullable storeUrl`（浏览器查看/购买链接）。
 4. **零 `Bundle extras`**：传输采用 **AIDL 接口 + 结构化（structured）AIDL Parcelable**（带长度前缀，方法与字段**只追加不删改不重排**）。**所有 DTO 均不带 `Bundle extras/options/filter`**——结构化 AIDL 本身即可安全追加类型字段，`Bundle` 只是多余的第二套扩展机制与跨进程反序列化攻击面。
 5. **严守 D1：`1.0` 只冻结 `handshake + CATALOG + INSTALL`**：`LAUNCH_PREPARE`（Epic 瞬时 exchange code）、`CLOUD_SYNC`、`REDIST_HINTS` 与模式 B（`OWN_MEDIA_DIR`）全部延至真有消费者的 `1.1` 再以追加方法 + 新能力位引入（§六.3 给出无状态演进蓝图）。
 6. **零拷贝文件交接（`IFileBroker`）**：游戏目录归宿主所有（默认 app-private `files/amphora/games/<pluginId>/<gameId>/`，直走 ext4/f2fs 无 FUSE 损耗；可选 `/sdcard/Amphora/Games`），插件经 `IFileBroker.open(relPath, mode)` 拿 `ParcelFileDescriptor` 直接 `pwrite`——**零拷贝、插件零存储权限、宿主零新增权限**。两条硬语义：

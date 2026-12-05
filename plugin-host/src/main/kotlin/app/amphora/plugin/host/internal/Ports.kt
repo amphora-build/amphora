@@ -50,6 +50,8 @@ internal interface LibraryPort {
     suspend fun remove(id: String): String?
 
     suspend fun refresh(id: String): String?
+
+    suspend fun rename(id: String, title: String): String?
 }
 
 /** Process-level hooks with production defaults; tests replace the Binder- and framework-backed ones. */

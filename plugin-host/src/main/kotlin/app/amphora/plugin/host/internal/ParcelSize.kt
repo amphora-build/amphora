@@ -26,7 +26,8 @@ internal object ParcelSize {
         4
     } else {
         8 + string(game.sourceGameId) + string(game.title) + string(game.developer) + 8 + 8 +
-            string(game.version) + string(game.unsupportedReason) + 4 + game.variants.orEmpty().sumOf(::variant)
+            string(game.version) + string(game.unsupportedReason) + 4 + game.variants.orEmpty().sumOf(::variant) +
+            string(game.summary) + string(game.storeUrl)
     }
 
     private fun variant(v: GameVariant?): Int =

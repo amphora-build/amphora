@@ -72,6 +72,31 @@ public class PluginSession internal constructor(
         return page
     }
 
+    /** Whether the plugin declared [Capability.SEARCH]. */
+    public val supportsSearch: Boolean get() = (_state.value.info.capabilities and Capability.SEARCH) != 0
+
+    /**
+     * One search result page. Requires [Capability.SEARCH]; [pageSize] is clamped to
+     * `1..MAX_PAGE_SIZE` and pages exceeding `MAX_PAGE_BYTES` (64 KB) are rejected with `CODE_CORRUPT`.
+     */
+    public suspend fun searchGames(
+        query: String,
+        pageToken: String? = null,
+        pageSize: Int = PluginContract.DEFAULT_PAGE_SIZE,
+    ): CatalogPage {
+        requireCapability(Capability.SEARCH)
+        val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
+        val page = dataCall { it.searchGames(query, pageToken, size) }
+        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+            ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
+        ) {
+            throw PluginException(
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized search page"),
+            )
+        }
+        return page
+    }
+
     /** Details of [sourceGameId] with all variants, or null when the plugin does not know it. */
     public suspend fun getGame(sourceGameId: String): SourceGame? {
         requireCapability(Capability.CATALOG)

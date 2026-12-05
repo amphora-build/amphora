@@ -80,6 +80,8 @@ public data class ActiveInstall(
     val error: PluginError? = null,
     /** `Game.id` in the SDK library once [status] is `STATUS_DONE`. */
     val gameId: String? = null,
+    /** Store-provided display title when supplied to [PluginHost.install]. */
+    val title: String? = null,
 ) {
     /** Done, failed or cancelled: the plugin will report nothing more. */
     public val isTerminal: Boolean get() = status in InstallState.STATUS_DONE..InstallState.STATUS_CANCELLED

@@ -379,6 +379,32 @@ class PluginHostOrchestrationTest {
         }
 
     @Test
+    fun `install renames the SDK library entry to the store title`() = runBlocking<Unit> {
+        val library = FakeLibrary()
+        val plugin = FakePlugin()
+        val f = enabledFixture(plugin, library)
+        val game = f.host.install(PLUGIN_ID, "game-1", "windows", title = "Store Display Name")
+        plugin.finish(game.installId)
+        val done = f.awaitStatus(game.installId, InstallState.STATUS_DONE)
+        assertEquals("Store Display Name", library.renamed[done.gameId])
+    }
+
+    @Test
+    fun `searchGames requires Capability SEARCH and clamps pageSize`() = runBlocking<Unit> {
+        val plugin = FakePlugin()
+        val f = enabledFixture(plugin)
+        val session = f.host.connect(PLUGIN_ID)!!
+        assertFalse(session.supportsSearch)
+        assertThrows(UnsupportedCapabilityException::class.java) { runBlocking { session.searchGames("celeste") } }
+
+        plugin.capabilities = Capability.CATALOG or Capability.INSTALL or Capability.SEARCH
+        session.handshake()
+        assertTrue(session.supportsSearch)
+        session.searchGames("celeste", pageToken = "2", pageSize = 500)
+        assertEquals("search(celeste,2,${PluginContract.MAX_PAGE_SIZE})", plugin.calls.last())
+    }
+
+    @Test
     fun `callbacks from another uid are dropped`() = runBlocking<Unit> {
         var caller = OTHER_UID
         val callback = HostInstallCallback(PLUGIN_UID) { caller }

@@ -52,6 +52,9 @@ public object Capability {
 
     /** `startInstall`, `attachInstall` and `controlInstall`. */
     public const val INSTALL: Int = 2
+
+    /** `searchGames` (remote store/catalog search). */
+    public const val SEARCH: Int = 4
 }
 
 /** `action` values of `IGameSourcePlugin.controlInstall`. */

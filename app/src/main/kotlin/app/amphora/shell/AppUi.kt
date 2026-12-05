@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -101,10 +102,14 @@ import app.amphora.nav.PluginCatalogRoute
 import app.amphora.nav.PluginsRoute
 import app.amphora.nav.SettingsGraph
 import app.amphora.nav.SettingsRoute
+import app.amphora.nav.StoreGraph
+import app.amphora.nav.StoreRoute
 import app.amphora.nav.SystemGraph
 import app.amphora.nav.SystemRoute
+import app.amphora.plugin.host.TrustStatus
 import app.amphora.plugins.CatalogScreen
 import app.amphora.plugins.PluginsScreen
+import app.amphora.plugins.StoreScreen
 import app.amphora.sdk.engine.RuntimeState
 import app.amphora.sdk.session.SessionState
 import app.amphora.settings.SettingsScreen
@@ -120,6 +125,7 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any) {
     Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph),
+    Store(R.string.tab_store, Icons.Outlined.Storefront, StoreGraph),
     Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph),
     System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph),
 }
@@ -128,6 +134,7 @@ private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, 
 private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destination ->
     when {
         destination.hasRoute<LibraryGraph>() -> Tab.Library
+        destination.hasRoute<StoreGraph>() -> Tab.Store
         destination.hasRoute<SettingsGraph>() -> Tab.Settings
         destination.hasRoute<SystemGraph>() -> Tab.System
         else -> null
@@ -162,6 +169,16 @@ fun AmphoraAppUi() {
     var lastTab by rememberSaveable { mutableStateOf(Tab.Library) }
     LaunchedEffect(current) { if (current != null) lastTab = current }
     val selected = current ?: lastTab
+    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
+    val hasEnabledSources = remember(plugins) { plugins.any { it.trust == TrustStatus.Enabled } }
+    val visibleTabs = remember(hasEnabledSources) {
+        if (hasEnabledSources) Tab.entries else Tab.entries.filterNot { it == Tab.Store }
+    }
+    LaunchedEffect(hasEnabledSources, selected) {
+        if (!hasEnabledSources && selected == Tab.Store) {
+            nav.openTab(Tab.Library)
+        }
+    }
     val onTab: (Tab) -> Unit = { tab -> nav.openTab(tab) }
 
     val messages: @Composable (Modifier) -> Unit = { modifier ->
@@ -195,7 +212,7 @@ fun AmphoraAppUi() {
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                         ),
                     ) {
-                        Rail(selected, onTab)
+                        Rail(visibleTabs, selected, onTab)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             ScreenInsets(
                                 PaddingValues(
@@ -220,7 +237,7 @@ fun AmphoraAppUi() {
                             ScreenInsets(PaddingValues(top = system.calculateTopPadding())) { AppNavHost(nav) }
                             messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
                         }
-                        BottomBar(selected, onTab)
+                        BottomBar(visibleTabs, selected, onTab)
                     }
                 }
             }
@@ -276,6 +293,14 @@ private fun AppNavHost(nav: NavHostController) {
                 )
             }
         }
+        navigation<StoreGraph>(startDestination = StoreRoute) {
+            composable<StoreRoute> {
+                StoreScreen(
+                    onOpenGame = { nav.navigate(GameRoute(it)) },
+                    onOpenSources = { nav.navigate(PluginsRoute) },
+                )
+            }
+        }
         navigation<SettingsGraph>(startDestination = SettingsRoute) {
             composable<SettingsRoute> { SettingsScreen(gameId = null, onBack = null) }
         }
@@ -308,7 +333,7 @@ private fun AppNavHost(nav: NavHostController) {
 }
 
 @Composable
-private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
     val colors = Amphora.colors
     val view = LocalView.current
     val density = LocalDensity.current
@@ -354,7 +379,7 @@ private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Tab.entries.forEach { tab ->
+                tabs.forEach { tab ->
                     RailItem(
                         tab = tab,
                         selected = tab == selected,
@@ -433,7 +458,7 @@ private fun RailItem(
 }
 
 @Composable
-private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun BottomBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
     val colors = Amphora.colors
     val view = LocalView.current
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
@@ -447,7 +472,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Tab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 BottomBarItem(tab = tab, selected = tab == selected) {
                     if (tab != selected) AmphoraHaptics.tick(view)
                     onSelect(tab)
