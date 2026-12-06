@@ -6,6 +6,7 @@ import com.vanniktech.maven.publish.MavenPublishBaseExtension
 import com.vanniktech.maven.publish.SourcesJar
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.publish.PublishingExtension
 import org.gradle.kotlin.dsl.configure
 
 /**
@@ -74,6 +75,15 @@ class AndroidPublishingConventionPlugin : Plugin<Project> {
                 publishToMavenCentral(automaticRelease = true)
                 if (providers.gradleProperty("signingInMemoryKey").isPresent) {
                     signAllPublications()
+                }
+            }
+
+            extensions.configure<PublishingExtension> {
+                repositories {
+                    maven {
+                        name = "r2Staging"
+                        url = rootProject.layout.buildDirectory.dir("r2-staging").get().asFile.toURI()
+                    }
                 }
             }
         }
