@@ -40,7 +40,7 @@ android {
 dependencies {
     // CI publishes :ui and :sdk to Maven Local, then rebuilds :sample with
     // -Pamphora.sample.useMavenLocal=true to prove the AAR embeds standalone.
-    // The version mirrors PUBLISH_VERSION in build-logic's ConventionHelpers.
+    // The version mirrors SDK_VERSION in build-logic's ConventionHelpers.
     if (providers.gradleProperty("amphora.sample.useMavenLocal").orNull == "true") {
         implementation("build.amphora:amphora-sdk:0.2.0")
     } else {

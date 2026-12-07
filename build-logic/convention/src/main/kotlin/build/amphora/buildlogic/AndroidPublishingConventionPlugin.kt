@@ -20,8 +20,11 @@ class AndroidPublishingConventionPlugin : Plugin<Project> {
         with(target) {
             pluginManager.apply("com.vanniktech.maven.publish")
             group = PUBLISH_GROUP
-            version = providers.gradleProperty("amphora.publishVersion").orNull?.takeIf { it.isNotBlank() }
-                ?: PUBLISH_VERSION
+            val isPluginModule = project.name.startsWith("plugin-")
+            val versionProperty = if (isPluginModule) "amphora.pluginVersion" else "amphora.sdkVersion"
+            val defaultVersion = if (isPluginModule) PLUGIN_VERSION else SDK_VERSION
+            version = providers.gradleProperty(versionProperty).orNull?.takeIf { it.isNotBlank() }
+                ?: defaultVersion
 
             extensions.configure<MavenPublishBaseExtension> {
                 configure(

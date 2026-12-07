@@ -1,0 +1,292 @@
+# Unified tag- and dispatch-routed Maven publisher for Amphora libraries.
+#
+# Routing by version format:
+#   - X.Y.Z-(alpha|beta|rc).N  -> public Cloudflare R2 preview repo (https://maven.amphora.build)
+#   - X.Y.Z                    -> Maven Central (guarded by `maven-central` environment approval)
+#
+# Families are versioned independently (ConventionHelpers.kt):
+#   - plugin-v* -> :plugin-api, :plugin-host, :plugin-tck (PLUGIN_VERSION)
+#   - sdk-v*    -> :ui, :sdk                              (SDK_VERSION)
+name: publish
+
+on:
+  push:
+    tags:
+      - "plugin-v*"
+      - "sdk-v*"
+  workflow_dispatch:
+    inputs:
+      family:
+        description: "Artifact family to publish"
+        type: choice
+        default: "plugin"
+        options:
+          - "plugin"
+          - "sdk"
+      version:
+        description: "Exact version (X.Y.Z for Maven Central, X.Y.Z-(alpha|beta|rc).N for R2 preview)"
+        type: string
+        required: true
+      modules:
+        description: "Optional comma-separated module subset (e.g. plugin-host,plugin-tck)"
+        type: string
+        required: false
+
+concurrency:
+  group: publish-${{ github.ref_name || inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      family: ${{ steps.meta.outputs.family }}
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      modules: ${{ steps.meta.outputs.modules }}
+      version_prop: ${{ steps.meta.outputs.version_prop }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate family, version format, and routing channel
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_FAMILY: ${{ inputs.family }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            case "$REF_NAME" in
+              plugin-v*)
+                FAMILY="plugin"
+                VERSION="${REF_NAME#plugin-v}"
+                ;;
+              sdk-v*)
+                FAMILY="sdk"
+                VERSION="${REF_NAME#sdk-v}"
+                ;;
+              *)
+                echo "Unsupported tag format: $REF_NAME (expected plugin-v* or sdk-v*)" >&2
+                exit 1
+                ;;
+            esac
+          else
+            FAMILY="$INPUT_FAMILY"
+            VERSION="$INPUT_VERSION"
+          fi
+
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            CHANNEL="central"
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]; then
+            CHANNEL="r2"
+          else
+            echo "Invalid version '$VERSION': use X.Y.Z (Central) or X.Y.Z-(alpha|beta|rc).N (R2 preview)" >&2
+            exit 1
+          fi
+
+          HELPERS="build-logic/convention/src/main/kotlin/build/amphora/buildlogic/ConventionHelpers.kt"
+          if [ "$FAMILY" = "plugin" ]; then
+            EXPECTED=$(sed -n 's/^internal const val PLUGIN_VERSION = "\([^"]*\)"/\1/p' "$HELPERS")
+            DEFAULT_MODULES="plugin-api,plugin-host,plugin-tck"
+            VERSION_PROP="amphora.pluginVersion"
+          else
+            EXPECTED=$(sed -n 's/^internal const val SDK_VERSION = "\([^"]*\)"/\1/p' "$HELPERS")
+            DEFAULT_MODULES="ui,sdk"
+            VERSION_PROP="amphora.sdkVersion"
+          fi
+
+          BASE_VERSION="${VERSION%%-*}"
+          if [ "$BASE_VERSION" != "$EXPECTED" ]; then
+            echo "Version base '$BASE_VERSION' does not match $HELPERS ($EXPECTED) for family '$FAMILY'" >&2
+            exit 1
+          fi
+
+          MODULES="${INPUT_MODULES:-$DEFAULT_MODULES}"
+          # Validate every requested module belongs to the selected family.
+          IFS=',' read -ra REQ_MODS <<< "$MODULES"
+          for m in "${REQ_MODS[@]}"; do
+            case "$FAMILY:$m" in
+              plugin:plugin-api | plugin:plugin-host | plugin:plugin-tck | sdk:ui | sdk:sdk) ;;
+              *)
+                echo "Module '$m' is not valid for family '$FAMILY'" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          {
+            echo "family=$FAMILY"
+            echo "version=$VERSION"
+            echo "channel=$CHANNEL"
+            echo "modules=$MODULES"
+            echo "version_prop=$VERSION_PROP"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved: family=$FAMILY version=$VERSION channel=$CHANNEL modules=$MODULES"
+
+  publish-r2:
+    needs: resolve
+    if: needs.resolve.outputs.channel == 'r2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Reject overwriting an existing preview version in R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          MODULES: ${{ needs.resolve.outputs.modules }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          for m in "${MOD_LIST[@]}"; do
+            KEY="build/amphora/amphora-${m}/${VERSION}/amphora-${m}-${VERSION}.pom"
+            if aws s3api head-object --bucket amphora-maven --key "$KEY" --endpoint-url "$R2_ENDPOINT" >/dev/null 2>&1; then
+              echo "Refusing to overwrite immutable preview artifact already in R2: $KEY" >&2
+              exit 1
+            fi
+          done
+
+      - name: Verify API surface and format
+        env:
+          FAMILY: ${{ needs.resolve.outputs.family }}
+        run: |
+          set -euo pipefail
+          if [ "$FAMILY" = "plugin" ]; then
+            tools/check-plugin-api.sh
+          else
+            tools/check-sdk-api.sh
+          fi
+          ./gradlew --console=plain spotlessCheck
+
+      - name: Stage immutable preview publications locally
+        env:
+          MODULES: ${{ needs.resolve.outputs.modules }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION_PROP: ${{ needs.resolve.outputs.version_prop }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          TASKS=()
+          for m in "${MOD_LIST[@]}"; do
+            TASKS+=(":${m}:publishAllPublicationsToR2StagingRepository")
+          done
+          ./gradlew --console=plain "${TASKS[@]}" "-P${VERSION_PROP}=${VERSION}"
+
+      - name: Upload immutable artifacts to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          # Fixed preview coordinates are resolved directly by path; skip maven-metadata.xml*
+          # to avoid read-modify-write races and keep every upload purely immutable.
+          aws s3 sync build/r2-staging/build/amphora/ "s3://amphora-maven/build/amphora/" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --exclude "*maven-metadata.xml*" \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Smoke verify public HTTPS artifacts
+        env:
+          MODULES: ${{ needs.resolve.outputs.modules }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          for m in "${MOD_LIST[@]}"; do
+            URL="https://maven.amphora.build/build/amphora/amphora-${m}/${VERSION}/amphora-${m}-${VERSION}.pom"
+            curl -fsSI "$URL"
+          done
+
+  publish-maven-central:
+    needs: resolve
+    if: needs.resolve.outputs.channel == 'central'
+    runs-on: ubuntu-latest
+    environment: maven-central
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Fail fast if any target coordinate already exists on Maven Central
+        env:
+          MODULES: ${{ needs.resolve.outputs.modules }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          for m in "${MOD_LIST[@]}"; do
+            URL="https://repo1.maven.org/maven2/build/amphora/amphora-${m}/${VERSION}/amphora-${m}-${VERSION}.pom"
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$URL")
+            if [ "$CODE" = "200" ]; then
+              echo "build.amphora:amphora-${m}:${VERSION} already exists on Maven Central; use 'modules' input to skip it or bump version." >&2
+              exit 1
+            fi
+          done
+
+      - name: Verify API surface, format, unit tests, and lint
+        env:
+          FAMILY: ${{ needs.resolve.outputs.family }}
+          MODULES: ${{ needs.resolve.outputs.modules }}
+        run: |
+          set -euo pipefail
+          if [ "$FAMILY" = "plugin" ]; then
+            tools/check-plugin-api.sh
+          else
+            tools/check-sdk-api.sh
+          fi
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          CHECKS=(spotlessCheck)
+          for m in "${MOD_LIST[@]}"; do
+            CHECKS+=(":${m}:testDebugUnitTest" ":${m}:lint")
+          done
+          ./gradlew --console=plain "${CHECKS[@]}"
+
+      - name: Publish to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+          MODULES: ${{ needs.resolve.outputs.modules }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION_PROP: ${{ needs.resolve.outputs.version_prop }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra MOD_LIST <<< "$MODULES"
+          TASKS=()
+          for m in "${MOD_LIST[@]}"; do
+            TASKS+=(":${m}:publishToMavenCentral")
+          done
+          ./gradlew --console=plain "${TASKS[@]}" "-P${VERSION_PROP}=${VERSION}"

@@ -1,0 +1,156 @@
+# :plugin-api ordered AIDL wire layout & base-class abstract methods, frozen for Protocol v1.0.
+# Transaction codes and structured Parcelable fields are strictly append-only (order matters).
+# Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
+sha256:cac7342c9bb612e4b983a422fb3effee347c28239870bbcf0884d2c91886eb70
+parcelable CatalogFeed {
+  #1 String id;
+  #2 String label;
+}
+parcelable CatalogPage {
+  #1 List<SourceGame> games;
+  #2 @nullable String nextPageToken;
+}
+parcelable FileListPage {
+  #1 List<FileStat> entries;
+  #2 @nullable String nextPageToken;
+}
+parcelable FileStat {
+  #1 String relPath;
+  #2 long sizeBytes = 0;
+  #3 long mtimeMs = 0;
+  #4 boolean isDir = false;
+}
+parcelable GameVariant {
+  #1 String id;
+  #2 String label;
+  #3 long sizeBytes = 0;
+  #4 String buildToken;
+  #5 boolean isDefault = false;
+}
+parcelable HostInfo {
+  #1 String hostPackage;
+  #2 int hostApiVersion = 1;
+  #3 int hostMinApiVersion = 1;
+  #4 String locale;
+}
+interface IFileBroker {
+  #1 ParcelFileDescriptor open(String relPath, int mode);
+  #2 boolean rename(String fromRel, String toRel);
+  #3 boolean delete(String relPath, boolean recursive);
+  #4 @nullable FileStat stat(String relPath);
+  #5 FileListPage list(String relPath, @nullable String pageToken, int pageSize);
+  #6 long allocatableBytes();
+}
+interface IGameSourcePlugin {
+  #1 PluginInfo handshake(in HostInfo host);
+  #2 CatalogPage listGames(@nullable String pageToken, int pageSize);
+  #3 @nullable SourceGame getGame(String sourceGameId);
+  #4 @nullable ParcelFileDescriptor openArtwork(String sourceGameId, String kind);
+  #5 String startInstall(in InstallRequest req, IFileBroker sink, IInstallCallback cb);
+  #6 void attachInstall(String installId, IFileBroker sink, IInstallCallback cb);
+  #7 void controlInstall(String installId, int action);
+  #8 CatalogPage searchGames(String query, @nullable String pageToken, int pageSize);
+  #9 CatalogPage listFeedGames(String feedId, @nullable String pageToken, int pageSize);
+}
+oneway interface IInstallCallback {
+  #1 void onProgress(in InstallProgress p);
+  #2 void onState(in InstallState s);
+}
+parcelable InstallProgress {
+  #1 String installId;
+  #2 long bytesDone = 0;
+  #3 long bytesTotal = 0;
+  #4 int filesDone = 0;
+  #5 int filesTotal = 0;
+  #6 long speedBps = 0;
+  #7 int etaSeconds = -1;
+}
+parcelable InstallRequest {
+  #1 String sourceGameId;
+  #2 String variantId;
+  #3 @nullable String installedToken;
+  #4 boolean verify = false;
+  #5 String locale;
+  #6 boolean allowMetered = false;
+}
+parcelable InstallResult {
+  #1 String installId;
+  #2 String sourceGameId;
+  #3 String variantId;
+  #4 String buildToken;
+  #5 long steamAppId = 0;
+  #6 long sizeBytes = 0;
+  #7 List<LaunchTargetSpec> launchTargets;
+}
+parcelable InstallState {
+  #1 const int STATUS_QUEUED = 0;
+  #2 const int STATUS_RUNNING = 1;
+  #3 const int STATUS_VERIFYING = 2;
+  #4 const int STATUS_PAUSED = 3;
+  #5 const int STATUS_WAITING_NETWORK = 4;
+  #6 const int STATUS_WAITING_STORAGE = 5;
+  #7 const int STATUS_WAITING_HOST = 6;
+  #8 const int STATUS_DONE = 7;
+  #9 const int STATUS_FAILED = 8;
+  #10 const int STATUS_CANCELLED = 9;
+  #11 String installId;
+  #12 int status = 0;
+  #13 @nullable InstallResult result;
+  #14 @nullable PluginError error;
+}
+parcelable LaunchTargetSpec {
+  #1 String exeRelPath;
+  #2 @nullable String workingDirRel;
+  #3 String[] args;
+  #4 String label;
+  #5 boolean primary = false;
+}
+parcelable PluginError {
+  #1 const int CODE_UNKNOWN = 0;
+  #2 const int CODE_UNSUPPORTED = 1;
+  #3 const int CODE_NEEDS_SETUP = 2;
+  #4 const int CODE_NETWORK = 3;
+  #5 const int CODE_STORAGE = 4;
+  #6 const int CODE_NOT_FOUND = 5;
+  #7 const int CODE_IO = 6;
+  #8 const int CODE_CORRUPT = 7;
+  #9 int code = 0;
+  #10 String userMessage;
+  #11 @nullable String debugMessage;
+  #12 boolean retryable = false;
+}
+parcelable PluginInfo {
+  #1 const int STATE_READY = 0;
+  #2 const int STATE_NEEDS_SETUP = 1;
+  #3 String pluginId;
+  #4 String displayName;
+  #5 int apiVersion = 1;
+  #6 String implVersion;
+  #7 int capabilities = 0;
+  #8 int state = 0;
+  #9 @nullable String accountName;
+  #10 @nullable String setupHint;
+  #11 @nullable PendingIntent setupIntent;
+  #12 @nullable List<CatalogFeed> feeds;
+}
+parcelable SourceGame {
+  #1 String sourceGameId;
+  #2 String title;
+  #3 @nullable String developer;
+  #4 long steamAppId = 0;
+  #5 long sizeBytes = 0;
+  #6 @nullable String version;
+  #7 @nullable String unsupportedReason;
+  #8 List<GameVariant> variants;
+  #9 @nullable String summary;
+  #10 @nullable String storeUrl;
+  #11 boolean owned = true;
+  #12 @nullable String priceLabel;
+}
+abstract-methods build.amphora.plugin.GameSourcePluginService {
+  protected abstract build.amphora.plugin.PluginInfo onHandshake(int, build.amphora.plugin.HostInfo);
+  protected abstract int getCapabilities();
+  protected abstract java.lang.String getDisplayName();
+  protected abstract java.lang.String getImplVersion();
+  protected abstract java.lang.String getPluginId();
+}
