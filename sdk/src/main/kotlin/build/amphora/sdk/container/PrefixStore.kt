@@ -67,7 +67,10 @@ public data class PrefixInfo(
     val bytes: Long,
     val files: Int,
     val links: Int,
-    /** Made for another recipe or runtime: the next launch rebuilds it (D11: no migration). */
+    /**
+     * Made for another recipe or runtime: the next launch rebuilds it (keeps
+     * `C:\users`, game-written registry keys, and user-placed real files).
+     */
     val stale: Boolean,
     /** `C:\users` of this prefix. It is outside the prefix, so a rebuild keeps saves. */
     val userdata: File,
@@ -94,9 +97,10 @@ public data class TemplateInfo(
  * a game installs or changes take space.
  *
  * Prefixes are copies of a template that Wine initializes once per runtime
- * ([template]); making one runs nothing. A prefix made for another recipe or
- * runtime is not migrated but rebuilt at the next launch (D11); `C:\users`
- * lives outside the prefix and survives that.
+ * ([template]); making one runs nothing. A stale prefix made for another
+ * recipe or runtime is rebuilt at the next launch: `C:\users` lives outside
+ * the prefix, game-written registry keys are replayed, and user/installer
+ * real files under `drive_c` are carried over by content ownership.
  *
  * Ids are separate from game ids, so games can share a prefix: each game has
  * its own, built-in tools run in [build.amphora.sdk.library.Game.DEFAULT_PREFIX].
@@ -208,7 +212,8 @@ public class PrefixStore internal constructor(
                 val template = templates.ensure(runtime) { onStep(PrepareStep.Template) }
                 val dir = paths.prefix(id)
                 builder.cleanUp()
-                if (!current(dir, readRecord(dir), template)) {
+                val existing = readRecord(dir)
+                if (!current(dir, existing, template)) {
                     onStep(PrepareStep.Prefix)
                     builder.rebuild(
                         templates.tree,
@@ -221,6 +226,7 @@ public class PrefixStore internal constructor(
                             stamp = template.stamp,
                             templateFormat = template.format,
                         ),
+                        old = existing,
                     )
                 }
                 syncDrives(dir, drives)

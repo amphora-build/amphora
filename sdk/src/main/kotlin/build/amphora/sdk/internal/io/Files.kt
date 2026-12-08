@@ -112,14 +112,24 @@ internal fun deleteTree(root: File) {
 }
 
 /**
+ * Moves [dir] into [trash] with a unique name, returning the trashed path so
+ * the caller can swap a replacement into [dir] before paying the recursive
+ * delete cost. Returns null when [dir] does not exist or cannot be renamed.
+ */
+internal fun renameIntoTrash(dir: File, trash: File): File? {
+    if (!dir.exists() && !Files.isSymbolicLink(dir.toPath())) return null
+    trash.mkdirs()
+    val target = File(trash, "${dir.name}-${System.nanoTime()}")
+    return if (dir.renameTo(target)) target else null
+}
+
+/**
  * Deletes [dir] by first renaming it into [trash], so the original path is
  * free (and consistent) immediately; the slow recursive delete happens after.
  */
 internal fun moveToTrashAndDelete(dir: File, trash: File) {
     if (!dir.exists() && !Files.isSymbolicLink(dir.toPath())) return
-    trash.mkdirs()
-    val target = File(trash, "${dir.name}-${System.nanoTime()}")
-    val victim = if (dir.renameTo(target)) target else dir
+    val victim = renameIntoTrash(dir, trash) ?: dir
     deleteTree(victim)
 }
 

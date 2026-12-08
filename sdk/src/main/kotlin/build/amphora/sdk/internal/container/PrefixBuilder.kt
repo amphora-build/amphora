@@ -6,8 +6,8 @@ import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.io.deleteTree
 import build.amphora.sdk.internal.io.linkTarget
-import build.amphora.sdk.internal.io.moveToTrashAndDelete
 import build.amphora.sdk.internal.io.readTextOrNull
+import build.amphora.sdk.internal.io.renameIntoTrash
 import build.amphora.sdk.internal.io.writeTextAtomically
 import java.io.File
 import java.io.IOException
@@ -16,7 +16,9 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.Locale
 
 /** The slow parts of getting a prefix ready, for whoever shows progress. */
 internal enum class PrepareStep { Template, Prefix, Mono }
@@ -27,7 +29,10 @@ internal enum class PrepareStep { Template, Prefix, Mono }
  * in `userdata/<id>` and is linked in, so rebuilding a prefix keeps saves.
  * Game-written registry keys survive too: their diff to the template they
  * came from (recorded in `.amphora/reg-baseline.json`) is replayed onto the
- * new template's `.reg` files ([WineRegistry]).
+ * new template's `.reg` files ([WineRegistry]). User- and installer-placed
+ * real files under `drive_c/` are carried over by content ownership (Wine
+ * builtin/placeholder PE signatures and runtime graphics bundles always follow
+ * the new template).
  *
  * ```
  * prefixes/<id>/
@@ -39,13 +44,15 @@ internal enum class PrepareStep { Template, Prefix, Mono }
  *     └── users  →  userdata/<id>
  * ```
  */
-internal class PrefixBuilder(private val paths: AmphoraPaths) {
+internal class PrefixBuilder(private val paths: AmphoraPaths, private val beforeCommit: (File) -> Unit = {}) {
     /**
      * Replaces prefix [record].id by a fresh copy of [template]. The new
      * prefix is assembled next to the old one and renamed into place, so a
-     * prefix directory is always complete.
+     * prefix directory is always complete. When [old] is a thin prefix, real
+     * user/installer files under `drive_c/` are moved into staging with
+     * rollback on failure.
      */
-    fun rebuild(template: File, record: PrefixRecord) {
+    fun rebuild(template: File, record: PrefixRecord, old: PrefixRecord? = null) {
         val id = record.id
         val dir = paths.prefix(id)
         val userdata = paths.userdata(id)
@@ -54,8 +61,12 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
         val staging = File(paths.prefixes, "$STAGING$id")
         deleteTree(staging)
         if (!staging.mkdirs()) throw IOException("cannot create $staging")
+        val moved = ArrayList<Pair<Path, Path>>()
         try {
             copyTemplate(template.toPath(), staging.toPath(), dir.toPath())
+            if (old?.thin == true) {
+                carryFiles(dir, staging, template, id, moved)
+            }
             replayRegistry(dir, staging, id)
             mergeTree(File(template, USERS).toPath(), userdata.toPath())
             Files.createSymbolicLink(
@@ -66,17 +77,255 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
                 File(staging, PrefixRecord.FILE),
                 AmphoraJson.encodeToString(PrefixRecord.serializer(), record),
             )
-            moveToTrashAndDelete(dir, paths.trash)
-            if (!staging.renameTo(dir)) throw IOException("cannot move prefix $id into place")
+            beforeCommit(staging)
+            val trashed = renameIntoTrash(dir, paths.trash)
+            if (trashed == null && (dir.exists() || Files.isSymbolicLink(dir.toPath()))) {
+                throw IOException("cannot move old prefix $id into trash")
+            }
+            if (!staging.renameTo(dir)) {
+                trashed?.renameTo(dir)
+                throw IOException("cannot move prefix $id into place")
+            }
+            moved.clear()
+            trashed?.let { runCatching { deleteTree(it) } }
         } catch (e: Throwable) {
+            rollback(moved)
             runCatching { deleteTree(staging) }
             throw e
         }
     }
 
-    /** Removes what interrupted rebuilds left behind. */
+    /**
+     * Removes what interrupted rebuilds left behind. When a leftover staging
+     * directory still has a live prefix beside it, user files that had already
+     * been moved into staging are restored back to the prefix before staging
+     * is deleted. When the prefix itself is gone (e.g. after `reset()`),
+     * staging is deleted outright so carried files never resurrect.
+     */
     fun cleanUp() {
-        paths.prefixes.listFiles { file -> file.name.startsWith(STAGING) }?.forEach { runCatching { deleteTree(it) } }
+        paths.prefixes.listFiles { file -> file.name.startsWith(STAGING) }?.forEach { staging ->
+            val id = staging.name.removePrefix(STAGING)
+            val prefix = File(paths.prefixes, id)
+            if (id.isNotEmpty() && Files.isDirectory(prefix.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                runCatching { recoverStagingFiles(staging, prefix, id) }
+                    .onFailure { AmphoraLog.w("prefix $id: failed to recover leftover staging", it) }
+            }
+            runCatching { deleteTree(staging) }
+        }
+    }
+
+    /**
+     * Moves non-Wine user/installer real files from [oldDir]/drive_c into
+     * [staging]/drive_c following rules R1–R6:
+     * - R1: excluded subtrees are skipped wholesale.
+     * - R2: any PE carrying Wine's builtin/placeholder signature is dropped.
+     * - R3: paths absent from the new template (case-insensitively) are moved.
+     * - R4: existing real files/directories in the new template win.
+     * - R5: symlinks in the new template are replaced only when the old file is
+     *       a non-Wine PE, the template link points to a Wine-marked file, and
+     *       the filename is not a runtime-managed graphics DLL.
+     * - R6: any other file colliding with a template symlink yields to template.
+     */
+    private fun carryFiles(
+        oldDir: File,
+        staging: File,
+        template: File,
+        id: String,
+        moved: MutableList<Pair<Path, Path>>,
+    ) {
+        val fromRoot = File(oldDir, DRIVE_C).toPath()
+        val intoRoot = File(staging, DRIVE_C).toPath()
+        val templateRoot = File(template, DRIVE_C).toPath()
+        if (!Files.isDirectory(fromRoot, LinkOption.NOFOLLOW_LINKS)) return
+        if (!Files.isDirectory(intoRoot, LinkOption.NOFOLLOW_LINKS)) return
+
+        val dirIndex = HashMap<Path, MutableMap<String, String>>()
+        val resolvedDirs = HashMap<Path, Path>()
+        resolvedDirs[fromRoot] = intoRoot
+
+        var carried = 0
+        var carriedBytes = 0L
+        var droppedBuiltins = 0
+        var keptTemplate = 0
+
+        Files.walkFileTree(
+            fromRoot,
+            object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (dir == fromRoot) return FileVisitResult.CONTINUE
+                    val rel = fromRoot.relativize(dir)
+                    if (isExcluded(rel)) return FileVisitResult.SKIP_SUBTREE
+                    val parentInto = resolvedDirs[dir.parent] ?: return FileVisitResult.SKIP_SUBTREE
+                    val target = resolveChild(parentInto, dir.fileName.toString(), dirIndex)
+                    if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+                            keptTemplate++
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+                    } else {
+                        Files.createDirectory(target)
+                        indexDir(parentInto, dirIndex)[target.fileName.toString().lowercase(Locale.ROOT)] =
+                            target.fileName.toString()
+                    }
+                    resolvedDirs[dir] = target
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (!attrs.isRegularFile) return FileVisitResult.CONTINUE
+                    val parentInto = resolvedDirs[file.parent] ?: return FileVisitResult.CONTINUE
+                    if (isWineMarked(file)) {
+                        droppedBuiltins++
+                        return FileVisitResult.CONTINUE
+                    }
+                    val srcName = file.fileName.toString()
+                    val dest = resolveChild(parentInto, srcName, dirIndex)
+                    val destExists = Files.exists(dest, LinkOption.NOFOLLOW_LINKS)
+                    if (!destExists) {
+                        moveWithRecord(file, dest, moved)
+                        indexDir(parentInto, dirIndex)[dest.fileName.toString().lowercase(Locale.ROOT)] =
+                            dest.fileName.toString()
+                        carried++
+                        carriedBytes += attrs.size()
+                        return FileVisitResult.CONTINUE
+                    }
+                    if (!Files.isSymbolicLink(dest)) {
+                        // R4: template real file/dir (or an earlier case-duplicate already moved in) wins.
+                        if (!dest.fileName.toString().equals(srcName, ignoreCase = false)) {
+                            AmphoraLog.w("prefix $id: skipping case-colliding file ${fromRoot.relativize(file)}")
+                        }
+                        keptTemplate++
+                        return FileVisitResult.CONTINUE
+                    }
+                    // R5 / R6: collision against a template symlink.
+                    val lowerName = dest.fileName.toString().lowercase(Locale.ROOT)
+                    val templateEntry = templateRoot.resolve(intoRoot.relativize(dest))
+                    val canOverride =
+                        isPe(file) &&
+                            lowerName !in GRAPHICS_DLLS &&
+                            isWineMarked(templateEntry)
+                    if (!canOverride) {
+                        keptTemplate++
+                        return FileVisitResult.CONTINUE
+                    }
+                    moveWithRecord(file, dest, moved)
+                    carried++
+                    carriedBytes += attrs.size()
+                    return FileVisitResult.CONTINUE
+                }
+            },
+        )
+
+        if (carried > 0 || droppedBuiltins > 0) {
+            AmphoraLog.i(
+                "prefix $id: carried $carried files ($carriedBytes bytes), " +
+                    "dropped $droppedBuiltins wine builtins, $keptTemplate kept template",
+            )
+        }
+    }
+
+    private fun moveWithRecord(src: Path, dest: Path, moved: MutableList<Pair<Path, Path>>) {
+        src.parent?.toFile()?.setWritable(true, true)
+        dest.parent?.toFile()?.setWritable(true, true)
+        Files.move(src, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        moved += src to dest
+    }
+
+    private fun rollback(moved: List<Pair<Path, Path>>) {
+        for (i in moved.indices.reversed()) {
+            val (from, to) = moved[i]
+            runCatching {
+                if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
+                    from.parent?.toFile()?.setWritable(true, true)
+                    Files.move(to, from, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+        }
+    }
+
+    private fun recoverStagingFiles(staging: File, prefix: File, id: String) {
+        val stagingDrive = File(staging, DRIVE_C).toPath()
+        val prefixDrive = File(prefix, DRIVE_C).toPath()
+        if (!Files.isDirectory(stagingDrive, LinkOption.NOFOLLOW_LINKS)) return
+        if (!Files.isDirectory(prefixDrive, LinkOption.NOFOLLOW_LINKS)) return
+
+        var recovered = 0
+        Files.walkFileTree(
+            stagingDrive,
+            object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (dir == stagingDrive) return FileVisitResult.CONTINUE
+                    val rel = stagingDrive.relativize(dir)
+                    if (isExcluded(rel)) return FileVisitResult.SKIP_SUBTREE
+                    val destDir = prefixDrive.resolve(rel)
+                    if (Files.exists(destDir, LinkOption.NOFOLLOW_LINKS) &&
+                        !Files.isDirectory(destDir, LinkOption.NOFOLLOW_LINKS)
+                    ) {
+                        return FileVisitResult.SKIP_SUBTREE
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (!attrs.isRegularFile) return FileVisitResult.CONTINUE
+                    val rel = stagingDrive.relativize(file)
+                    val dest = prefixDrive.resolve(rel)
+                    if (!ensureRealParentDirs(prefixDrive, dest.parent)) return FileVisitResult.CONTINUE
+                    val exists = Files.exists(dest, LinkOption.NOFOLLOW_LINKS)
+                    if (exists && !(Files.isSymbolicLink(dest) && !isWineMarked(file))) {
+                        return FileVisitResult.CONTINUE
+                    }
+                    file.parent?.toFile()?.setWritable(true, true)
+                    dest.parent?.toFile()?.setWritable(true, true)
+                    Files.move(file, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    recovered++
+                    return FileVisitResult.CONTINUE
+                }
+            },
+        )
+        if (recovered > 0) {
+            AmphoraLog.w("prefix $id: recovered $recovered files from interrupted rebuild")
+        }
+    }
+
+    /** Ensures every directory from [root] down to [dir] is a real directory (never crossing symlinks). */
+    private fun ensureRealParentDirs(root: Path, dir: Path?): Boolean {
+        if (dir == null || dir == root) return true
+        val rel = root.relativize(dir)
+        var cur = root
+        for (i in 0 until rel.nameCount) {
+            cur = cur.resolve(rel.getName(i))
+            if (Files.exists(cur, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.isDirectory(cur, LinkOption.NOFOLLOW_LINKS)) return false
+            } else {
+                Files.createDirectory(cur)
+            }
+        }
+        return true
+    }
+
+    private fun indexDir(dir: Path, cache: MutableMap<Path, MutableMap<String, String>>): MutableMap<String, String> =
+        cache.getOrPut(dir) {
+            val map = HashMap<String, String>()
+            Files.newDirectoryStream(dir).use { stream ->
+                for (entry in stream) {
+                    val name = entry.fileName.toString()
+                    map.putIfAbsent(name.lowercase(Locale.ROOT), name)
+                }
+            }
+            map
+        }
+
+    private fun resolveChild(parent: Path, name: String, cache: MutableMap<Path, MutableMap<String, String>>): Path {
+        val existing = indexDir(parent, cache)[name.lowercase(Locale.ROOT)]
+        return parent.resolve(existing ?: name)
+    }
+
+    private fun isExcluded(rel: Path): Boolean {
+        val parts = List(rel.nameCount) { rel.getName(it).toString().lowercase(Locale.ROOT) }
+        return EXCLUDED_SUBTREES.any { prefix ->
+            parts.size >= prefix.size && prefix.indices.all { parts[it] == prefix[it] }
+        }
     }
 
     /**
@@ -224,11 +473,102 @@ internal class PrefixBuilder(private val paths: AmphoraPaths) {
         )
     }
 
-    private companion object {
+    internal companion object {
         const val STAGING = ".staging-"
+        const val DRIVE_C = "drive_c"
         const val USERS = "drive_c/users"
 
         /** The `.reg` files a rebuild replays (`userdef.reg` holds nothing a game writes). */
         val REG_FILES = listOf(WineRegistry.REG_USER, WineRegistry.REG_SYSTEM)
+
+        /**
+         * Subtrees under `drive_c/` that never carry across a rebuild: managed
+         * independently (`users`, `windows/mono`), tied to non-replayed OS
+         * registry subtrees (`Microsoft.NET`, `assembly`, `winsxs`,
+         * `Installer`, `Package Cache`), or ephemeral (`temp`, `logs`).
+         */
+        private val EXCLUDED_SUBTREES =
+            listOf(
+                listOf("users"),
+                listOf("windows", "mono"),
+                listOf("windows", "microsoft.net"),
+                listOf("windows", "assembly"),
+                listOf("windows", "winsxs"),
+                listOf("windows", "installer"),
+                listOf("windows", "temp"),
+                listOf("windows", "logs"),
+                listOf("programdata", "package cache"),
+            )
+
+        /**
+         * Direct3D / OpenGL translation DLLs owned by the runtime bundle
+         * (DXVK, vkd3d-proton, Mesa WGL). Even if a future runtime drops one
+         * back to a Wine builtin symlink, a carried copy in system32/syswow64
+         * must never shadow the runtime's version.
+         */
+        private val GRAPHICS_DLLS =
+            setOf(
+                "d3d8.dll",
+                "d3d9.dll",
+                "d3d10.dll",
+                "d3d10_1.dll",
+                "d3d10core.dll",
+                "d3d11.dll",
+                "dxgi.dll",
+                "d3d12.dll",
+                "d3d12core.dll",
+                "opengl32.dll",
+                "libgallium_wgl.dll",
+            )
+
+        private const val PE_HEADER_PROBE_BYTES = 0x60
+        private const val WINE_SIG_OFFSET = 0x40
+        private val WINE_BUILTIN_SIG = "Wine builtin DLL\u0000".encodeToByteArray()
+        private val WINE_PLACEHOLDER_SIG = "Wine placeholder DLL\u0000".encodeToByteArray()
+
+        /** True when [file] starts with the PE `MZ` header magic. */
+        internal fun isPe(file: Path): Boolean {
+            val header = readHeader(file, 2) ?: return false
+            return header.size >= 2 && header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte()
+        }
+
+        /**
+         * True when [file] is a PE image carrying Wine's `builtin_signature` or
+         * `fakedll_signature` right after `IMAGE_DOS_HEADER` (offset `0x40`,
+         * matching `dlls/ntdll/loader.c:build_module` and
+         * `dlls/setupapi/fakedll.c`). Follows symlinks so callers can inspect a
+         * template link's target directly.
+         */
+        internal fun isWineMarked(file: Path): Boolean {
+            val header = readHeader(file, PE_HEADER_PROBE_BYTES) ?: return false
+            if (header.size < WINE_SIG_OFFSET + WINE_BUILTIN_SIG.size) return false
+            if (header[0] != 'M'.code.toByte() || header[1] != 'Z'.code.toByte()) return false
+            return matchesAt(header, WINE_SIG_OFFSET, WINE_BUILTIN_SIG) ||
+                matchesAt(header, WINE_SIG_OFFSET, WINE_PLACEHOLDER_SIG)
+        }
+
+        private fun readHeader(file: Path, maxBytes: Int): ByteArray? = try {
+            if (!Files.isRegularFile(file)) return null
+            Files.newInputStream(file).use { input ->
+                val buf = ByteArray(maxBytes)
+                var offset = 0
+                while (offset < maxBytes) {
+                    val n = input.read(buf, offset, maxBytes - offset)
+                    if (n < 0) break
+                    offset += n
+                }
+                if (offset == maxBytes) buf else buf.copyOf(offset)
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+        private fun matchesAt(buf: ByteArray, offset: Int, sig: ByteArray): Boolean {
+            if (buf.size < offset + sig.size) return false
+            for (i in sig.indices) {
+                if (buf[offset + i] != sig[i]) return false
+            }
+            return true
+        }
     }
 }
