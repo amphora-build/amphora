@@ -13,10 +13,11 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 
 | Directory | Role |
 |---|---|
-| `amphora-steam` (this repo) | `:sdk`, `:ui`, `:app`, `:sample` (`:sdk`-only second host), `:plugin-{api,host,fixture,tck}` (doc 17), docs, `tools/` |
-| `amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, Turnip; CI publishes runtime Releases on `main` |
-| `amphora-plugin-itch` | Standalone itch.io game-source plugin APK (`build.amphora.plugin.itch`, consumes `build.amphora:amphora-plugin-api`) |
-| `wine-arm64ec` | Wine source on `amphora/exp-11.0-20261123b` (`amphora-build/proton-wine`) |
+| `amphora-build/amphora` (this repo) | `:sdk`, `:ui`, `:app`, `:sample` (`:sdk`-only second host), `:plugin-{api,host,fixture,tck}` (doc 17), docs, `tools/` |
+| `amphora-build/amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, Turnip, Wrapper; CI publishes runtime Releases on `main` |
+| `amphora-build/amphora-plugin-itch` | Standalone itch.io game-source plugin APK (`build.amphora.plugin.itch`, consumes `build.amphora:amphora-plugin-api`) |
+| `amphora-build/proton-wine` | Wine source on `amphora/exp-11.0-20261123b` (`amphora-build/proton-wine`) |
+| `depotcore` | Standalone Steam depot library (`:depotcore-core`, `:depotcore-steam`) and companion plugin APK (`io.github.depotcore.amphora`) |
 
 ## Commands
 

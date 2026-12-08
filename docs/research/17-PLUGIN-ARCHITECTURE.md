@@ -463,9 +463,9 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 | 宿主自动重握手（拦截插件 `CODE_NEEDS_SETUP`） | 首个会话中途过期的 OAuth 插件（Steam / GOG / Epic） | Venera `retryZone`；须按 C3 区分宿主 `unavailable()` |
 | 落盘并执行完整 `LaunchTargetSpec` | `:sdk 0.3 LaunchExtras` 落地或首个返回 `args` 的插件 | GOG `playTasks`、Playnite `GameAction` |
 | 同步 Binder 看门狗 | 真机观测到插件同步调用卡死 | Heroic butlerd；阻塞 Binder 不响应协程取消，`withContext(io)` 直接套 `withTimeout` 无效且不释放按 `pluginId` 共享的信号量 |
-| `PACKAGE_*` 包变更实时广播 | 用户反馈装/卸插件后列表不刷新 | Mihon `ExtensionInstallReceiver`（串行 `Channel` 防卸载/安装乱序） |
+| `PACKAGE_*` 包变更实时广播 | **已落地**（`:app` `AppGraph.startPlugins()`，装/卸插件无需手动刷新；`RECEIVER_NOT_EXPORTED` + 按已知插件/`queryIntentServices` 过滤 + 仅已知插件 `REPLACED` 且有待完成安装时单插件重连） | Mihon `ExtensionInstallReceiver`（串行 `Channel` 防卸载/安装乱序） |
 | 目录与封面磁盘缓存 | 出现离线浏览或千级大库实测慢 | Heroic `loadFromCache()` + ETag |
-| 安装前存储空间预检 | 首次出现 `disk_full` 失败 | Heroic；用 C1 `sizeBytes` 对照 `allocatableBytes()` |
+| 安装前存储空间预检 | **已落地**（`:app` `CatalogViewModel.install()`，仅全新安装校验 `StatFs.availableBytes < variantBytes`，跳过修复与更新） | Heroic；用 C1 `sizeBytes` 对照可用空间 |
 
 ---
 

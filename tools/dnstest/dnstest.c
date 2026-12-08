@@ -2,7 +2,7 @@
  * Wine dnsapi + iphlpapi DNS + ws2_32 getaddrinfo verification program
  * (64-bit ARM64EC and 32-bit WoW64).
  *
- * Usage: dnstest64.exe [--offline] [--log <path>]
+ * Usage: dnstest64.exe [--offline] [--hold] [--seconds <n>] [--log <path>]
  */
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
@@ -36,10 +36,17 @@ static void format_ipv4(DWORD ip_net, char *out, size_t cap)
 int main(int argc, char **argv)
 {
     int offline = 0;
+    int hold = 0;
+    int hold_seconds = 3;
     const char *log_path = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--offline") == 0) {
             offline = 1;
+        } else if (strcmp(argv[i], "--hold") == 0) {
+            hold = 1;
+        } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
+            hold_seconds = atoi(argv[++i]);
+            if (hold_seconds < 1) hold_seconds = 1;
         } else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
             log_path = argv[++i];
         }
@@ -264,5 +271,8 @@ int main(int argc, char **argv)
 
     printf("RESULT %s (fails=%d)\n", g_fails == 0 ? "PASS" : "FAIL", g_fails);
     fflush(stdout);
+    if (hold) {
+        Sleep((DWORD)hold_seconds * 1000);
+    }
     return g_fails ? 1 : 0;
 }

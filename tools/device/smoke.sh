@@ -177,6 +177,27 @@ for g in json.load(sys.stdin).get("games", []):
   fi
 }
 
+# Scan /proc/<pid>/maps across every non-JVM Wine process running under build.amphora
+# (excludes the Android JVM host processes build.amphora / build.amphora:wine and helper shells).
+scan_wine_maps() {
+  adb -s "$S" shell 'run-as build.amphora sh -c "
+    pids=\"\"
+    for p in /proc/[0-9]*; do
+      [ -r \"\$p/cmdline\" ] || continue
+      cmd=\$(tr \"\\0\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
+      [ -n \"\$cmd\" ] || continue
+      case \"\$cmd\" in
+        build.amphora|build.amphora\\ *|build.amphora:wine|build.amphora:wine\\ *|sh\\ *|/system/bin/*|run-as\\ *) continue ;;
+        *) pids=\"\$pids \${p#/proc/}\" ;;
+      esac
+    done
+    [ -n \"\$pids\" ] || { echo NO_WINE_PIDS; exit 0; }
+    for pid in \$pids; do
+      grep -oE \"lib(android|android_runtime|nativewindow|aaudio|freetype)\\.so\" \"/proc/\$pid/maps\" 2>/dev/null | sort -u
+    done | sort -u
+  "' | tr -d '\r'
+}
+
 # H6 runtime process cleanliness: verify Wine processes map libnativewindow.so and
 # libaaudio.so without pulling libandroid.so / libandroid_runtime.so into non-JVM processes.
 maps_check() {
@@ -189,20 +210,7 @@ maps_check() {
     report maps "$t0" fail "audiotest did not start; $("$RUN" log 3 | tail -n 1)"; "$RUN" end; return
   fi
   sleep 0.5
-  out="$(adb -s "$S" shell 'run-as build.amphora sh -c "
-    pids=\"\"
-    for p in /proc/[0-9]*; do
-      [ -r \"\$p/cmdline\" ] || continue
-      cmd=\$(tr \"\\0\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
-      case \"\$cmd\" in
-        *audiotest64.exe*|*explorer.exe*|*services.exe*|*svchost.exe*|*dnstest64.exe*) pids=\"\$pids \${p#/proc/}\" ;;
-      esac
-    done
-    [ -n \"\$pids\" ] || { echo NO_WINE_PIDS; exit 0; }
-    for pid in \$pids; do
-      grep -oE \"lib(android|android_runtime|nativewindow|aaudio|freetype)\\.so\" \"/proc/\$pid/maps\" 2>/dev/null | sort -u
-    done | sort -u
-  "' | tr -d '\r')"
+  out="$(scan_wine_maps)"
   "$RUN" end
   bad="$(printf '%s\n' "$out" | grep -E '^(libandroid\.so|libandroid_runtime\.so)$' || true)"
   good="$(printf '%s\n' "$out" | grep -E '^(libnativewindow\.so|libaaudio\.so)$' | tr '\n' ',' | sed 's/,$//')"
@@ -214,6 +222,30 @@ maps_check() {
     report maps "$t0" fail "expected native libs not found in maps"
   else
     report maps "$t0" ok "0 libandroid.so; mapped: $good"
+  fi
+}
+
+# DNS smoke test + H6 libandroid.so map scan while dnstest64.exe holds briefly after verdict.
+dns64_check() {
+  local t0 out verdict maps_out bad
+  t0="$(now)"
+  adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
+  if ! out="$("$RUN" start dns/dnstest64.exe "--hold --seconds 3 --log $LOG ${DNS_ARGS:-}" 2>&1)"; then
+    report dns64 "$t0" fail "$out"; return
+  fi
+  if ! "$RUN" wait-line cache/smoke.log '^RESULT (PASS|FAIL)' 30; then
+    report dns64 "$t0" fail "no verdict; $("$RUN" log 3 | tail -n 1)"; "$RUN" end; return
+  fi
+  verdict="$("$RUN" cat cache/smoke.log | tr -d '\r' | grep -E '^RESULT (PASS|FAIL)' | tail -n 1)"
+  maps_out="$(scan_wine_maps)"
+  "$RUN" end
+  bad="$(printf '%s\n' "$maps_out" | grep -E '^(libandroid\.so|libandroid_runtime\.so)$' || true)"
+  if [[ "$verdict" != "RESULT PASS"* ]]; then
+    report dns64 "$t0" fail "$verdict"
+  elif [ -n "$bad" ]; then
+    report dns64 "$t0" fail "$verdict, but forbidden libs mapped: $(echo "$bad" | tr '\n' ' ')"
+  else
+    report dns64 "$t0" ok "$verdict (0 libandroid.so)"
   fi
 }
 
@@ -375,7 +407,7 @@ one() {
     media32) program media32 media/mediatest32.exe "" exits ;;
     tls64) program tls64 tls/tlstest64.exe "${TLS_ARGS:-}" exits ;;
     tls32) program tls32 tls/tlstest32.exe "${TLS_ARGS:-}" exits ;;
-    dns64) program dns64 dns/dnstest64.exe "${DNS_ARGS:-}" exits ;;
+    dns64) dns64_check ;;
     dns32) program dns32 dns/dnstest32.exe "${DNS_ARGS:-}" exits ;;
     input64) input_test input64 64 ;;
     input32) input_test input32 32 ;;
