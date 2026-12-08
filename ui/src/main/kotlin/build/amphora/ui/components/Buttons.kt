@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ public fun AmphoraButton(
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed && enabled) 0.97f else 1f, label = "press")
 
     val (container, content, outline) =
@@ -107,6 +109,15 @@ public fun AmphoraButton(
             ButtonSize.Compact -> MaterialTheme.typography.labelMedium
         }
 
+    val focusBorderColor =
+        when {
+            !enabled -> Color.Transparent
+            focused && kind == ButtonKind.Primary -> colors.text
+            focused -> colors.accent
+            else -> outline
+        }
+    val borderWidth = if (focused && enabled) 2.dp else 1.dp
+
     Row(
         modifier =
         modifier
@@ -116,7 +127,7 @@ public fun AmphoraButton(
             }.defaultMinSize(minHeight = minHeight)
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (enabled) outline else Color.Transparent, shape)
+            .border(borderWidth, focusBorderColor, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = content),
@@ -160,6 +171,7 @@ public fun IconAction(
     val colors = build.amphora.ui.theme.Amphora.colors
     val shape = MaterialTheme.shapes.medium
     val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Box(
         modifier =
         modifier
@@ -179,7 +191,11 @@ public fun IconAction(
                 .size(40.dp)
                 .alpha(if (enabled) 1f else 0.45f)
                 .clip(shape)
-                .border(1.dp, colors.hairline, shape),
+                .border(
+                    width = if (focused && enabled) 2.dp else 1.dp,
+                    color = if (focused && enabled) colors.accent else colors.hairline,
+                    shape = shape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

@@ -19,12 +19,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.session.EndedSession
@@ -130,10 +132,18 @@ fun LaunchingBanner(title: String, step: LaunchStep, modifier: Modifier = Modifi
                 )
             }
         }
-        if (step.slow) {
+        val hintRes =
+            when (step) {
+                LaunchStep.Template -> R.string.session_template_hint
+                LaunchStep.Prefix -> R.string.session_prefix_hint
+                LaunchStep.Mono -> R.string.session_mono_hint
+                LaunchStep.Shaders -> R.string.session_shaders_hint
+                else -> null
+            }
+        if (hintRes != null) {
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(R.string.session_template_hint),
+                stringResource(hintRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
             )
@@ -156,8 +166,20 @@ fun EndedSessionBanner(
     mono: MonoOffer? = null,
 ) {
     val colors = Amphora.colors
+    val graph = LocalAppGraph.current
     val now by rememberNow(periodMillis = 30_000)
     val problem = session.problem
+    val missingDll by produceState<String?>(initialValue = null, session.id, problem) {
+        value =
+            if (problem == SessionProblem.MissingDll) {
+                runCatching { graph.sdk.logs.tail(session.id) }
+                    .getOrNull()
+                    ?.joinToString("\n")
+                    ?.let(SessionHints::extractMissingDll)
+            } else {
+                null
+            }
+    }
     val failed = !session.reachedDesktop || problem != null
     val titleRes =
         when {
@@ -221,6 +243,28 @@ fun EndedSessionBanner(
         }
         if (problem == SessionProblem.MissingMono && mono?.size != null) {
             MonoAction(mono, Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp))
+        }
+        val hintText =
+            when {
+                problem == SessionProblem.MissingDll && missingDll != null ->
+                    stringResource(R.string.session_hint_missing_dll_named, missingDll!!)
+                problem == SessionProblem.MissingDll ->
+                    stringResource(R.string.session_hint_missing_dll)
+                problem == SessionProblem.OutOfMemory ->
+                    stringResource(R.string.session_hint_oom)
+                problem == SessionProblem.VulkanFailed ->
+                    stringResource(R.string.session_hint_vulkan)
+                !session.reachedDesktop && problem == null ->
+                    stringResource(R.string.session_hint_phantom_kill)
+                else -> null
+            }
+        if (hintText != null) {
+            Text(
+                hintText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 8.dp),
+            )
         }
     }
 }

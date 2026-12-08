@@ -66,6 +66,7 @@ import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.session.SessionState
 import build.amphora.ui.components.AmphoraMark
+import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.rememberAnimatorScale
 import build.amphora.ui.components.rememberFilmGrain
 import build.amphora.ui.components.scaledMs
@@ -106,6 +107,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
     // Not lifecycle-bound: the frame the library comes back with must already show the return flood.
     val transition by launcher.transition.collectAsState()
     val returning by launcher.returning.collectAsState()
+    val preparingPlugin by launcher.preparingPlugin.collectAsState()
     val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
@@ -132,6 +134,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
         current != null ->
             LaunchFloodCanvas(
                 transition = current,
+                preparingPlugin = preparingPlugin,
                 step = (session as? SessionState.Launching)?.step,
                 onProgress = progressCallback,
             )
@@ -177,7 +180,12 @@ private fun edgeTravel(origin: Rect, viewport: Size): List<Float> = listOf(
 ).map { it.coerceAtLeast(0f) }
 
 @Composable
-private fun LaunchFloodCanvas(transition: LaunchTransition, step: LaunchStep?, onProgress: (Float) -> Unit) {
+private fun LaunchFloodCanvas(
+    transition: LaunchTransition,
+    preparingPlugin: Boolean,
+    step: LaunchStep?,
+    onProgress: (Float) -> Unit,
+) {
     val colors = Amphora.colors
     val compact = Amphora.compact
     val motionScale = rememberAnimatorScale()
@@ -191,6 +199,7 @@ private fun LaunchFloodCanvas(transition: LaunchTransition, step: LaunchStep?, o
     var viewport by remember { mutableStateOf(Size.Zero) }
     var covered by remember(transition.startedAt) { mutableStateOf(false) }
     var showSlowHint by remember(transition.startedAt) { mutableStateOf(false) }
+    var elapsedSec by remember(transition.startedAt) { mutableStateOf(0) }
     val latestOnProgress by rememberUpdatedState(onProgress)
 
     fun edgeValue(i: Int): Float = edges[i].value.let { if (reached[i]) maxOf(it, 1f) else it }
@@ -235,13 +244,28 @@ private fun LaunchFloodCanvas(transition: LaunchTransition, step: LaunchStep?, o
         transition.onCovered()
     }
 
-    // Surface preparation text on the solid flood if pre-launch work keeps us here past a brief beat.
-    LaunchedEffect(covered, step) {
-        if (covered && step != null) {
-            delay(260)
+    // Surface preparation progress on the solid flood ONLY when genuinely slow pre-launch work
+    // (runtime download, Wine template/prefix creation, Mono, slow shader prep) holds us here
+    // past the fast-launch window, so normal launches stay one seamless handoff into BootScreen.
+    val isSlowWork =
+        preparingPlugin ||
+            step == LaunchStep.Template ||
+            step == LaunchStep.Prefix ||
+            step == LaunchStep.Mono ||
+            step == LaunchStep.Shaders
+    LaunchedEffect(covered, isSlowWork) {
+        if (covered && isSlowWork) {
+            delay(650)
             showSlowHint = true
-        } else if (!covered) {
+        } else {
             showSlowHint = false
+        }
+    }
+    LaunchedEffect(showSlowHint) {
+        if (!showSlowHint) return@LaunchedEffect
+        while (true) {
+            elapsedSec = ((System.currentTimeMillis() - transition.startedAt) / 1000L).toInt().coerceAtLeast(0)
+            delay(1000)
         }
     }
 
@@ -266,12 +290,29 @@ private fun LaunchFloodCanvas(transition: LaunchTransition, step: LaunchStep?, o
         }
 
         AnimatedVisibility(
-            visible = showSlowHint && step != null,
-            enter = fadeIn(tween(240)),
+            visible = showSlowHint && isSlowWork,
+            enter = fadeIn(tween(220)),
             exit = fadeOut(tween(140)),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            val activeStep = step ?: return@AnimatedVisibility
+            val titleText =
+                if (preparingPlugin) {
+                    stringResource(R.string.session_plugin_runtime_title)
+                } else {
+                    step?.let { stringResource(it.labelRes) } ?: return@AnimatedVisibility
+                }
+            val detailText =
+                if (preparingPlugin) {
+                    stringResource(R.string.session_plugin_runtime_hint)
+                } else {
+                    when (step) {
+                        LaunchStep.Template -> stringResource(R.string.session_template_hint)
+                        LaunchStep.Prefix -> stringResource(R.string.session_prefix_hint)
+                        LaunchStep.Mono -> stringResource(R.string.session_mono_hint)
+                        LaunchStep.Shaders -> stringResource(R.string.session_shaders_hint)
+                        else -> null
+                    }
+                }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -280,17 +321,28 @@ private fun LaunchFloodCanvas(transition: LaunchTransition, step: LaunchStep?, o
                 AmphoraMark(Modifier.width(34.dp), color = colors.accent)
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = stringResource(activeStep.labelRes),
+                    text = titleText,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.text,
                     textAlign = TextAlign.Center,
                 )
-                if (activeStep == LaunchStep.Template) {
-                    Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
+                ProgressTrack(progress = null, ticks = false, height = 4.dp, modifier = Modifier.width(220.dp))
+                if (detailText != null) {
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = stringResource(R.string.session_template_hint),
+                        text = detailText,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (elapsedSec >= 2) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.session_elapsed_seconds, elapsedSec),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
                         textAlign = TextAlign.Center,
                     )
                 }

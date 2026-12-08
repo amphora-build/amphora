@@ -2,8 +2,11 @@ package build.amphora
 
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -12,8 +15,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import build.amphora.plugin.host.PluginHost
+import build.amphora.plugin.host.PreparedPluginLaunch
 import build.amphora.plugins.PluginArtworkCache
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
@@ -27,12 +32,15 @@ import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.SettingLevel
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +48,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The app's object graph: the SDK plus the few things screens share. Manual
@@ -52,7 +62,7 @@ class AppGraph(val app: Application) {
     val sdk: AmphoraSdk = AmphoraSdk.get(app)
     val messages = Messages()
     val prefs = UiPrefs(app)
-    val launcher = Launcher(sdk, messages, scope, ::string)
+    val launcher = Launcher(sdk, messages, scope, ::string, ::plugins)
 
     /** Game-source plugins (17-PLUGIN-ARCHITECTURE), created on first use like the SDK. */
     val plugins: PluginHost by lazy { PluginHost.get(app, sdk) }
@@ -65,23 +75,48 @@ class AppGraph(val app: Application) {
 
     private var monoJob: Job? = null
     private var pluginsStarted = false
+    private val packageChanges = Channel<Unit>(Channel.CONFLATED)
 
     /**
-     * Once per process, from the main activity: discovers plugins and re-attaches installs
-     * left pending by an earlier process, so no completion reported meanwhile is lost.
+     * Once per process, from the main activity: discovers plugins, re-attaches installs
+     * left pending by an earlier process, and watches package install/uninstall broadcasts
+     * so companion plugin APKs appear and disappear without manual refresh.
      */
     fun startPlugins() {
         if (pluginsStarted) return
         pluginsStarted = true
-        scope.launch {
-            try {
-                plugins.refresh()
-                plugins.reconnectPendingInstalls()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "plugin startup failed", e)
+        val filter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
             }
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    packageChanges.trySend(Unit)
+                }
+            }
+        ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        scope.launch {
+            refreshPlugins()
+            for (signal in packageChanges) {
+                delay(PACKAGE_REFRESH_DEBOUNCE_MS)
+                refreshPlugins()
+            }
+        }
+    }
+
+    private suspend fun refreshPlugins() {
+        try {
+            plugins.refresh()
+            plugins.reconnectPendingInstalls()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "plugin refresh failed", e)
         }
     }
 
@@ -105,6 +140,7 @@ class AppGraph(val app: Application) {
 }
 
 private const val TAG = "AmphoraApp"
+private const val PACKAGE_REFRESH_DEBOUNCE_MS = 350L
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("no AppGraph") }
 
@@ -217,12 +253,16 @@ class Launcher(
     private val messages: Messages,
     private val scope: CoroutineScope,
     private val string: (Int, Array<out Any>) -> String,
+    private val plugins: () -> PluginHost,
 ) {
     private val _transition = MutableStateFlow<LaunchTransition?>(null)
     val transition: StateFlow<LaunchTransition?> = _transition.asStateFlow()
     private var transitionCleanupJob: Job? = null
     private val _returning = MutableStateFlow<ReturnFlood?>(null)
     val returning: StateFlow<ReturnFlood?> = _returning.asStateFlow()
+    private val _preparingPlugin = MutableStateFlow(false)
+    val preparingPlugin: StateFlow<Boolean> = _preparingPlugin.asStateFlow()
+    private val preparing = AtomicBoolean(false)
     val anchors = LaunchAnchors()
 
     /** The component [target] needs that this recipe lacks (x86 without FEX), if any. */
@@ -238,6 +278,7 @@ class Launcher(
         floodColor: Color = Color(0xFF0B0C0E),
         hostContext: Context? = null,
     ) {
+        if (!preparing.compareAndSet(false, true)) return
         val canFlood = sdk.runtime.current != null && sdk.sessions.state.value is SessionState.Idle
         val covered = CompletableDeferred<Unit>()
         val active =
@@ -266,9 +307,47 @@ class Launcher(
                 launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
             )
         scope.launch {
-            val result = sdk.sessions.launch(target, presentation)
+            val prepared =
+                if (target is LaunchTarget.Play && canFlood) {
+                    _preparingPlugin.value = true
+                    try {
+                        plugins().prepareLaunch(target.game)
+                    } catch (e: CancellationException) {
+                        covered.cancel()
+                        if (active != null && _transition.value === active) _transition.value = null
+                        preparing.set(false)
+                        throw e
+                    } catch (e: Exception) {
+                        covered.cancel()
+                        if (active != null && _transition.value === active) _transition.value = null
+                        preparing.set(false)
+                        messages.show(
+                            string(R.string.msg_launch_failed, arrayOf(e.message ?: e.javaClass.simpleName)),
+                            Message.Tone.Error,
+                        )
+                        return@launch
+                    } finally {
+                        _preparingPlugin.value = false
+                    }
+                } else {
+                    null
+                }
+            val result =
+                try {
+                    if (prepared != null) {
+                        sdk.sessions.launch(target, presentation, prepared.extras)
+                    } else {
+                        sdk.sessions.launch(target, presentation)
+                    }
+                } catch (e: Throwable) {
+                    if (prepared != null) cleanupPrepared(prepared)
+                    throw e
+                } finally {
+                    preparing.set(false)
+                }
             when (result) {
                 is LaunchResult.Started -> {
+                    if (prepared != null) watchSessionEnd(result.sessionId, prepared)
                     result.warnings.forEach { messages.show(it, Message.Tone.Warn) }
                     if (active != null) {
                         // Hold solid flood until SessionActivity covers MainActivity (ON_STOP),
@@ -282,21 +361,58 @@ class Launcher(
                     }
                 }
                 is LaunchResult.Busy -> {
+                    if (prepared != null) cleanupPrepared(prepared)
                     covered.cancel()
                     if (active != null && _transition.value === active) _transition.value = null
                     messages.show(string(R.string.msg_session_busy, arrayOf(result.session.title)), Message.Tone.Warn)
                 }
                 LaunchResult.RuntimeNotReady -> {
+                    if (prepared != null) cleanupPrepared(prepared)
                     covered.cancel()
                     if (active != null && _transition.value === active) _transition.value = null
                     messages.show(string(R.string.msg_runtime_not_ready, emptyArray()), Message.Tone.Warn)
                 }
                 is LaunchResult.Failed -> {
+                    if (prepared != null) cleanupPrepared(prepared)
                     covered.cancel()
                     if (active != null && _transition.value === active) _transition.value = null
                     messages.show(string(R.string.msg_launch_failed, arrayOf(result.message)), Message.Tone.Error)
                 }
             }
+        }
+    }
+
+    private fun watchSessionEnd(sdkSessionId: String, prepared: PreparedPluginLaunch) {
+        scope.launch {
+            try {
+                // First wait briefly for the session to appear Live (or already have ended with this id).
+                val appeared =
+                    kotlinx.coroutines.withTimeoutOrNull(SESSION_APPEAR_TIMEOUT_MS) {
+                        sdk.sessions.state.first { state ->
+                            (state is SessionState.Live && state.session.id == sdkSessionId) ||
+                                (state is SessionState.Idle && state.last?.id == sdkSessionId)
+                        }
+                    }
+                if (appeared is SessionState.Live) {
+                    sdk.sessions.state.first { state ->
+                        when (state) {
+                            is SessionState.Idle -> true
+                            is SessionState.Live -> state.session.id != sdkSessionId
+                            is SessionState.Launching -> false
+                        }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) { cleanupPrepared(prepared) }
+            }
+        }
+    }
+
+    private suspend fun cleanupPrepared(prepared: PreparedPluginLaunch) {
+        try {
+            plugins().cleanupLaunch(prepared)
+        } catch (e: Exception) {
+            Log.w(TAG, "cleanupLaunch failed for ${prepared.sessionId}", e)
         }
     }
 
@@ -337,6 +453,7 @@ class Launcher(
 
     private companion object {
         const val TRANSITION_HANDOFF_TIMEOUT_MS = 2_500L
+        const val SESSION_APPEAR_TIMEOUT_MS = 5_000L
     }
 }
 

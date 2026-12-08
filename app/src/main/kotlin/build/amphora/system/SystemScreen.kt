@@ -75,7 +75,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit) {
+fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicenses: () -> Unit) {
     val graph = LocalAppGraph.current
     val model = viewModel { SystemViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
@@ -124,7 +124,7 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit) {
         val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
         val storagePanel: @Composable () -> Unit = { StoragePanel(ui.storageAccess) }
         val languagePanel: @Composable () -> Unit = { LanguagePanel() }
-        val aboutPanel: @Composable () -> Unit = { AboutPanel(model.recipe.id, model.dataDir.path) }
+        val aboutPanel: @Composable () -> Unit = { AboutPanel(model.recipe.id, model.dataDir.path, onOpenLicenses) }
 
         if (layout.wide) {
             item(key = "columns") {
@@ -729,7 +729,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 @Composable
-private fun AboutPanel(recipeId: String, dataDir: String) {
+private fun AboutPanel(recipeId: String, dataDir: String, onOpenLicenses: () -> Unit) {
     Panel(Modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.system_section_about), tag = "About")
         KeyValueRow(
@@ -740,5 +740,13 @@ private fun AboutPanel(recipeId: String, dataDir: String) {
         KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
         KeyValueRow(stringResource(R.string.kv_data), dataDir)
         KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-build/amphora-engine")
+        Spacer(Modifier.height(12.dp))
+        AmphoraButton(
+            stringResource(R.string.system_btn_licenses),
+            onClick = onOpenLicenses,
+            kind = ButtonKind.Secondary,
+            size = ButtonSize.Regular,
+            icon = Icons.AutoMirrored.Outlined.Article,
+        )
     }
 }

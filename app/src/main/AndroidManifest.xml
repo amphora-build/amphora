@@ -31,6 +31,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- External frontend launch contract (ES-DE, Daijishō, Beacon, pinned shortcuts). -->
+            <intent-filter>
+                <action android:name="build.amphora.action.LAUNCH_GAME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="amphora" android:host="launch" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

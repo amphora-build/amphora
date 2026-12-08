@@ -98,6 +98,7 @@ import build.amphora.nav.GameRoute
 import build.amphora.nav.GameSettingsRoute
 import build.amphora.nav.LibraryGraph
 import build.amphora.nav.LibraryRoute
+import build.amphora.nav.LicensesRoute
 import build.amphora.nav.LogRoute
 import build.amphora.nav.LogsRoute
 import build.amphora.nav.PluginCatalogRoute
@@ -111,6 +112,7 @@ import build.amphora.plugins.PluginsScreen
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.session.SessionState
 import build.amphora.settings.SettingsScreen
+import build.amphora.system.LicensesScreen
 import build.amphora.system.SystemScreen
 import build.amphora.ui.components.AmphoraHaptics
 import build.amphora.ui.components.AmphoraMark
@@ -314,7 +316,11 @@ private fun AppNavHost(nav: NavHostController) {
                         nav.openTab(Tab.Library)
                         nav.navigate(PluginsRoute)
                     },
+                    onOpenLicenses = { nav.navigate(LicensesRoute) },
                 )
+            }
+            composable<LicensesRoute> {
+                LicensesScreen(onBack = nav::popBackStack)
             }
         }
         composable<LogsRoute> {

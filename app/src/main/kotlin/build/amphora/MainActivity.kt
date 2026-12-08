@@ -1,6 +1,7 @@
 package build.amphora
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -30,11 +31,27 @@ class MainActivity : ComponentActivity() {
         hideStatusBar()
         val graph = (application as AmphoraApp).graph
         graph.startPlugins()
+        handleExternalLaunch(intent, graph)
         setContent {
             CompositionLocalProvider(LocalAppGraph provides graph) {
                 AmphoraTheme { AmphoraAppUi() }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val graph = (application as AmphoraApp).graph
+        handleExternalLaunch(intent, graph)
+    }
+
+    private fun handleExternalLaunch(intent: Intent?, graph: AppGraph) {
+        val request = ExternalLaunch.parse(intent) ?: return
+        // Consume once so rotation or activity recreation never re-launches.
+        intent?.action = Intent.ACTION_MAIN
+        intent?.data = null
+        ExternalLaunch.dispatch(request, graph, hostContext = this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

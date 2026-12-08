@@ -12,6 +12,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -745,6 +747,8 @@ private fun HeroGameCard(
     val shape = MaterialTheme.shapes.large
     var playBounds by remember { mutableStateOf<Rect?>(null) }
     val openLabel = stringResource(R.string.library_open_game, game.title)
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardFocused by cardInteraction.collectIsFocusedAsState()
     val meta = buildList {
         game.lastPlayedAt?.let { add(formatAgo(it, now)) }
         if (game.playSeconds > 0L) add(formatHeroPlaytime(game.playSeconds))
@@ -756,8 +760,17 @@ private fun HeroGameCard(
             .then(if (wide) Modifier.height(296.dp) else Modifier)
             .clip(shape)
             .background(colors.surface)
-            .border(1.dp, colors.hairlineStrong, shape)
-            .clickable(onClickLabel = openLabel, onClick = onOpen),
+            .border(
+                width = if (cardFocused) 2.dp else 1.dp,
+                color = if (cardFocused) colors.accent else colors.hairlineStrong,
+                shape = shape,
+            )
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClickLabel = openLabel,
+                onClick = onOpen,
+            ),
     ) {
         GameCoverBackdrop(seed = game.id, palette = artwork.palette, modifier = Modifier.matchParentSize())
         Row(

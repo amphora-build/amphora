@@ -512,6 +512,29 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     /** Installs, updates or (with [verify]) repairs [game] at [variantId], preserving the store title. */
     fun install(game: SourceGame, variantId: String, verify: Boolean) {
         val title = game.title?.trim()?.ifEmpty { null }
+        val variantBytes =
+            game.variants
+                .orEmpty()
+                .filterNotNull()
+                .firstOrNull { it.id == variantId }
+                ?.sizeBytes
+                ?.takeIf { it > 0L }
+                ?: game.sizeBytes.takeIf { it > 0L }
+        if (variantBytes != null) {
+            val available =
+                runCatching { android.os.StatFs(graph.sdk.dataDir.path).availableBytes }.getOrNull()
+            if (available != null && available < variantBytes) {
+                graph.messages.show(
+                    graph.string(
+                        R.string.msg_install_low_storage,
+                        build.amphora.ui.format.Formats.bytes(variantBytes),
+                        build.amphora.ui.format.Formats.bytes(available),
+                    ),
+                    Message.Tone.Error,
+                )
+                return
+            }
+        }
         graph.pluginAction(graph.string(R.string.msg_install_started, title ?: game.sourceGameId)) {
             host.install(pluginId, game.sourceGameId, variantId, verify = verify, title = title)
         }

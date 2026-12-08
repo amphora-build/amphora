@@ -1,5 +1,7 @@
 package build.amphora.game
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -29,8 +31,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import build.amphora.ExternalLaunch
 import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.library.GameArtwork
@@ -168,11 +175,25 @@ private fun GameContent(
     val resolvedSettings by model.resolvedSettings.collectAsStateWithLifecycle()
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
+    val backupBusy by model.backupBusy.collectAsStateWithLifecycle()
     val uninstall = managed != null
+    val graph = LocalAppGraph.current
+    val context = LocalContext.current
+    val canPinShortcut = remember(context) { ExternalLaunch.canPinShortcut(context) }
     val copy = rememberCopier()
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
+    var confirmImport by rememberSaveable { mutableStateOf(false) }
     var prefixDanger by rememberSaveable { mutableStateOf<PrefixDanger?>(null) }
+
+    val exportLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) model.exportSaves(uri)
+        }
+    val importLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) model.importSaves(uri)
+        }
 
     val configLabel = stringResource(R.string.config_title)
     val artwork = rememberGameArtwork(game)
@@ -200,6 +221,28 @@ private fun GameContent(
             overline = stringResource(R.string.game_overline),
             onBack = onBack,
             actions = {
+                if (canPinShortcut) {
+                    AmphoraButton(
+                        stringResource(R.string.game_action_shortcut),
+                        {
+                            val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
+                            if (ok) {
+                                graph.messages.show(
+                                    graph.string(R.string.msg_shortcut_requested, game.title),
+                                    build.amphora.Message.Tone.Ok,
+                                )
+                            } else {
+                                graph.messages.show(
+                                    graph.string(R.string.msg_shortcut_unsupported),
+                                    build.amphora.Message.Tone.Warn,
+                                )
+                            }
+                        },
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        icon = Icons.AutoMirrored.Outlined.AddToHomeScreen,
+                    )
+                }
                 AmphoraButton(
                     stringResource(R.string.game_action_rename),
                     { renaming = true },
@@ -250,7 +293,9 @@ private fun GameContent(
                         PrefixPanel(
                             game = game,
                             info = prefix,
-                            idle = session is SessionState.Idle,
+                            idle = session is SessionState.Idle && !backupBusy,
+                            onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
+                            onImportSaves = { confirmImport = true },
                             onReset = { prefixDanger = PrefixDanger.Reset },
                             onDelete = { prefixDanger = PrefixDanger.Delete },
                             modifier = Modifier.weight(1f),
@@ -263,7 +308,9 @@ private fun GameContent(
                     PrefixPanel(
                         game = game,
                         info = prefix,
-                        idle = session is SessionState.Idle,
+                        idle = session is SessionState.Idle && !backupBusy,
+                        onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
+                        onImportSaves = { confirmImport = true },
                         onReset = { prefixDanger = PrefixDanger.Reset },
                         onDelete = { prefixDanger = PrefixDanger.Delete },
                     )
@@ -345,16 +392,32 @@ private fun GameContent(
             onDismiss = { renaming = false },
         )
     }
+    if (confirmImport) {
+        ConfirmDialog(
+            title = stringResource(R.string.backup_import_dialog_title),
+            message = stringResource(R.string.backup_import_dialog_body, game.title),
+            confirmLabel = stringResource(R.string.btn_import_saves),
+            danger = true,
+            onConfirm = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+            onDismiss = { confirmImport = false },
+        )
+    }
     if (confirmRemove) {
+        val baseRemoveMsg =
+            stringResource(
+                if (uninstall) R.string.game_uninstall_dialog_body else R.string.game_remove_dialog_body,
+                game.directory.path,
+            )
+        val saveWarn =
+            prefix?.takeIf { it.userdataFiles > 0 }?.let {
+                "\n\n" + stringResource(R.string.game_remove_saves_hint, Formats.bytes(it.userdataBytes))
+            }.orEmpty()
         ConfirmDialog(
             title = stringResource(
                 if (uninstall) R.string.game_uninstall_dialog_title else R.string.game_remove_dialog_title,
                 game.title,
             ),
-            message = stringResource(
-                if (uninstall) R.string.game_uninstall_dialog_body else R.string.game_remove_dialog_body,
-                game.directory.path,
-            ),
+            message = baseRemoveMsg + saveWarn,
             confirmLabel = stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
             danger = true,
             onConfirm = onRemove,
@@ -837,6 +900,8 @@ private fun PrefixPanel(
     game: Game,
     info: PrefixInfo?,
     idle: Boolean,
+    onExportSaves: () -> Unit,
+    onImportSaves: () -> Unit,
     onReset: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -900,6 +965,20 @@ private fun PrefixPanel(
         }
         Spacer(Modifier.height(14.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AmphoraButton(
+                stringResource(R.string.btn_export_saves),
+                onExportSaves,
+                kind = ButtonKind.Secondary,
+                icon = Icons.Outlined.Upload,
+                enabled = idle,
+            )
+            AmphoraButton(
+                stringResource(R.string.btn_import_saves),
+                onImportSaves,
+                kind = ButtonKind.Secondary,
+                icon = Icons.Outlined.Download,
+                enabled = idle,
+            )
             AmphoraButton(
                 stringResource(R.string.btn_rebuild_prefix),
                 onReset,

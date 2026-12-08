@@ -1,5 +1,6 @@
 package build.amphora.game
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,11 +15,14 @@ import build.amphora.sdk.session.LaunchPreview
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.ResolvedSettings
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -27,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where the game entry is: still loading, gone, or here. */
 sealed interface GameLookup {
@@ -120,6 +125,8 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
     }
 
     private val prefixChanged = MutableStateFlow(0)
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
 
     /**
      * The game's prefix; null while it is being measured. Read again when a
@@ -146,6 +153,88 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
 
     /** Deletes the prefix and `C:\\users` with it. */
     fun deletePrefixData() = prefixAction(R.string.msg_prefix_deleted) { sdk.prefixes.delete(it) }
+
+    /** Exports `C:\users` saves and per-game setting overrides to a user-chosen SAF `.zip`. */
+    fun exportSaves(uri: Uri) {
+        val current = (game.value as? GameLookup.Found)?.game ?: return
+        if (_backupBusy.value) return
+        if (session.value !is SessionState.Idle) {
+            graph.messages.show(graph.string(R.string.msg_backup_busy_session), Message.Tone.Warn)
+            return
+        }
+        _backupBusy.value = true
+        graph.scope.launch {
+            try {
+                val prefixInfo = sdk.prefixes.info(current.prefixId)
+                val overrides =
+                    sdk.settings.resolve(current).items
+                        .mapNotNull { item -> item.gameValue?.let { item.spec.id to it } }
+                        .toMap()
+                val result =
+                    withContext(Dispatchers.IO) {
+                        val out =
+                            graph.app.contentResolver.openOutputStream(uri)
+                                ?: throw IOException("Cannot open destination document")
+                        out.use { GameBackup.exportToZip(current, prefixInfo.userdata, overrides, it) }
+                    }
+                graph.messages.show(
+                    graph.string(R.string.msg_backup_exported, result.files, result.settingsCount),
+                    Message.Tone.Ok,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.messages.show(
+                    graph.string(R.string.msg_backup_export_failed, e.message ?: e.javaClass.simpleName),
+                    Message.Tone.Error,
+                )
+            } finally {
+                _backupBusy.value = false
+            }
+        }
+    }
+
+    /** Restores `C:\users` saves and per-game setting overrides from a SAF `.zip` archive. */
+    fun importSaves(uri: Uri) {
+        val current = (game.value as? GameLookup.Found)?.game ?: return
+        if (_backupBusy.value) return
+        if (session.value !is SessionState.Idle) {
+            graph.messages.show(graph.string(R.string.msg_backup_busy_session), Message.Tone.Warn)
+            return
+        }
+        _backupBusy.value = true
+        graph.scope.launch {
+            try {
+                val prefixInfo = sdk.prefixes.info(current.prefixId)
+                val result =
+                    withContext(Dispatchers.IO) {
+                        val input =
+                            graph.app.contentResolver.openInputStream(uri)
+                                ?: throw IOException("Cannot open backup archive")
+                        input.use { GameBackup.importFromZip(it, prefixInfo.userdata) }
+                    }
+                var appliedSettings = 0
+                for ((key, value) in result.settings) {
+                    if (sdk.settings.setGame(current, key, value) == null) appliedSettings++
+                }
+                graph.messages.show(
+                    graph.string(R.string.msg_backup_imported, result.files, appliedSettings),
+                    Message.Tone.Ok,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.messages.show(
+                    graph.string(R.string.msg_backup_import_failed, e.message ?: e.javaClass.simpleName),
+                    Message.Tone.Error,
+                )
+            } finally {
+                _backupBusy.value = false
+                prefixChanged.value++
+                refreshPreview()
+            }
+        }
+    }
 
     private fun prefixAction(@StringRes doneRes: Int, block: suspend (String) -> Unit) {
         val prefixId = (game.value as? GameLookup.Found)?.game?.prefixId ?: return
