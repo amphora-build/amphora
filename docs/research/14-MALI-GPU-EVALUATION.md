@@ -1,6 +1,6 @@
 # 14 · Mali GPU 适配调研：GDI 修复、PanVK 实测与 Vulkan Wrapper / BCn 评估
 
-日期：2026-12-04（2026-12-07 追加双轨 4 机型 FTL 实测、`wrapper-bionic v5` 定型与 Phase 2 零配置自动路由落地）  
+日期：2026-12-04（2026-12-09 更新至 `wrapper-bionic v8`、`proton-wine make_vulkan` 32 位尾填充根修与 Phase 2 FTL 自动路由终验）  
 范围：在**不改变 Adreno 7xx/8xx 走 Turnip 主力路线**的前提下，记录非高通 Mali 设备双轨（PanVK vs Vulkan Wrapper）真机实测、瓶颈定性与最终落地架构。
 
 > [!IMPORTANT]
@@ -114,14 +114,29 @@
 
 ### 3. Phase 2 端到端集成（`amphora-engine` + `amphora :sdk`）
 
-- **`amphora-engine` 打包**：新增 `elements/mesa/wrapper.bst`（钉死 `a21a5d2ec82adcba0741b168aa48346b276884e4`）与 `scripts/wrapper.sh`，随 runtime 打入 `lib/libvulkan_wrapper.so`（仅额外放行 `libhardware.so` 依赖），写入 `amphora-runtime.json` 的 `mesa.vulkanWrapper` / `mesa.wrapperCommit` 与 `ci/lint/check-pins.py` 校验。
+- **`amphora-engine` 打包**：新增 `elements/mesa/wrapper.bst`（当前钉死 `v8` `f44a5a2b7999ca428c254295724cfa0b2ccd22ca`）与 `scripts/wrapper.sh`，随 runtime 打入 `lib/libvulkan_wrapper.so`（仅额外放行 `libhardware.so` 依赖），写入 `amphora-runtime.json` 的 `mesa.vulkanWrapper` / `mesa.wrapperCommit` 与 `ci/lint/check-pins.py` 校验。
 - **`amphora :sdk` 自动路由与隔离**：
   - `VulkanDriverRouter`：Adreno `700..899` → `libvulkan_freedreno.so`（Turnip）；其余 GPU → 若 runtime 含 `libvulkan_wrapper.so` 则路由至 Wrapper，否则平滑回退 Turnip；`PANVK_ALLOWLIST` 预留且为空。
   - 缓存与 Fossilize 物理隔离：Wrapper 模式下 `EngineEnv` 独立写入 `WRAPPER_CACHE_DIR=<cache>/wrapper`、`MESA_SHADER_CACHE_DIR=<cache>/wrapper-mesa`、`DXVK/VKD3D_SHADER_CACHE_PATH=Z:\...\wrapper-d3d`；`FossilizeReplayer` 透传 `WINE_ANDROID_VULKAN_HAL` 与 `WRAPPER_CACHE_DIR` 并以 `:wrapper` 隔离 `driver.stamp`；`ShaderCacheSync` 下载与上传均切换至 `dxvk3-vkd3d3-wrapper` 云端池，杜绝与 Turnip 互相污染。
   - 设备分级体验：`DeviceInfo.support` 将 arm64 非 Adreno 7xx/8xx 设备从红色 `Support.Unsupported` 调整为温和提示的 `Support.Untested`（附带中英文兼容层说明），非 arm64 仍保持 `Unsupported`。
 
-### 4. 待执行的单次 FTL 终验清单（切换 GCP 账号后执行）
+### 4. 2026-12-08/09：`wrapper-bionic v8` 双端根治高通 32 位 `-8` 与 Phase 2 FTL 自动路由终验
 
-1. **自动路由验收**：不传任何手动 HAL 覆盖，确认 Mali 机型自动选择 `libvulkan_wrapper.so`、创建 `wrapper/` / `wrapper-mesa/` / `wrapper-d3d/` 目录且不拉取 Turnip 云端池。
-2. **冷→热 `VkPipelineCache` 提速对比**：同机连续跑两次 Heaven 4.0（Run 1 冷启落盘 `wrapper_vk_pc_*_v5.bin` → Run 2 热启复用），验证二次启动首帧时间与 FPS/p95 改善。
-3. **720p Low（关曲面细分）可玩帧率摸底 + 45s `OpenRA` 回归**：在 Tab S10+ / Pixel 9 / A35 / Moto Edge 40 Neo 上一次性验证可玩档位帧率与长稳表现。
+#### 4.1 32-bit WoW64 + 高通原厂驱动 `VK_ERROR_FEATURE_NOT_PRESENT (-8)` 破案与双端根修
+- **根因**：经 `WRAPPER_BISECT_PNEXT` 逐结构体/逐位二分 + Devin Opus 5.5 交叉核对，锁定 Wine `dlls/winevulkan/make_vulkan` 在 32-bit WoW64 转换 `Direction.INPUT` 扩展结构体（如 `VkPhysicalDeviceVulkan13Features`）时未清零 C 结构体末尾 4 字节对齐填充；Turnip / Mali / 桌面驱动不检查尾填充，但高通闭源 `AdrenoVK` 严格校验导致必现 `-8`。
+- **双端修复**：
+  1. **`wrapper-bionic v8` (`f44a5a2`)**：在驱动层做通用特性结构体 padding 清零、对齐 `pNext` unlink（剥离软模拟的 `MAP_MEMORY_PLACED` / `PRESENT_*` / `SWAPCHAIN_MAINTENANCE_1` 特征结构体）、不透传已软模拟的 `VK_KHR_map_memory2` 并对扩展去重、修复 `wrapper_instance.c` 扩展计数循环。
+  2. **`proton-wine` (`dlls/winevulkan/make_vulkan`)**：在 `Direction.INPUT` 转换函数生成处补齐 `memset(out_ext, 0, sizeof(*out_ext))`，从源头根治。
+
+#### 4.2 Phase 2 零配置自动路由 FTL 实测结果（`mali-wrapper-v8-phase2-20261209-000838`）
+
+| 设备 | GPU / API | 自动路由 & 隔离目录 & 跳过 Turnip 池 | 持久化 `VkPipelineCache` | `Heaven High` 冷→热 `wallToWorld` | `Heaven 720p Low` | `OpenRA x64 (45s)` |
+|---|---|---|---|---|---|---|
+| **Galaxy A35** (`a35x`) | Mali-G68 / API 36 | ✅ 全命中（`Untested` + `libvulkan_wrapper.so`） | ✅ `1.01 MB` (`1,006,671 B`) | **42.9s → 19.3s (-55%)**（4.8 FPS） | **PASS · 16.4 FPS**（329f，p50 59.0 ms，p95 85.5 ms） | FAIL（`0 frames in 45s`） |
+| **Moto Edge 40 Neo** (`manaus`) | Mali-G610 MC3 / API 34 (Vk 1.1.177) | ✅ 全命中 | ✅ `1.02 MB` (`1,017,607 B`) | **54.7s → 17.3s (-68%)**（23.1 → **25.1 FPS**） | **PASS · 17.3 FPS**（363f，p50 53.1 ms，p95 111.2 ms） | FAIL（`0 frames in 45s`） |
+| **Pixel 9** (`tokay`) | Mali-G715 / API 36 | ✅ 全命中 | ✅ `1.42 MB` (`1,423,041 B`) | **79.6s → 70.7s (-11%)**（65.1 / 41.3 FPS） | **PASS · 51.7 FPS**（953f，p50 **17.18 ms**，p95 **30.53 ms**） | FAIL（`0 frames in 45s`） |
+| **Galaxy Tab S10+** (`gts10pwifi`) | Immortalis-G720 / API 36 | 测试夹具未进入前台早退（`launchMainActivity` 15s 超时，非驱动问题） | — | — | — | — |
+
+- **验收结论与遗留项**：
+  1. **Phase 2 零配置自动路由与缓存隔离已验证闭环**：3/3 进入测试的 Mali 机型无需任何手动覆盖即命中 `libvulkan_wrapper.so`、独立缓存目录与 `-wrapper` 云端池隔离；持久化 `VkPipelineCache` 在二次启动将 `wallToWorld` 缩短 **11%–68%**，Pixel 9 在 `720p Low` 跑出 **51.7 FPS（p95 30.5 ms）**。
+  2. **遗留待查**：`openra-x64`（OpenGL/Zink + .NET/Mono 路径）在自动路由配置下 3/3 录得 `0 frames in 45s`，需单开排查 `wrapper-mesa` / Zink 初始化日志；另 `gts10pwifi` 平板端需在测试夹具中补齐解锁/前台拉起逻辑。
