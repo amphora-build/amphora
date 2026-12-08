@@ -195,7 +195,7 @@ maps_check() {
       [ -r \"\$p/cmdline\" ] || continue
       cmd=\$(tr \"\\0\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
       case \"\$cmd\" in
-        *audiotest64.exe*|*explorer.exe*) pids=\"\$pids \${p#/proc/}\" ;;
+        *audiotest64.exe*|*explorer.exe*|*services.exe*|*svchost.exe*|*dnstest64.exe*) pids=\"\$pids \${p#/proc/}\" ;;
       esac
     done
     [ -n \"\$pids\" ] || { echo NO_WINE_PIDS; exit 0; }

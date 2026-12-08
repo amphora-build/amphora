@@ -81,6 +81,7 @@ internal class SessionGamepad(
     private val log: (String) -> Unit,
     private val port: GamepadPort = GamepadPort.Native,
     private val onPhysicalCountChanged: (Int) -> Unit = {},
+    private val onMenuChord: () -> Unit = {},
 ) : InputManager.InputDeviceListener {
     private data class TrackedDevice(
         val id: Int,
@@ -98,6 +99,8 @@ internal class SessionGamepad(
     private val handler = Handler(Looper.getMainLooper())
     private val devices = HashMap<Int, TrackedDevice>()
     private val pendingRumble = HashMap<Int, Runnable>()
+    private val pendingMenuChords = HashMap<Int, Runnable>()
+    private val menuChordLatched = HashSet<Int>()
     private var started = false
 
     fun start() {
@@ -115,6 +118,9 @@ internal class SessionGamepad(
         inputManager.unregisterInputDeviceListener(this)
         for (r in pendingRumble.values) handler.removeCallbacks(r)
         pendingRumble.clear()
+        for (r in pendingMenuChords.values) handler.removeCallbacks(r)
+        pendingMenuChords.clear()
+        menuChordLatched.clear()
         val ids = devices.keys.toList()
         for (id in ids) {
             cancelHardwareRumble(id)
@@ -137,6 +143,8 @@ internal class SessionGamepad(
             return
         }
         pendingRumble.remove(deviceId)?.let(handler::removeCallbacks)
+        pendingMenuChords.remove(deviceId)?.let(handler::removeCallbacks)
+        menuChordLatched.remove(deviceId)
         port.disconnect(deviceId)
         log("gamepad removed id=$deviceId")
         notifyPhysicalCount()
@@ -180,7 +188,32 @@ internal class SessionGamepad(
             }
         }
         pushState(tracked)
+        updateMenuChord(tracked)
         return true
+    }
+
+    private fun updateMenuChord(tracked: TrackedDevice) {
+        val active = isMenuChordActive(tracked.state.buttons)
+        if (!active) {
+            pendingMenuChords.remove(tracked.id)?.let(handler::removeCallbacks)
+            menuChordLatched.remove(tracked.id)
+            return
+        }
+        if (tracked.id in menuChordLatched || tracked.id in pendingMenuChords) return
+        val fire =
+            Runnable {
+                pendingMenuChords.remove(tracked.id)
+                val live = devices[tracked.id] ?: return@Runnable
+                if (!isMenuChordActive(live.state.buttons)) return@Runnable
+                menuChordLatched.add(tracked.id)
+                // Release menu-chord buttons toward Wine so the game never sees stuck keys.
+                live.state.buttons = live.state.buttons and MENU_CHORD_RELEASE_MASK.inv()
+                pushState(live)
+                log("gamepad menu chord triggered id=${tracked.id}")
+                onMenuChord()
+            }
+        pendingMenuChords[tracked.id] = fire
+        handler.postDelayed(fire, MENU_CHORD_HOLD_MS)
     }
 
     fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
@@ -391,7 +424,14 @@ internal class SessionGamepad(
         private const val DEFAULT_VERSION = 0x0114
 
         private const val DPAD_ALL_MASK = BTN_DPAD_UP or BTN_DPAD_RIGHT or BTN_DPAD_DOWN or BTN_DPAD_LEFT
+        private const val MENU_CHORD_SELECT_START = BTN_BACK or BTN_START
+        private const val MENU_CHORD_RELEASE_MASK = BTN_BACK or BTN_START or BTN_GUIDE
+        private const val MENU_CHORD_HOLD_MS = 450L
         private const val UNMAPPED_KEY = 0
+
+        /** True when the user is holding Select+Start or Guide to open the session menu. */
+        internal fun isMenuChordActive(buttons: Int): Boolean =
+            (buttons and MENU_CHORD_SELECT_START) == MENU_CHORD_SELECT_START || (buttons and BTN_GUIDE) != 0
         private const val KEY_L2 = -1
         private const val KEY_R2 = -2
 

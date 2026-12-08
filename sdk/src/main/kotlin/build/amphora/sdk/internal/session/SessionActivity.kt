@@ -434,8 +434,17 @@ internal class SessionActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::overlayHost.isInitialized && !overlayHost.interceptTouches && SessionHost.dispatchGamepadKey(event)) {
-            return true
+        if (::overlayHost.isInitialized) {
+            if (overlayHost.interceptTouches) {
+                if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    if (event.action == KeyEvent.ACTION_UP && SessionHost.ui.value?.menuOpen == true) {
+                        SessionHost.closeMenu()
+                    }
+                    return true
+                }
+            } else if (SessionHost.dispatchGamepadKey(event)) {
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

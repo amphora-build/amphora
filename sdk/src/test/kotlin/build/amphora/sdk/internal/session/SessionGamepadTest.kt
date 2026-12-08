@@ -65,4 +65,15 @@ class SessionGamepadTest {
         assertEquals(SessionGamepad.BTN_GUIDE, SessionGamepad.mapKeyCode(KeyEvent.KEYCODE_BUTTON_MODE))
         assertEquals(0, SessionGamepad.mapKeyCode(KeyEvent.KEYCODE_A))
     }
+
+    @Test
+    fun menuChordTriggersOnlyOnSelectPlusStartOrGuide() {
+        org.junit.Assert.assertFalse(SessionGamepad.isMenuChordActive(0))
+        org.junit.Assert.assertFalse(SessionGamepad.isMenuChordActive(SessionGamepad.BTN_BACK))
+        org.junit.Assert.assertFalse(SessionGamepad.isMenuChordActive(SessionGamepad.BTN_START))
+        org.junit.Assert.assertTrue(
+            SessionGamepad.isMenuChordActive(SessionGamepad.BTN_BACK or SessionGamepad.BTN_START),
+        )
+        org.junit.Assert.assertTrue(SessionGamepad.isMenuChordActive(SessionGamepad.BTN_GUIDE))
+    }
 }

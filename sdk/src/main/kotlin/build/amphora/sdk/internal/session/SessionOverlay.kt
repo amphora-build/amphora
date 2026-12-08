@@ -84,6 +84,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -1227,9 +1229,14 @@ private fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(SessionMenuTab.Quick) }
     var confirmEnd by remember { mutableStateOf(false) }
+    val resumeFocus = remember { FocusRequester() }
 
     LaunchedEffect(ui.menuOpen) {
-        if (!ui.menuOpen) confirmEnd = false
+        if (!ui.menuOpen) {
+            confirmEnd = false
+        } else {
+            runCatching { resumeFocus.requestFocus() }
+        }
     }
 
     val telemetry by produceState(MenuTelemetry(), ui.menuOpen) {
@@ -1325,7 +1332,7 @@ private fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
                     onClick = actions::resume,
                     kind = ButtonKind.Primary,
                     icon = OverlayIcons.PlayArrow,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(resumeFocus),
                 )
                 AmphoraButton(
                     stringResource(R.string.amphora_btn_end_session),

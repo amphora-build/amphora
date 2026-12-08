@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.io.writeTextAtomically
 import java.io.File
@@ -31,19 +32,33 @@ internal class SessionNetwork(
 
     fun start() {
         val cm = connectivity ?: return
-        writeFrom(runCatching { cm.getLinkProperties(cm.activeNetwork) }.getOrNull())
+        val active = runCatching { cm.activeNetwork }.getOrNull()
+        writeFrom(
+            props = runCatching { cm.getLinkProperties(active) }.getOrNull(),
+            caps = runCatching { cm.getNetworkCapabilities(active) }.getOrNull(),
+        )
         val cb =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    writeFrom(linkProperties)
+                    writeFrom(
+                        props = linkProperties,
+                        caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull(),
+                    )
                 }
 
                 override fun onAvailable(network: Network) {
-                    writeFrom(runCatching { cm.getLinkProperties(network) }.getOrNull())
+                    writeFrom(
+                        props = runCatching { cm.getLinkProperties(network) }.getOrNull(),
+                        caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull(),
+                    )
                 }
 
                 override fun onLost(network: Network) {
-                    writeFrom(runCatching { cm.getLinkProperties(cm.activeNetwork) }.getOrNull())
+                    val current = runCatching { cm.activeNetwork }.getOrNull()
+                    writeFrom(
+                        props = runCatching { cm.getLinkProperties(current) }.getOrNull(),
+                        caps = runCatching { cm.getNetworkCapabilities(current) }.getOrNull(),
+                    )
                 }
             }
         runCatching {
@@ -62,17 +77,25 @@ internal class SessionNetwork(
             .onFailure { AmphoraLog.w("failed to unregister network callback", it) }
     }
 
-    private fun writeFrom(props: LinkProperties?) {
+    private fun writeFrom(props: LinkProperties?, caps: NetworkCapabilities?) {
         synchronized(writeLock) {
             val servers = props?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
-            val content = formatResolvConf(servers, props?.domains)
-            if (content == lastContent) return
+            val content = formatResolvConf(servers, props?.domains, props?.interfaceName)
+            val privateDns = props?.isPrivateDnsActive == true
+            val privateDnsHost = props?.privateDnsServerName?.takeIf { it.isNotBlank() }
+            val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            val stateKey = "$content|vpn=$vpn|pdns=$privateDns:${privateDnsHost.orEmpty()}"
+            if (stateKey == lastContent) return
             runCatching {
                 writeTextAtomically(resolvFile, content)
-                lastContent = content
+                lastContent = stateKey
                 val written = content.lineSequence().count { it.startsWith("nameserver ") }
                 val suffix = if (servers.size > written) " (capped from ${servers.size})" else ""
-                log("dns updated: $written server(s)$suffix")
+                val flags = buildString {
+                    if (vpn) append(" vpn")
+                    if (privateDns) append(" privateDns=").append(privateDnsHost ?: "auto")
+                }
+                log("dns updated: $written server(s)$suffix$flags")
             }.onFailure { e ->
                 AmphoraLog.w("failed to write ${resolvFile.path}", e)
             }
@@ -82,11 +105,9 @@ internal class SessionNetwork(
     companion object {
         private const val RESOLV_REL_PATH = ".amphora/resolv.conf"
 
-        // Cap to 3 nameservers (matching glibc MAXNS=3): upstream Wine's iphlpapi
-        // dns_info_alloc() uses a 3-slot stack buffer with an uninitialized `size`
-        // variable on the first DnsQueryConfig() call, causing a stack buffer overflow
-        // in GetAdaptersAddresses() when Android LinkProperties exposes >= 4 DNS servers
-        // (e.g. dual-stack Wi-Fi).
+        // Cap to 3 nameservers (matching glibc MAXNS=3): the upstream Wine iphlpapi
+        // dns_info_alloc() 3-slot overflow was fixed in proton-wine 5bd1d72eabce (m3.23);
+        // keeping the cap bounds worst-case sequential UDP/TCP timeout chains in dnsapi.so.
         private const val MAX_SERVERS = 3
         private const val MAX_SEARCH_DOMAINS = 6
 
@@ -97,18 +118,35 @@ internal class SessionNetwork(
             val cm = context?.getSystemService(ConnectivityManager::class.java) ?: return
             val props = runCatching { cm.getLinkProperties(cm.activeNetwork) }.getOrNull()
             val servers = props?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
-            runCatching { writeTextAtomically(resolvFile, formatResolvConf(servers, props?.domains)) }
+            runCatching {
+                writeTextAtomically(resolvFile, formatResolvConf(servers, props?.domains, props?.interfaceName))
+            }
                 .onFailure { AmphoraLog.w("failed to write initial ${resolvFile.path}", it) }
         }
 
-        internal fun formatResolvConf(dnsServers: List<String>, domains: String?): String = buildString {
+        internal fun formatResolvConf(
+            dnsServers: List<String>,
+            domains: String?,
+            interfaceName: String? = null,
+        ): String = buildString {
             appendLine("# Generated by Amphora from Android LinkProperties")
+            val validIface = interfaceName?.trim()?.takeIf(::isValidInterfaceName)
             val seen = LinkedHashSet<String>()
             for (raw in dnsServers) {
-                val ip = raw.substringBefore('%').trim()
-                if (ip.isEmpty() || ip.any(Char::isWhitespace)) continue
-                if (seen.add(ip)) {
-                    append("nameserver ").appendLine(ip)
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) continue
+                val base = trimmed.substringBefore('%').trim()
+                if (base.isEmpty() || base.any(Char::isWhitespace)) continue
+                val entry =
+                    if (isLinkLocalIpv6(base)) {
+                        val rawScope = trimmed.substringAfter('%', "").trim()
+                        val scopeIface = rawScope.takeIf(::isValidInterfaceName) ?: validIface ?: continue
+                        "$base%$scopeIface"
+                    } else {
+                        base
+                    }
+                if (seen.add(entry)) {
+                    append("nameserver ").appendLine(entry)
                     if (seen.size >= MAX_SERVERS) break
                 }
             }
@@ -123,6 +161,18 @@ internal class SessionNetwork(
             if (search.isNotEmpty()) {
                 append("search ").appendLine(search.joinToString(" "))
             }
+        }
+
+        private fun isValidInterfaceName(name: String): Boolean =
+            name.isNotEmpty() && name.none(Char::isWhitespace) && !name.all(Char::isDigit)
+
+        /** Matches IPv6 link-local addresses (`fe80::/10`, first hextet `fe80`..`febf`). */
+        private fun isLinkLocalIpv6(ip: String): Boolean {
+            if (ip.length < 4 || !ip.contains(':')) return false
+            val first = ip.substringBefore(':')
+            if (first.length != 4) return false
+            val value = first.toIntOrNull(16) ?: return false
+            return (value and 0xffc0) == 0xfe80
         }
     }
 }
