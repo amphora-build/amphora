@@ -129,4 +129,77 @@ class GameBackupTest {
         assertEquals("cave-story-saves.zip", GameBackup.suggestArchiveName("Cave Story!"))
         assertEquals("game-saves.zip", GameBackup.suggestArchiveName("   ///  "))
     }
+
+    @Test
+    fun importRejectsOversizedArchiveWithoutDestroyingExistingSaves() {
+        val userdata = temp.newFolder("existing-saves-size")
+        File(userdata, "keep.sav").writeText("intact")
+
+        val bigZip = ByteArrayOutputStream()
+        ZipOutputStream(bigZip).use { z ->
+            z.putNextEntry(ZipEntry("userdata/huge.bin"))
+            z.write(ByteArray(2048) { 7 })
+            z.closeEntry()
+        }
+
+        val error =
+            runCatching {
+                GameBackup.importFromZip(
+                    ByteArrayInputStream(bigZip.toByteArray()),
+                    userdata,
+                    maxRestoreBytes = 1024L,
+                )
+            }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertEquals("intact", File(userdata, "keep.sav").readText())
+    }
+
+    @Test
+    fun importRejectsNonPositiveAndFutureManifestFormatVersions() {
+        val userdata = temp.newFolder("existing-saves-fmt")
+        File(userdata, "keep.sav").writeText("safe")
+
+        for (badFormat in listOf(0, -1, GameBackupManifest.FORMAT + 1)) {
+            val zipBytes = ByteArrayOutputStream()
+            ZipOutputStream(zipBytes).use { z ->
+                z.putNextEntry(ZipEntry("manifest.json"))
+                z.write("""{"format":$badFormat}""".toByteArray())
+                z.closeEntry()
+                z.putNextEntry(ZipEntry("userdata/a.sav"))
+                z.write("x".toByteArray())
+                z.closeEntry()
+            }
+            val error =
+                runCatching {
+                    GameBackup.importFromZip(ByteArrayInputStream(zipBytes.toByteArray()), userdata)
+                }.exceptionOrNull()
+            assertTrue("format $badFormat must fail", error is IOException)
+        }
+        assertEquals("safe", File(userdata, "keep.sav").readText())
+    }
+
+    @Test
+    fun importAbortsBeforeSwapWhenSessionBecomesBusy() {
+        val userdata = temp.newFolder("existing-saves-busy")
+        File(userdata, "keep.sav").writeText("untouched")
+
+        val zipBytes = ByteArrayOutputStream()
+        ZipOutputStream(zipBytes).use { z ->
+            z.putNextEntry(ZipEntry("userdata/new.sav"))
+            z.write("incoming".toByteArray())
+            z.closeEntry()
+        }
+
+        val error =
+            runCatching {
+                GameBackup.importFromZip(
+                    ByteArrayInputStream(zipBytes.toByteArray()),
+                    userdata,
+                    beforeSwap = { throw IOException("session active") },
+                )
+            }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertEquals("untouched", File(userdata, "keep.sav").readText())
+        assertFalse(File(userdata, "new.sav").exists())
+    }
 }

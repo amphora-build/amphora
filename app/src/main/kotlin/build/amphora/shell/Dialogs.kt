@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -40,11 +42,20 @@ fun AmphoraDialog(
     title: String,
     onDismiss: () -> Unit,
     overline: String? = null,
+    filterTouchesWhenObscured: Boolean = false,
     actions: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val colors = Amphora.colors
     Dialog(onDismissRequest = onDismiss) {
+        if (filterTouchesWhenObscured) {
+            val root = LocalView.current.rootView
+            DisposableEffect(root) {
+                val previous = root.filterTouchesWhenObscured
+                root.filterTouchesWhenObscured = true
+                onDispose { root.filterTouchesWhenObscured = previous }
+            }
+        }
         Panel(
             modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
             color = colors.surface,
@@ -79,11 +90,13 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     danger: Boolean = false,
     overline: String? = null,
+    filterTouchesWhenObscured: Boolean = false,
 ) {
     AmphoraDialog(
         title = title,
         onDismiss = onDismiss,
         overline = overline,
+        filterTouchesWhenObscured = filterTouchesWhenObscured,
         actions = {
             AmphoraButton(stringResource(R.string.btn_cancel), onDismiss, kind = ButtonKind.Ghost)
             AmphoraButton(

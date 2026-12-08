@@ -512,6 +512,11 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     /** Installs, updates or (with [verify]) repairs [game] at [variantId], preserving the store title. */
     fun install(game: SourceGame, variantId: String, verify: Boolean) {
         val title = game.title?.trim()?.ifEmpty { null }
+        val alreadyInstalled =
+            game.sourceGameId in installs.value.managed ||
+                host.managedGames.value.values.any {
+                    it.pluginId == pluginId && it.sourceGameId == game.sourceGameId
+                }
         val variantBytes =
             game.variants
                 .orEmpty()
@@ -520,7 +525,8 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
                 ?.sizeBytes
                 ?.takeIf { it > 0L }
                 ?: game.sizeBytes.takeIf { it > 0L }
-        if (variantBytes != null) {
+        // Only pre-check full archive size for fresh installs; repairs and delta updates reuse existing files.
+        if (!verify && !alreadyInstalled && variantBytes != null) {
             val available =
                 runCatching { android.os.StatFs(graph.sdk.dataDir.path).availableBytes }.getOrNull()
             if (available != null && available < variantBytes) {

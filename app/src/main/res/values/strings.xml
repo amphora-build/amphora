@@ -633,6 +633,10 @@
     <string name="msg_shortcut_requested">Requested home-screen shortcut for \"%1$s\"</string>
     <string name="msg_shortcut_unsupported">Your launcher does not support pinned shortcuts</string>
     <string name="msg_external_launch_missing_id">Game \"%1$s\" was not found in the library</string>
+    <string name="external_add_confirm_overline">External Launch</string>
+    <string name="external_add_confirm_title">Add and launch \"%1$s\"?</string>
+    <string name="external_add_confirm_body">Another app asked Amphora to run an unregistered executable:\n%1$s\n\nConfirm to add it to your library and launch it.</string>
+    <string name="btn_add_and_launch">Add &amp; Launch</string>
     <string name="session_hint_missing_dll_named">Missing library: %1$s. Place the DLL beside the game or install the required Windows runtime, or configure DLL overrides in Game Settings.</string>
     <string name="session_hint_missing_dll">A required DLL could not be loaded. Open the log to see its exact name and check DLL overrides in Game Settings.</string>
     <string name="session_hint_oom">Android terminated the session due to memory pressure. Try lowering Display Resolution or Shader Cache Limit in Game Settings.</string>

@@ -45,6 +45,7 @@ object GameBackup {
     private const val USERDATA_PREFIX = "userdata/"
     private const val MAX_MANIFEST_BYTES = 256 * 1024
     private const val MAX_RESTORE_FILES = 50_000
+    internal const val MAX_RESTORE_BYTES = 4L * 1024L * 1024L * 1024L
     private const val COPY_BUFFER_BYTES = 16 * 1024
 
     private val json = Json {
@@ -113,7 +114,12 @@ object GameBackup {
         return BackupExportResult(files = files, bytes = bytes, settingsCount = gameSettings.size)
     }
 
-    fun importFromZip(input: InputStream, targetUserdataDir: File): BackupImportResult {
+    fun importFromZip(
+        input: InputStream,
+        targetUserdataDir: File,
+        maxRestoreBytes: Long = MAX_RESTORE_BYTES,
+        beforeSwap: () -> Unit = {},
+    ): BackupImportResult {
         val parent =
             targetUserdataDir.parentFile ?: throw IOException("Invalid userdata path: ${targetUserdataDir.path}")
         if (!parent.isDirectory && !parent.mkdirs()) {
@@ -165,8 +171,11 @@ object GameBackup {
                                 while (true) {
                                     val read = zip.read(buffer)
                                     if (read <= 0) break
-                                    out.write(buffer, 0, read)
                                     bytes += read
+                                    if (bytes > maxRestoreBytes) {
+                                        throw IOException("Backup archive exceeds maximum uncompressed size")
+                                    }
+                                    out.write(buffer, 0, read)
                                 }
                             }
                             if (entry.time > 0L) dst.setLastModified(entry.time)
@@ -181,9 +190,10 @@ object GameBackup {
             if (parsedManifest == null && !sawUserdata) {
                 throw IOException("Not an Amphora save backup archive")
             }
-            if (parsedManifest != null && parsedManifest.format > GameBackupManifest.FORMAT) {
+            if (parsedManifest != null && parsedManifest.format !in 1..GameBackupManifest.FORMAT) {
                 throw IOException("Unsupported backup format version: ${parsedManifest.format}")
             }
+            beforeSwap()
             swapDirectory(staging, targetUserdataDir, stamp)
             return BackupImportResult(
                 files = files,

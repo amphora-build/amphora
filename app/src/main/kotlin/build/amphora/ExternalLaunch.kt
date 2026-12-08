@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Unregistered external `exe_path` awaiting explicit in-app confirmation before adding and launching. */
+data class PendingExternalAdd(val file: File, val displayName: String, val displayPath: String)
+
 /** Parsed external launch request from a frontend (ES-DE / Daijishō) or pinned shortcut. */
 sealed interface ExternalLaunchRequest {
     data class ByGameId(val gameId: String) : ExternalLaunchRequest
@@ -36,6 +39,18 @@ object ExternalLaunch {
     const val EXTRA_GAME_ID_ALT = "extra_game_id"
     const val EXTRA_EXE_PATH = "exe_path"
     const val EXTRA_EXE_PATH_ALT = "extra_exe_path"
+
+    internal fun shouldIgnoreIntent(flags: Int, hasSavedState: Boolean): Boolean =
+        hasSavedState || (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+
+    internal fun canonicalPathOf(file: File): String = runCatching {
+        file.canonicalPath
+    }.getOrElse { file.absolutePath }
+
+    internal fun findGameByCanonicalExePath(games: List<Game>, exeFile: File): Game? {
+        val targetCanon = canonicalPathOf(exeFile)
+        return games.firstOrNull { canonicalPathOf(File(it.exePath)) == targetCanon }
+    }
 
     fun parse(intent: Intent?): ExternalLaunchRequest? {
         if (intent == null) return null
@@ -109,7 +124,7 @@ object ExternalLaunch {
                         }
                         is ExternalLaunchRequest.ByExePath -> {
                             val file = File(request.exePath)
-                            val canon = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+                            val canon = canonicalPathOf(file)
                             val privateRoots =
                                 listOfNotNull(
                                     hostContext.applicationContext.dataDir,
@@ -117,7 +132,7 @@ object ExternalLaunch {
                                     hostContext.applicationContext.cacheDir,
                                     hostContext.applicationContext.noBackupFilesDir,
                                 )
-                            games.firstOrNull { it.exePath == canon }
+                            findGameByCanonicalExePath(games, file)
                                 ?: if (isInsidePrivateAppDir(file, privateRoots)) {
                                     graph.messages.show(
                                         graph.string(R.string.msg_launch_failed, request.exePath),
@@ -125,25 +140,20 @@ object ExternalLaunch {
                                     )
                                     null
                                 } else {
-                                    when (val added = graph.sdk.library.add(file)) {
-                                        is AddResult.Added -> added.game
-                                        is AddResult.AlreadyAdded -> added.game
-                                        is AddResult.Rejected -> {
-                                            graph.messages.show(
-                                                graph.string(R.string.msg_launch_failed, added.reason),
-                                                Message.Tone.Error,
-                                            )
-                                            null
-                                        }
-                                    }
+                                    val displayName = file.name.ifBlank { canon }
+                                    graph.requestExternalAddConfirmation(
+                                        PendingExternalAdd(
+                                            file = File(canon),
+                                            displayName = displayName,
+                                            displayPath = canon,
+                                        ),
+                                    )
+                                    null
                                 }
                         }
                     }
                 if (targetGame != null) {
-                    graph.launcher.launch(
-                        target = LaunchTarget.Play(targetGame),
-                        hostContext = hostContext,
-                    )
+                    launchWithGateCheck(targetGame, graph, hostContext)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -154,6 +164,55 @@ object ExternalLaunch {
                 )
             }
         }
+    }
+
+    fun confirmAndLaunch(pending: PendingExternalAdd, graph: AppGraph, hostContext: Context) {
+        graph.scope.launch {
+            try {
+                val game =
+                    when (val added = graph.sdk.library.add(pending.file)) {
+                        is AddResult.Added -> added.game
+                        is AddResult.AlreadyAdded -> added.game
+                        is AddResult.Rejected -> {
+                            graph.messages.show(
+                                graph.string(R.string.msg_launch_failed, added.reason),
+                                Message.Tone.Error,
+                            )
+                            null
+                        }
+                    }
+                if (game != null) {
+                    launchWithGateCheck(game, graph, hostContext)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.messages.show(
+                    graph.string(R.string.msg_launch_failed, e.message ?: e.javaClass.simpleName),
+                    Message.Tone.Error,
+                )
+            }
+        }
+    }
+
+    private fun launchWithGateCheck(game: Game, graph: AppGraph, hostContext: Context) {
+        val target = LaunchTarget.Play(game)
+        val missing = graph.launcher.missingComponent(target)
+        if (missing != null) {
+            val missingLabel = graph.string(missing.labelRes)
+            graph.messages.show(
+                graph.string(
+                    R.string.gate_missing_message,
+                    target.title,
+                    game.arch.label,
+                    missingLabel,
+                    missing.milestone,
+                ),
+                Message.Tone.Warn,
+            )
+            return
+        }
+        graph.launcher.launch(target = target, hostContext = hostContext)
     }
 
     fun canPinShortcut(context: Context): Boolean =

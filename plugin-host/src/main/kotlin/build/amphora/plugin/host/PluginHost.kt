@@ -377,10 +377,31 @@ public class PluginHost internal constructor(
         doReconnectPendingInstalls()
     }
 
-    private suspend fun doReconnectPendingInstalls() {
+    /**
+     * Re-attaches pending installs only for plugins belonging to [packageName] (e.g. after an
+     * APK upgrade via `ACTION_PACKAGE_REPLACED`), resetting the death counter solely for those
+     * plugins so unrelated plugins are never disturbed.
+     */
+    public suspend fun reconnectPendingInstallsForPackage(packageName: String) {
+        ensureLoaded()
+        val pluginIds =
+            _plugins.value
+                .filter { it.packageName == packageName }
+                .map { it.pluginId }
+                .toSet()
+        if (pluginIds.isEmpty()) return
+        val pendingForPkg =
+            mutex.withLock { pending.values.any { it.pluginId in pluginIds } }
+        if (!pendingForPkg) return
+        pluginIds.forEach { reconnectDeaths.remove(it) }
+        doReconnectPendingInstalls(onlyPluginIds = pluginIds)
+    }
+
+    private suspend fun doReconnectPendingInstalls(onlyPluginIds: Set<String>? = null) {
         ensureLoaded()
         val records = mutex.withLock { pending.values.toList() }.filter {
-            synchronized(tasks) { tasks[it.installId] }?.session?.isAlive != true
+            (onlyPluginIds == null || it.pluginId in onlyPluginIds) &&
+                synchronized(tasks) { tasks[it.installId] }?.session?.isAlive != true
         }
         for ((pluginId, group) in records.groupBy { it.pluginId }) {
             val session = attempt { connect(pluginId) }.getOrNull()

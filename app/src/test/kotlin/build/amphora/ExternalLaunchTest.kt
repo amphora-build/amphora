@@ -1,6 +1,10 @@
 package build.amphora
 
+import android.content.Intent
+import build.amphora.sdk.library.Game
+import build.amphora.sdk.library.PeArch
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,5 +78,34 @@ class ExternalLaunchTest {
         }
         assertTrue(ExternalLaunch.isInsidePrivateAppDir(internalExe, listOf(privateRoot)))
         assertFalse(ExternalLaunch.isInsidePrivateAppDir(externalExe, listOf(privateRoot)))
+    }
+
+    @Test
+    fun shouldIgnoreIntentBlocksHistoryAndRestoredState() {
+        assertTrue(ExternalLaunch.shouldIgnoreIntent(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY, hasSavedState = false))
+        assertTrue(ExternalLaunch.shouldIgnoreIntent(0, hasSavedState = true))
+        assertFalse(ExternalLaunch.shouldIgnoreIntent(Intent.FLAG_ACTIVITY_NEW_TASK, hasSavedState = false))
+    }
+
+    @Test
+    fun findGameByCanonicalExePathMatchesAcrossSymlinkedPaths() {
+        val realDir = tmp.newFolder("real-games")
+        val exe = File(realDir, "demo.exe").apply { writeText("mz") }
+        val alias = File(tmp.root, "alias-games")
+        Files.createSymbolicLink(alias.toPath(), realDir.toPath())
+
+        val game =
+            Game(
+                id = "g1",
+                title = "Demo",
+                exePath = File(alias, "demo.exe").path,
+                exeSha256 = "0".repeat(64),
+                exeSize = 2L,
+                prefixId = "g1",
+                arch = PeArch.X64,
+                addedAt = 1L,
+            )
+        assertEquals(game, ExternalLaunch.findGameByCanonicalExePath(listOf(game), exe))
+        assertEquals(game, ExternalLaunch.findGameByCanonicalExePath(listOf(game), File(alias, "./demo.exe")))
     }
 }

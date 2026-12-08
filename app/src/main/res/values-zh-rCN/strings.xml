@@ -604,6 +604,10 @@
     <string name="msg_shortcut_requested">已请求为「%1$s」创建桌面快捷方式</string>
     <string name="msg_shortcut_unsupported">当前桌面启动器不支持固定快捷方式</string>
     <string name="msg_external_launch_missing_id">游戏库中未找到游戏「%1$s」</string>
+    <string name="external_add_confirm_overline">外部启动请求</string>
+    <string name="external_add_confirm_title">添加并启动「%1$s」？</string>
+    <string name="external_add_confirm_body">其他应用请求 Amphora 运行尚未加入游戏库的可执行文件：\n%1$s\n\n确认后将添加到游戏库并启动。</string>
+    <string name="btn_add_and_launch">添加并启动</string>
     <string name="session_hint_missing_dll_named">缺少运行库：%1$s。可将对应 DLL 放到游戏目录、安装所需运行库，或在「游戏设置 › DLL 覆盖」中排查。</string>
     <string name="session_hint_missing_dll">有必需的 DLL 未能加载，请点开日志查看具体名称，并在「游戏设置 › DLL 覆盖」中排查。</string>
     <string name="session_hint_oom">系统因内存不足结束了会话。可在游戏设置中适当降低分辨率或限制显存/缓存上限。</string>

@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         hideStatusBar()
         val graph = (application as AmphoraApp).graph
         graph.startPlugins()
-        handleExternalLaunch(intent, graph)
+        handleExternalLaunch(intent, graph, hasSavedState = savedInstanceState != null)
         setContent {
             CompositionLocalProvider(LocalAppGraph provides graph) {
                 AmphoraTheme { AmphoraAppUi() }
@@ -43,14 +43,19 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val graph = (application as AmphoraApp).graph
-        handleExternalLaunch(intent, graph)
+        handleExternalLaunch(intent, graph, hasSavedState = false)
     }
 
-    private fun handleExternalLaunch(intent: Intent?, graph: AppGraph) {
+    private fun handleExternalLaunch(intent: Intent?, graph: AppGraph, hasSavedState: Boolean) {
+        if (intent == null || ExternalLaunch.shouldIgnoreIntent(intent.flags, hasSavedState)) return
         val request = ExternalLaunch.parse(intent) ?: return
-        // Consume once so rotation or activity recreation never re-launches.
-        intent?.action = Intent.ACTION_MAIN
-        intent?.data = null
+        // Consume once so rotation, history relaunch, or activity recreation never re-launches.
+        intent.action = Intent.ACTION_MAIN
+        intent.data = null
+        intent.removeExtra(ExternalLaunch.EXTRA_GAME_ID)
+        intent.removeExtra(ExternalLaunch.EXTRA_GAME_ID_ALT)
+        intent.removeExtra(ExternalLaunch.EXTRA_EXE_PATH)
+        intent.removeExtra(ExternalLaunch.EXTRA_EXE_PATH_ALT)
         ExternalLaunch.dispatch(request, graph, hostContext = this)
     }
 

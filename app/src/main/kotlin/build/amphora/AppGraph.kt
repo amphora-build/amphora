@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import build.amphora.plugin.PluginContract
 import build.amphora.plugin.host.PluginHost
 import build.amphora.plugin.host.PreparedPluginLaunch
 import build.amphora.plugins.PluginArtworkCache
@@ -70,17 +71,29 @@ class AppGraph(val app: Application) {
     /** Process-wide memory + disk cache for plugin catalog covers. */
     val pluginArtwork: PluginArtworkCache by lazy { PluginArtworkCache(File(app.cacheDir, "plugin-artwork")) }
 
+    private val _pendingExternalAdd = MutableStateFlow<PendingExternalAdd?>(null)
+    val pendingExternalAdd: StateFlow<PendingExternalAdd?> = _pendingExternalAdd.asStateFlow()
+
+    fun requestExternalAddConfirmation(pending: PendingExternalAdd) {
+        _pendingExternalAdd.value = pending
+    }
+
+    fun clearExternalAddConfirmation() {
+        _pendingExternalAdd.value = null
+    }
+
     /** Resolves a string resource using the currently active in-app language. */
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)
 
     private var monoJob: Job? = null
     private var pluginsStarted = false
-    private val packageChanges = Channel<Unit>(Channel.CONFLATED)
+    private val packageChanges = Channel<PackageChange>(Channel.UNLIMITED)
 
     /**
      * Once per process, from the main activity: discovers plugins, re-attaches installs
      * left pending by an earlier process, and watches package install/uninstall broadcasts
-     * so companion plugin APKs appear and disappear without manual refresh.
+     * scoped to known or plugin-declaring APKs so companion plugins appear and disappear
+     * without manual refresh.
      */
     fun startPlugins() {
         if (pluginsStarted) return
@@ -96,29 +109,63 @@ class AppGraph(val app: Application) {
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    packageChanges.trySend(Unit)
+                    val pkg = intent.data?.schemeSpecificPart?.takeIf { it.isNotEmpty() } ?: return
+                    if (
+                        intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                        intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    ) {
+                        return
+                    }
+                    val isKnownPlugin = plugins.plugins.value.any { it.packageName == pkg }
+                    if (!isKnownPlugin && !declaresPluginService(pkg)) return
+                    packageChanges.trySend(
+                        PackageChange(
+                            packageName = pkg,
+                            replacedKnownPlugin = isKnownPlugin && intent.action == Intent.ACTION_PACKAGE_REPLACED,
+                        ),
+                    )
                 }
             }
-        ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
-            refreshPlugins()
-            for (signal in packageChanges) {
+            refreshPlugins(reconnectAll = true)
+            for (first in packageChanges) {
                 delay(PACKAGE_REFRESH_DEBOUNCE_MS)
-                refreshPlugins()
+                val replaced = LinkedHashSet<String>()
+                if (first.replacedKnownPlugin) replaced += first.packageName
+                while (true) {
+                    val next = packageChanges.tryReceive().getOrNull() ?: break
+                    if (next.replacedKnownPlugin) replaced += next.packageName
+                }
+                refreshPlugins(reconnectAll = false, replacedPackages = replaced)
             }
         }
     }
 
-    private suspend fun refreshPlugins() {
+    private fun declaresPluginService(packageName: String): Boolean = runCatching {
+        app.packageManager
+            .queryIntentServices(Intent(PluginContract.ACTION_GAME_SOURCE_PLUGIN).setPackage(packageName), 0)
+            .isNotEmpty()
+    }.getOrDefault(false)
+
+    private suspend fun refreshPlugins(reconnectAll: Boolean, replacedPackages: Set<String> = emptySet()) {
         try {
             plugins.refresh()
-            plugins.reconnectPendingInstalls()
+            if (reconnectAll) {
+                plugins.reconnectPendingInstalls()
+            } else {
+                for (pkg in replacedPackages) {
+                    plugins.reconnectPendingInstallsForPackage(pkg)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "plugin refresh failed", e)
         }
     }
+
+    private data class PackageChange(val packageName: String, val replacedKnownPlugin: Boolean)
 
     /** Installs Wine Mono in the app scope (leaving the screen must not stop it) and says how it ended. */
     fun installMono() {

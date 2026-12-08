@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -85,6 +86,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import build.amphora.ExternalLaunch
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
@@ -238,6 +240,19 @@ fun AmphoraAppUi() {
                 }
             }
             LaunchRevealOverlay(onProgress = { floodProgress = it })
+            val pendingExternalAdd by graph.pendingExternalAdd.collectAsStateWithLifecycle()
+            pendingExternalAdd?.let { pending ->
+                val hostContext = LocalContext.current
+                ConfirmDialog(
+                    overline = stringResource(R.string.external_add_confirm_overline),
+                    title = stringResource(R.string.external_add_confirm_title, pending.displayName),
+                    message = stringResource(R.string.external_add_confirm_body, pending.displayPath),
+                    confirmLabel = stringResource(R.string.btn_add_and_launch),
+                    filterTouchesWhenObscured = true,
+                    onConfirm = { ExternalLaunch.confirmAndLaunch(pending, graph, hostContext) },
+                    onDismiss = graph::clearExternalAddConfirmation,
+                )
+            }
         }
     }
 }

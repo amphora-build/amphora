@@ -211,7 +211,17 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                         val input =
                             graph.app.contentResolver.openInputStream(uri)
                                 ?: throw IOException("Cannot open backup archive")
-                        input.use { GameBackup.importFromZip(it, prefixInfo.userdata) }
+                        input.use {
+                            GameBackup.importFromZip(
+                                input = it,
+                                targetUserdataDir = prefixInfo.userdata,
+                                beforeSwap = {
+                                    if (sdk.sessions.state.value !is SessionState.Idle) {
+                                        throw IOException(graph.string(R.string.msg_backup_busy_session))
+                                    }
+                                },
+                            )
+                        }
                     }
                 var appliedSettings = 0
                 for ((key, value) in result.settings) {
