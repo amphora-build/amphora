@@ -30,7 +30,7 @@ Android 跨进程协议 5 年后腐烂，99% 不是功能不够，而是**进程
    - **保留大小写、匹配不区分大小写**（防止 Windows depot 里的 `Data/` 与 `data/` 在 Linux ext4 上裂成两个目录导致 Wine 随机命中）。
 7. **长下载全归插件**：API 34+ 走 **User-Initiated Data Transfer Job**（无 Android 14/15 `dataSync` 6 小时上限，可 `setPersisted` 跨重启），API 31–33 退回 `dataSync` FGS。宿主经 `oneway IInstallCallback`（`onProgress` ≤ 4 Hz + `onState`）观察，取消长任务直接撤销交出去的 `Broker` 能力对象（不造 `ICancelHandle`）。
 8. **多宿主隔离**：插件侧按 `Binder.getCallingUid()` 隔离 `installId` 命名空间与宿主批准态，防宿主 B 操控宿主 A 的任务。宿主侧对每插件的数据面并发加信号量（≤ 4），给 15 个 Binder 线程留足控制面。
-9. **安全口径讲真话**：`:wine` 执行的 exe 本就以宿主 UID 运行，`IFileBroker` 的定位是**防 Bug 与路径逃逸隔离**（不做无意义的 JNI `openat` 表演）；真正的安全边界是：① 启用前用户显式确认包名 + 签名 **SHA-256** 并**钉住证书**（每次绑定用 `hasSigningCertificate` 复核）；② 所有 Broker / 回调校验 `Binder.getCallingUid() == pluginUid`；③ 宿主启动 `setupIntent` 前硬校验 **`setupIntent.creatorUid == pluginUid`**（防恶意插件借宿主前台拉起第三方 Activity）；④ 凭据完全不出插件 UID，协议 DTO 无任何 token 字段。
+9. **安全口径讲真话（物理隔离优先，不搞伪拦截）**：`:wine` 执行的 exe 本就以宿主 UID 运行，`IFileBroker` 的定位是**防 Bug 与路径逃逸隔离**（不做无意义的 JNI `openat` 表演）；真正的安全边界是：① 启用前用户显式确认包名 + 签名 **SHA-256** 并**钉住证书**（每次绑定用 `hasSigningCertificate` 复核）；② 所有 Broker / 回调校验 `Binder.getCallingUid() == pluginUid`；③ 宿主启动 `setupIntent` 前硬校验 **`setupIntent.creatorUid == pluginUid`**（防恶意插件借宿主前台拉起第三方 Activity）；④ **分档凭据边界**：默认 v1.0（浏览/下载）凭据完全不出插件 UID，协议 DTO 无持久 token 字段；若 v1.1 运行期能力（如无头商店客户端 `RUNTIME_HELPER`）确需在 `:wine` 进程内完成官方鉴权，允许在用户显式授权后经**一次性只读 `ParcelFileDescriptor` / `memfd`** 直交 `:wine`（阅后即焚，宿主永不落盘、永不写日志）。Amphora 核心的底线是**物理与代码隔离**（本体零商店代码、零第三方二进制），不对用户主动启用的独立社区伴生插件做额外协议审查。
 10. **与 `:sdk 0.2.0` 零耦合**：新增可选模块 **`:plugin-host`** 叠在 `:sdk` 之上，`:app` 依赖它，`:sample` 不依赖（保持"零插件宿主"门禁）。**整个 P0–P2 阶段 `:sdk 0.2.0` 零改动**（`tools/check-sdk-api.sh` 哈希纹丝不动）。D1 由同阶段交付的 `plugin-fixture`（`< 200` 行本地 HTTP 目录插件）与独立仓库 `amphora-plugin-itch`（官方公开 API，无 TOS 风险）双实现验证。
 
 ---
@@ -405,8 +405,8 @@ Windows 游戏 depot 经常同时包含 `Data/foo.pak` 与 `data/bar.pak`。在 
 | 恶意/冒充插件 | 默认全部禁用；启用页展示包名 + 签名 **SHA-256**，启用即**钉住证书**；每次绑定前 `hasSigningCertificate` 复核，签名变化自动禁用 | 防包名替换攻击 |
 | 跨宿主越权 | 插件侧按 `Binder.getCallingUid()` 隔离 `installId` 与宿主批准态；宿主侧 Broker 每次校验 `getCallingUid() == pluginUid` | 宿主 B 不能暂停宿主 A 的下载 |
 | `setupIntent` 钓鱼劫持 | 宿主调用 `startIntentSender` 前硬校验 **`setupIntent.creatorUid == pluginUid`** | 防止插件塞入第三方应用的 `PendingIntent` 借宿主前台启动 |
-| 凭据外泄 | 登录/配置全部在插件自己的 Activity 完成；协议 DTO 无 token/cookie/password 字段；TCK 验证未批准或未登录时仅返回 `STATE_NEEDS_SETUP` + `setupIntent` | Keystore 按 UID 物理隔离 |
-| 路径逃逸 / 目录污染 | `HostFileBroker` 仅允许操作本游戏根目录下的规范相对路径，且不暴露任何宿主绝对路径 | 定位为防 Bug 隔离（`:wine` 运行的 exe 本身以宿主 UID 执行，信任在启用插件时由用户给出） |
+| 凭据外泄 | 登录/配置全部在插件自己的 Activity 完成；默认 v1.0（目录/安装）凭据不出插件 UID、DTO 无持久 token 字段；仅当插件声明并经用户启用 v1.1 运行期能力时，才允许通过一次性只读 fd/`memfd` 把会话令牌直交 `:wine` 内存（宿主不落盘、不写日志） | Keystore 按 UID 物理隔离，同时不阻断官方 `steamclient` 等运行期方案 |
+| 路径逃逸 / 目录污染 | `HostFileBroker` 仅允许操作本游戏根目录下的规范相对路径，且不暴露任何宿主绝对路径；安装完成校验只对主启动目标 fail-closed，异常次要目标丢弃并记告警 | 定位为防 Bug 隔离（`:wine` 运行的 exe 本身以宿主 UID 执行，信任在启用插件时由用户给出） |
 
 ### 5.4 五类商店 7 方法压测
 
@@ -441,9 +441,17 @@ amphora-plugin-itch  独立仓库参考插件 APK（消费发布的 plugin-api �
 
 v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `amphora-plugin-itch`** 两个真实实现 + TCK 100% 消费，零闲置方法、零"为以后预留"的空壳。
 
-### 6.3 `1.1` 无状态演进蓝图（真有消费者时追加，不进 `1.0`）
+### 6.3 `1.1` 演进蓝图（按需追加，面向真实运行期场景放宽）
 
-- **`LAUNCH_PREPARE`（`capabilities |= 32`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。仅允许返回静态/瞬时 `args[]`（默认全量视为敏感值在日志打码，无需平行 `argSecret` 数组，且不开放 `env` 以彻底根除环境劫持面）；配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
+> **2026-12-07 边界校准**：用户启用并钉住插件证书后，`:wine` 内的游戏本就以宿主 UID 运行；协议层禁止受控的业务环境变量、注册表片段或运行期辅助文件防不住恶意插件，反而会卡死 Steam 无头 `steamclient(64).dll`、`installscript.vdf`、Epic 瞬时登录等合法运行期需求。因此 1.1 按“**本体物理隔离 + 能力位显式授权 + 引擎核心变量保护**”的实用口径开放通用挂接点：
+
+- **`LAUNCH_PREPARE` / `RUNTIME_HELPER`（`capabilities |= 32`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。允许插件按需提供：
+  - 静态/瞬时 `args[]`（日志默认打码）与 `workingDirRel`；
+  - **非引擎保护的业务 `env`**（复用 `:sdk` `EffectiveConfig` 的引擎保护名单自动过滤，绝不覆盖 `WINEPREFIX` / `LD_LIBRARY_PATH` / `WINE_COW_STORE` 等核心键）；
+  - **声明式注册表片段**（由宿主通过无界面 `regedit /S` 写入前缀，限定在游戏与商店子树，排除 `Software\Wine` 与 OS 核心键）；
+  - **受控辅助运行时与启动包装器**（如只读共享辅件目录或经 `FileBroker` 提供的 helper exe/DLL，例如社区插件在用户设备上拉取的官方 `steamclient(64).dll` + `dockhost.exe` 或其他运行期桥接件）；
+  - **一次性只读 fd / `memfd` 凭据交接**（仅在用户启用该运行期能力后直交 `:wine` 内存，阅后即焚、永不进日志与磁盘）。
+  配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
 - **`CLOUD_SYNC`（`capabilities |= 16`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
 - **`REDIST_HINTS`（`capabilities |= 64`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。
 
@@ -472,8 +480,7 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 
 ---
 
-## 八、明确不做
+## 八、明确不做（仅守真实架构底线）
 
-- 进程内插件（DEX / `.so`）、脚本插件（Lua / JS）、任意 `Bundle extras`。
-- 协议里的前缀注册表写入、DLL 投放、`dlopen`、`LD_PRELOAD`、驱动切换（D4）、Box64（D5）。
-- Amphora 本体实现任何商店协议、托管账号或中转凭据，或为社区插件的合规性背书。
+- **宿主进程内代码注入**：不做进程内 DEX / `.so` 加载、脚本插件（Lua / JS）、任意 `Bundle extras`，也不开放宿主侧 `dlopen` / `LD_PRELOAD` 与引擎核心变量覆写（如 `WINEPREFIX`、`LD_LIBRARY_PATH`、`WINE_COW_STORE`）。
+- **Amphora 本体与第三方商店解耦**：Amphora 核心仓库与 `:sdk` 不实现任何商店协议、不打包或分发任何第三方商店二进制、不托管账号或中转凭据，也不为独立社区插件的实现路线或合规性背书；各类商店运行期适配（包括前缀注册表片段、辅助运行时/包装器、云存档与凭据桥接）统一通过独立 Companion APK + 通用 `1.1` 能力位完成物理隔离。

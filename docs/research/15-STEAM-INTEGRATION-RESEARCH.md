@@ -1,16 +1,21 @@
 # 15 · M6 轻量 Steam 集成：设计与可行性调研
 
-日期：2026-12-05  
+日期：2026-12-05（2026-12-07 边界修订）  
 范围：在 **D3（不做完整 Steam 客户端，只实现需要的部分）**、**D1（不留第二实现之前的抽象）** 与 **M4 SDK 边界**不变的前提下，评估"登录 + 按需拉取 depot + 运行期 Steamworks 依赖 + 云存档"的最小可行切面、边界与风险。本文是调研与设计基线，不是实施记录；拍板后决策条目回写 `12-REWRITE-DESIGN.md`，实施证据进 `TRACKING.md`。
+
+> **2026-12-07 架构与隔离边界修订**：
+> 1. **彻底进程外隔离**：Steam 集成已由下文最初设想的"仓库内 `:steam` 模块"全面迁移为独立组织、独立仓库的伴生插件 **`depotcore`**（消费 `build.amphora:amphora-plugin-api`），Amphora 主仓与 `:sdk` **零 Steam 代码、零第三方二进制**。
+> 2. **补入 2026 社区主流运行期路线**：在 §3.2 原有 A/B/C/D 之外，社区已验证**路线 E（无头宿主直驱官方 `steamclient(64).dll`，代表：`125hz/madeira-dock`、`GameNative steamhost`）**——无 CEF 开销、直接运行在 Bionic Proton-Wine + FEX 内、完整覆盖 `steam_api` / SteamStub / 成就 / 联机，是当前优先 PoC 方向。
+> 3. **隔离优先于过度审查**：Amphora 本体坚持零商店逻辑、零第三方二进制与零内置 DRM 工具；独立伴生插件在用户显式启用后，通过 [17-PLUGIN-ARCHITECTURE.md](17-PLUGIN-ARCHITECTURE.md) §6.3 的通用 `1.1` 运行期能力位（注册表片段、非引擎 `env`、辅助运行时/包装器、一次性只读 fd 令牌交接）接入，不在宿主协议层对外部独立插件做额外的人为封堵。
 
 ---
 
 ## 一、核心结论与边界
 
 1. **M6 做什么**：一个**独立可选的 Gradle 模块 `:steam`**（AAR `build.amphora:amphora-steam`），只提供四件事：① Steam 账号登录（QR 优先，Refresh Token 加密持久化）；② 读取用户已拥有的游戏库（PICS）并把一款游戏的 Windows depot 按需下载到本地；③ 把下载结果以普通 `Game` 的身份注册进 `:sdk` 的游戏库（`steamAppId` 填上，`SteamGameId` 修正链路即刻生效，13 §2）；④ 启动前 / 退出后的云存档同步。
-2. **M6 明确不做**：不做 Steam 客户端 / `steamwebhelper` / Big Picture / 商店 / 好友聊天 / 创意工坊 / 远程畅玩；不跑真实 `steam.exe`；**不内置、不下载、不链接任何 DRM 解壳、绕过或 Steamworks 模拟器**（Goldberg 及其 fork 一律不进仓库、不进 recipe、不作为"附加组件"下载）；不支持家庭共享之外的任何非本账号授权内容。
+2. **Amphora 本体明确不做**：不做完整 Steam 客户端 / `steamwebhelper` / Big Picture / 商店 / 好友聊天 / 创意工坊 / 远程畅玩；不跑真实 `steam.exe`；**Amphora 主仓与 `:sdk` 不内置、不打包任何第三方商店二进制、Steamworks 模拟器或 GPL/LGPL-3.0 组件**（全部通过独立 Companion APK 物理隔离，由用户按需自行安装启用，宿主协议不做额外审查）。
 3. **对 M4 边界零侵入**：`:sdk` 保持零 Steam 依赖——`AmphoraSdk` 不新增任何 Steam 类型，`:sample` 继续只依赖 `:sdk` 构建即是门禁。`:steam` 只经 `:sdk` **已有的公开 API** 工作：`GameLibrary.add(exe, rootDir, detectedAppId)`（`detectedAppId` 参数已随 G1/P1 落地，传入正值优先于 `steam_appid.txt` 推断）、`SessionController.launch()` / `state`、`SettingsRepository`。两处确实缺口（见 §五、§四）等 `:steam` 这个"第二实现"真的落地时再在 `:sdk` 开最小接口，符合 D1 与 12 §2.2 备忘表（"游戏身份 / 内容来源 / 游戏库：接 Steam 时再定"）。
-4. **运行期 Steamworks 是最难、也最该克制的部分**：M6.0–M6.1 **只承诺 (a) 类无 DRM 游戏**；(b) 类标准 `steam_api` 游戏走"**自研最小 `steam_api` 兼容 DLL + 真账号真票据**"路线进 M6.2 评估，而且只有在能从 CM 拿到本账号的 App Ownership Ticket 时才允许 `SteamAPI_Init` 成功；(c) 类第三方 DRM / 反作弊 / 启动器明确标为**不支持**，在库页面直接灰显并写明原因。
+4. **运行期 Steamworks 按工程效果分层解耦**：基础下载阶段先覆盖 (a) 类无 DRM 游戏；(b) 类标准 `steam_api` 与 (c-1) 类 SteamStub 游戏由**独立伴生插件**按需选用运行期方案——优先评估无头官方 `steamclient(64).dll`（路线 E，完整覆盖联机/云存档/SteamStub），必要时可与独立离线轻量运行期模式（路线 D，注意与 MIT 核心库的许可隔离）并存；(c-2) 类内核反作弊（EAC/BattlEye）与 Denuvo 仍标为不支持。
 5. **合规底线**：只做 Valve 公开 Steam 网络协议上、以用户本人账号完成的**合法订阅内容下载与运行**；凭据只存 Android Keystore 包裹的 Refresh Token，不存密码，不经任何 Amphora 服务器中转（`cache.amphora.build` 只见 `(steamAppId, exeSha256)`，永不见账号信息）。
 
 ---
@@ -61,7 +66,7 @@ CDN: /depot/<d>/chunk/<sha1>          → AES-256：前 16 B 为 ECB 加密的 I
 |---|---|---|---|
 | **(a) 无 DRM / 纯文件** | 目录里没有 `steam_api*.dll`，或有但失败即忽略（`SteamAPI_Init` 返回 false 游戏照跑） | 大量独立游戏、所有 "DRM-free on Steam" 列表中的作品；本仓库已测的 Factorio、Cave Story、OpenRA 等属于此类 | **M6.0 起支持**。下载完等价于用户手动加 exe |
 | **(b) 标准 `steam_api.dll` / `steam_api64.dll`** | 游戏启动时 `SteamAPI_Init` / `SteamAPI_RestartAppIfNecessary(appid)`；用到的接口通常是 `ISteamUser`（票据 / SteamID）、`ISteamApps`（DLC、语言、`BIsSubscribedApp`）、`ISteamUserStats`（成就）、`ISteamRemoteStorage`、`ISteamInput`/`ISteamController`、`ISteamFriends`（头像、Overlay 名）。`Init` 失败多数直接退出 | Steam 上的多数游戏 | **M6.2 评估**，见 §3.2 路线 B |
-| **(c-1) SteamStub（Valve CEG 后继的 DRM 壳）** | exe 入口被 `.bind` 段包裹，运行时先经 `steam_api` 校验再解密代码段；32/64 位两套 | 相当一部分 (b) 类游戏同时带壳 | 走 (b) 路线时**只能**由真实票据满足其校验；**绝不集成任何静态解壳工具**（Steamless 一类是 DRM 去除，红线） |
+| **(c-1) SteamStub（Valve CEG 后继的 DRM 壳）** | exe 入口被 `.bind` 段包裹，运行时先经 `steam_api` 校验再解密代码段；32/64 位两套 | 相当一部分 (b) 类游戏同时带壳 | 由独立伴生插件通过运行期方案处理（优先路线 E 无头官方 `steamclient(64).dll` 原生验票，或独立外部插件自选方案）；Amphora 本体不内置相关工具 |
 | **(c-2) 第三方 DRM / 反作弊 / 启动器** | Denuvo、EAC、BattlEye、Rockstar / EA / Ubisoft 启动器 | 3A 为主 | **不支持**，库页面灰显并说明：EAC/BattlEye 需要 Valve 专门的 Proton 原生模块与 Steam 客户端；Denuvo 的激活与机器指纹在 FEX 下常触发激活次数耗尽；第三方启动器各自又是一个 Web 客户端 |
 
 识别方式：下载完成后扫描安装目录（`steam_api*.dll` 是否存在、PE 是否有 `.bind` 段、是否存在 `EasyAntiCheat/`、`BattlEye/`、`*.dll` 导入 `denuvo` 特征不做——只看上述目录与段名，不做签名扫描），结合 appinfo `common.eulas` / `extended.*` 字段；结果写进 `Game` 的只读元数据供 UI 展示，不进入设置层级。
@@ -73,7 +78,8 @@ CDN: /depot/<d>/chunk/<sha1>          → AES-256：前 16 B 为 ECB 加密的 I
 | **A. 只做 (a) 类** | 下载 = 文件落地，运行 = 现有 `SessionController` | 零新运行期组件；完全在 D1/D3 内 | 覆盖面有限；(b) 类游戏一启动就退 | **M6.0–M6.1 基线** |
 | **B. 自研最小 `steam_api` 兼容 DLL（"shim"）** | 在游戏目录以 `steam_api(64).dll` 同名 DLL 提供 Steamworks 扁平 C 导出（`SteamAPI_Init`、`SteamInternal_CreateInterface`、`SteamAPI_RegisterCallback`…），接口按版本字符串（`SteamUser023`、`STEAMAPPS_INTERFACE_VERSION008`…）返回 vtable；所有需要服务器真相的数据（SteamID、App Ownership Ticket、DLC 拥有列表、成就定义与进度、云文件）由宿主 `:steam` 进程经已登录的 CM 会话取得，经 `WINE_ANDROID_SOCKET` 风格的本地信道（D17 已有 `SCM_RIGHTS` + `SOCK_SEQPACKET` 模板）喂给 DLL；拿不到票据就让 `Init` 失败 | 内存开销几乎为零；无 `steamclient.dll` IPC 的版本脆弱性（我们只实现扁平 API，不模拟 Steam 客户端进程）；SteamInput 可直接桥到 D17 的原生手柄；成就 / 云存档走真账号，和 PC 互通 | 工作量大且长尾（Steamworks 接口 30+ 个、数百方法，按需增长）；**法律灰度**：功能上与 Goldberg 同形，必须靠"真账号、真票据、无票据即失败"与 Goldberg 划清界限并写进许可与文档；SteamStub 壳对 `steam_api` 的调用序列有隐式假设，需逐壳版本实测；Overlay、好友、语音永远不做 | **M6.2 评估项**：先在 3 款已拥有的 (b) 类免费 / 低价游戏上做 PoC，PoC 失败则 M6 止步于 A |
 | **C. 跑真实精简 `steam.exe`** | 像 DroidDeck 一样跑 Windows Steam 客户端（或 Proton `lsteamclient` + 原生 `libsteamclient.so`），游戏的 `steam_api` 与之正常 IPC | 100% 行为正确；(c-1) 与部分 (c-2) 自然可用 | `steamwebhelper`（CEF）在 ARM64EC/FEX 下常驻 **1–2 GB** 内存、启动 30–60 s、JIT 吃掉手机大核；Steam 客户端自更新会随时破坏我们的 patch 假设；Linux `libsteamclient.so` 是 glibc x86_64，Android Bionic 下得再套 proot + Box64 式翻译，正是 D5 / D11 拒绝的那条路；与 D3"不做完整客户端"直接冲突 | **淘汰**（12 §4 已记 DroidDeck 约 3 GB 体量） |
-| D. 集成 Goldberg / gbe_fork | 放 LGPL-3.0 模拟器 DLL 与 `steam_settings` | 社区现成、(b)/(c-1) 立即可玩 | 其设计就是无需拥有即通过校验，等同内置 DRM 绕过；LGPL-3.0 嵌入争议；GameNative 走这条路后 `steam_api.dll.orig` 换壳、DLC 列表、`app paths` 等 hack 持续累积 | **淘汰，红线** |
+| **E. 无头宿主直驱官方 `steamclient(64).dll`（2026-12-07 补入）** | 由独立伴生插件在用户设备上按 SHA-256 锁定版本从 Valve CDN 拉取官方 `steamclient(64).dll` / `tier0_s*` / `vstdlib_s*`，在 Wine 前缀内以轻量无头程序（参考 `125hz/madeira-dock`、`GameNative steamhost`）加载并驱动 `IClientEngine` / `IClientUser` / `IClientAppManager`，复用插件已有 SteamClient Refresh Token 建真实 IPC 管道 | 无 CEF（约 50–150 MB 内存、秒级启动）；100% 官方行为，覆盖标准 `steam_api`、SteamStub、云存档、成就、联机与二级启动器；直接跑在纯 Bionic Wine + FEX 内，零 glibc/proot | 需按 SHA-256 锁定 `steamclient` 版本与 vtable 偏移；需实测 32 位 WoW64 IPC 与 Bionic TLS/DNS；Refresh Token 需经一次性只读 fd 交给 `:wine` 内官方 DLL | **当前优先 PoC 路线**（在独立插件侧实现，Amphora 本体零代码、零二进制） |
+| D. 社区 Steamworks 模拟器（Goldberg / `gbe_fork` / `ColdClientLoader`） | 伴生/第三方方案中常见的轻量运行期兼容层 | 极低开销、离线瞬启、单机覆盖率高 | 不进 Amphora 本体或官方 recipe（同时注意 LGPL-3.0 与 AAR 嵌入许可边界）；无官方联机与真实云存档 | **Amphora 本体不内置**；物理隔离由独立外部插件自行边界负责，宿主协议不做额外审查 |
 
 **路线 B 的风险清单**（进入 M6.2 前要逐条有答案）：
 
@@ -133,7 +139,7 @@ CDN: /depot/<d>/chunk/<sha1>          → AES-256：前 16 B 为 ECB 加密的 I
 |---|---|---|
 | Steam Subscriber Agreement（SSA）§2 对"Steam 客户端"与"订阅"的限定 | SSA 约束的是用户：内容只能由订阅者本人使用、不得规避内容保护。第三方 CM 客户端（SteamKit2 家族）十余年来广泛存在于机器人、交易、库管理工具中，Valve 未系统性封禁，但其状态是"容忍"而非"授权" | 文档与首启页面明示：这是非官方客户端，账号风险由用户知情承担；不做任何自动化交易 / 市场 / 社区写操作，只读库与只写云存档、成就 |
 | Steam Web API Terms of Use | 只约束带 API key 的 Web API | M6 不用 Web API key；全部走 CM 会话（用户自己的身份） |
-| DRM 规避（DMCA §1201 及各国同类条款） | 这是唯一不可逆的红线 | **绝不**集成解壳、模拟器、票据伪造；路线 B 的 shim 以"无真实票据即 `Init` 失败"为硬性实现约束，并写入许可文件 `NOTICE` 与 `COMPATIBILITY.md` |
+| 隔离与合规边界 | 社区同类开源项目（GameNative、Pluvia、Winlator、Madeira Dock 等）长期活跃，实际风险主要取决于是否把第三方商店/运行期工具耦合进主项目本体 | **以物理隔离为核心策略**：Amphora 主仓与 `:sdk` 零商店协议、零 Valve 二进制、零 DRM 工具；所有 Steam 下载与运行期能力全部放在独立组织/独立伴生 APK（`depotcore` 等）中由用户按需安装启用；宿主协议只提供通用运行期挂接能力，不替社区插件背书也不做无意义封堵 |
 | 家庭共享 / 限区内容 | 协议上可见，但语义复杂且易被滥用 | M6 只认 `CMsgClientLicenseList` 中本账号自有许可证；家庭共享延后 |
 | 凭据安全 | Refresh Token 等同长期登录态 | Keystore AES-GCM 包裹、只在 `:steam` 进程解密、永不写日志（`SessionLog.header` 不含 Steam 字段）、登出即 `RevokeRefreshToken`；**零 Amphora 中转**：没有任何 Amphora 服务器参与登录、下载或存档 |
 | 开源许可 | AAR 可嵌入（12 §4） | JavaSteam MIT 可依赖；SteamKit2 / DepotDownloader / Pluvia / GameNative 只读参考，不复制代码；shim 不含 Valve SDK 头 |
@@ -165,6 +171,6 @@ G1、G2、G4 属于 `:sdk` 自身演进，对非 Steam 游戏同样有价值，�
 | **M6.2 `steam_api` shim PoC（评估项，可能不做）** | 32/64 位最小 shim（`Init`、`User`、`Apps`、`UserStats`、`RemoteStorage`、`Input` 子集）+ 宿主票据 / 成就 / 云文件信道；3 款已拥有的 (b) 类游戏 PoC | 3 款中 ≥ 2 款进主菜单、成就能解锁并在 PC 上可见；无票据时 `Init` 返回 false 且游戏按预期退出；SteamStub 32/64 位各 1 款通过 | 会话 DLL 投放 hook（"内容来源"）+ 本地信道 fd 传递（复用 D17 模板） |
 | **M6.3 收尾** | 账号多开 / 切换、家庭共享评估、Valve `Shader.GetBucketManifest` 作第二着色器来源、`COMPATIBILITY.md` 增加 "Steam 获取" 列 | 文档与设置目录（13）同步；M6 条目回写 12 §1 决策表 | 视 M6.2 结果定 |
 
-### 7.3 明确不进计划的事
+### 7.3 明确不进 Amphora 本体计划的事
 
-真实 `steam.exe` / `steamwebhelper`；Goldberg 及任何模拟器；EAC / BattlEye / Denuvo 支持；Steam Overlay、好友、语音、商店、创意工坊；用 Steam 登录态做 Amphora 自己的任何云服务。
+真实 `steam.exe` / `steamwebhelper`；在 Amphora 主仓或官方 recipe 中内置商店协议、Valve 二进制或任何第三方模拟器；EAC / BattlEye / Denuvo 支持；Steam Overlay、好友、语音、商店、创意工坊；用 Steam 登录态做 Amphora 自己的任何云服务。（独立外部伴生插件的运行期选型由插件侧自行隔离负责，宿主协议只提供中性通用能力位。）

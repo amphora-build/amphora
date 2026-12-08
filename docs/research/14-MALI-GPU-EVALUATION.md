@@ -1,7 +1,20 @@
 # 14 · Mali GPU 适配调研：GDI 修复、PanVK 实测与 Vulkan Wrapper / BCn 评估
 
-日期：2026-12-04  
-范围：在**不改变 D4（正式版仅承诺 Adreno + runtime Turnip）**的前提下，评估非高通 Mali 设备在 Amphora 引擎上的可行路径、瓶颈与工程投入产出比。
+日期：2026-12-04（2026-12-07 追加双轨 4 机型 FTL 实测、`wrapper-bionic v5` 定型与 Phase 2 零配置自动路由落地）  
+范围：在**不改变 Adreno 7xx/8xx 走 Turnip 主力路线**的前提下，记录非高通 Mali 设备双轨（PanVK vs Vulkan Wrapper）真机实测、瓶颈定性与最终落地架构。
+
+> [!IMPORTANT]
+> **2026-12-07 终局实测结论（双轨 4-Mali FTL 对照 + Devin Opus 5.5 High 代码评审）**：
+> - **Track A（`amphora-build/panvk-bionic` @ `f34370d`，17.9 MiB，Mesa 27 + `panvk_bc_emu`）**：轻量 64 位 `OpenRA` 表现优异（68.9–82.7 FPS），但在重负载 32 位 **Unigine Heaven 4.0 DX11** 上 **0/4 过关**：
+>   - `gts10pwifi`（Immortalis-G720）：设备掉线/疑似内核重启（FTL `Infrastructure failure`）；
+>   - `tokay`（Pixel 9 / Mali-G715）：顶部条带花屏 + 18s `kbase progress timeout` → `VK_ERROR_DEVICE_LOST`；
+>   - `manaus`（Mali-G610 / Android 14 老内核）：`MEM_EXEC_INIT err=1` + `queue fault 0x49`；
+>   - `a35x`（Mali-G68 / 6 GB RAM）：0 KFAULT 但 `1538 MiB` 触发 `lmkd` OOM 强杀。
+> - **Track B（`amphora-build/wrapper-bionic` @ `a21a5d2` `v5`，3.33 MiB raw / ~861 KiB `xz -6`）**：经 5 轮迭代与 Devin Opus 5.5 High 深度评审后，**4/4 台 Mali 真机 100% 跑通 Heaven 4.0 DX11**（零花屏、零 GPU hang、零 OOM），`v4` 引入磁盘持久化 `VkPipelineCache` 后冷启动 FPS 进一步提升（`gts10pwifi` **18.4 → 21.0 FPS (+14.1%)**，`p95 253 → 196 ms (-22.6%)`；`a35x` **50.8 → 55.7 FPS**，`1276 MiB` 零 OOM；`tokay` **17.2 FPS** 全 3D 渲染；`manaus` Vulkan 1.1.177 经 `core13` 降级正常通过）。
+> - **最终架构拍板（零配置三级自动路由，不暴露驱动切换开关）**：
+>   1. **Tier 1（Adreno 7xx/8xx）**：继续走 Mesa **Turnip**（`libvulkan_freedreno.so`），零回归；
+>   2. **Tier 2（PanVK 预留白名单）**：初始置空（`PANVK_ALLOWLIST = emptySet()`），待上游彻底解决 G720 重启 / G715 `DEVICE_LOST` / G610 `MEM_EXEC_INIT` / G68 OOM 后按机型灰度放开；
+>   3. **Tier 3（其余所有 arm64 GPU：Mali / PowerVR / Xclipse / Adreno <700）**：自动路由至内置 **`libvulkan_wrapper.so`**（`wrapper-bionic v5`），与 Turnip 的磁盘缓存、Fossilize 预热及云端 shader 池（`-wrapper` bucket）完全物理隔离。
 
 ---
 
@@ -79,9 +92,36 @@
 
 ---
 
-## 五、后续建议
+## 五、2026-12-07 双轨 4 机型 FTL 实测对照与 Phase 2 落地
 
-1. **当前阶段**：保持 D4 不变（正式版聚焦 Adreno + Turnip）；将已验证的方案 A+（`wine-arm64ec` `b9aa9bb979a`）随下一次 Wine 升级自然合入 runtime，直接补齐非高通机型的 GDI/桌面可用性。
-2. **若未来正式立项支持 Mali**：
-   - **第一步低成本验证**：在 FTL 的 Pixel 9 / Galaxy A35 / Tab S10+ 上直接用**不带 Wrapper 的系统原厂 Mali Vulkan** 跑一遍 `vktest-window` 与 DXVK 能力探测（确认 WSI 零拷贝一次过 + 摸清各代 Mali 原厂驱动实际缺哪些扩展）。
-   - **第二步路线选择**：短期体验优先集成/评估开源 `bionic-vulkan-wrapper`（通过 `WINE_ANDROID_VULKAN_HAL` 或 `WINE_ANDROID_VULKAN_LAYER` 零侵入挂载，不自研 BCn 编码器）；中长期持续跟踪 `panvk-kbase-android` 上游对 `SYNC_FD`、`IMapper` gralloc 与 CSF 稳定性的演进。
+### 1. 重负载 DX11（`Unigine Heaven 4.0` 32-bit）4-Mali 对照矩阵
+
+| 设备 | SoC / GPU / Android / 系统 Vk | Track A：`panvk-bionic` (`f34370d`, 17.9 MiB) | Track B：`wrapper-bionic v3` (`045e9df`) | Track B：`wrapper-bionic v4` (`33ee9e3`, 磁盘 `VkPipelineCache` + Devin P0/P1) |
+|---|---|---|---|---|
+| **Galaxy Tab S10+** (`gts10pwifi`) | 天玑 9300+ / **Immortalis-G720** / API 36 / Vk 1.3 | FAIL（设备掉线 / `Infrastructure failure`） | **PASS**（216f，18.4 FPS，p50 27.3 FPS，p95 253 ms） | **PASS**（**21.0 FPS (+14.1%)**，p95 **196 ms (-22.6%)**，零花屏） |
+| **Pixel 9** (`tokay`) | Tensor G4 / **Mali-G715** / API 36 / Vk 1.4.305 | FAIL（顶部花屏 + 18s `kbase timeout` → `DEVICE_LOST`） | **PASS**（250f，17.2 FPS，全 3D 零花屏） | **PASS**（稳定全 3D 零花屏，0 fault） |
+| **Galaxy A35** (`a35x`) | Exynos 1380 / **Mali-G68** / API 36 / 6 GB RAM | FAIL（0 KFAULT，但 `1538 MiB` 被 `lmkd` OOM 杀） | **PASS**（50.8 FPS，`1276 MiB` 零 OOM） | **PASS**（**55.7 FPS (+9.6%)**，零 OOM） |
+| **Moto Edge 40 Neo** (`manaus`) | 天玑 7030 / **Mali-G610** / API 34 / **Vk 1.1.177** | FAIL（`MEM_EXEC_INIT err=1` + `queue fault 0x49`） | **PASS**（`core13` + `maintenance6` + `load_store_op_none` 降级通过） | **PASS**（去掉全局 `EnumerateInstanceVersion` 1.3 强改后依然通过，p50 `2.90 → 2.84 ms`） |
+
+> 注：轻量 64 位 `OpenRA` 在 `panvk-bionic` 上曾录得 48.5–82.7 FPS，但在真实重型 3D DX11 场景下 PanVK-on-kbase 对多代厂商 `mali_kbase` 固件与内存预算稳定性远不足以默认交付；`wrapper-bionic` 以 **3.33 MiB**（`xz -6` 约 **861 KiB**）实现 4/4 全通过且零内核风险。
+
+### 2. `wrapper-bionic v5` (`a21a5d2`) 关键加固项（Devin Opus 5.5 High 评审闭环）
+
+1. **P0 修复**：`BindDescriptorSets2` 拆分 NULL descriptor set 时完整保留 `dynamicOffsetCount` 与偏移切片；`*2` 入口统一降级经 wrapper v1 重写路径，防止绕过状态追踪。
+2. **P1 修复**：补全 `VK_KHR_maintenance6` 的 `CmdBindIndexBuffer(NULL)` 与 `VkBindMemoryStatus` 语义、统一 feature bit、`maxCombinedImageSamplerDescriptorCount` 放宽以兼容 YCbCr；移除污染 Zink/OpenGL 的全局 `wrapper_EnumerateInstanceVersion` 1.3 覆写；补齐 `wrapper_CreateRenderPass` / `wrapper_CreateRenderPass2` 的 `LOAD_OP_NONE` / `STORE_OP_NONE` 降级。
+3. **持久化磁盘 `VkPipelineCache`**：新增 `wrapper_get_cache_dir()`（`WRAPPER_CACHE_DIR` → `MESA_SHADER_CACHE_DIR` → `XDG_CACHE_HOME` → `TMPDIR`，清除上游硬编码 `app.gamenative` 路径），缓存文件名绑定 `driverUUID + vendor + device + driverVersion + 15-bit 模拟特性指纹 feat_fp`（`wrapper_vk_pc_<uuid>_..._<fp>_v5.bin`），在 `CreatePipelineCache` 预加载并在 `DestroyPipelineCache` / 每 64 条管线原子落盘。
+4. **严格符号隔离与 CI Gate #5**：新增 `wrapper.sym` 版本脚本 + `-Wl,-Bsymbolic`，CI Gate #5 强校验 `.dynsym` 仅导出 `HMI`、`vk_icdGetInstanceProcAddr`、`vk_icdNegotiateLoaderICDInterfaceVersion` 三个符号，零 `libc++`/Mesa 符号泄漏，且零 `libandroid.so` 字符串引用（满足 H6）。
+
+### 3. Phase 2 端到端集成（`amphora-engine` + `amphora :sdk`）
+
+- **`amphora-engine` 打包**：新增 `elements/mesa/wrapper.bst`（钉死 `a21a5d2ec82adcba0741b168aa48346b276884e4`）与 `scripts/wrapper.sh`，随 runtime 打入 `lib/libvulkan_wrapper.so`（仅额外放行 `libhardware.so` 依赖），写入 `amphora-runtime.json` 的 `mesa.vulkanWrapper` / `mesa.wrapperCommit` 与 `ci/lint/check-pins.py` 校验。
+- **`amphora :sdk` 自动路由与隔离**：
+  - `VulkanDriverRouter`：Adreno `700..899` → `libvulkan_freedreno.so`（Turnip）；其余 GPU → 若 runtime 含 `libvulkan_wrapper.so` 则路由至 Wrapper，否则平滑回退 Turnip；`PANVK_ALLOWLIST` 预留且为空。
+  - 缓存与 Fossilize 物理隔离：Wrapper 模式下 `EngineEnv` 独立写入 `WRAPPER_CACHE_DIR=<cache>/wrapper`、`MESA_SHADER_CACHE_DIR=<cache>/wrapper-mesa`、`DXVK/VKD3D_SHADER_CACHE_PATH=Z:\...\wrapper-d3d`；`FossilizeReplayer` 透传 `WINE_ANDROID_VULKAN_HAL` 与 `WRAPPER_CACHE_DIR` 并以 `:wrapper` 隔离 `driver.stamp`；`ShaderCacheSync` 下载与上传均切换至 `dxvk3-vkd3d3-wrapper` 云端池，杜绝与 Turnip 互相污染。
+  - 设备分级体验：`DeviceInfo.support` 将 arm64 非 Adreno 7xx/8xx 设备从红色 `Support.Unsupported` 调整为温和提示的 `Support.Untested`（附带中英文兼容层说明），非 arm64 仍保持 `Unsupported`。
+
+### 4. 待执行的单次 FTL 终验清单（切换 GCP 账号后执行）
+
+1. **自动路由验收**：不传任何手动 HAL 覆盖，确认 Mali 机型自动选择 `libvulkan_wrapper.so`、创建 `wrapper/` / `wrapper-mesa/` / `wrapper-d3d/` 目录且不拉取 Turnip 云端池。
+2. **冷→热 `VkPipelineCache` 提速对比**：同机连续跑两次 Heaven 4.0（Run 1 冷启落盘 `wrapper_vk_pc_*_v5.bin` → Run 2 热启复用），验证二次启动首帧时间与 FPS/p95 改善。
+3. **720p Low（关曲面细分）可玩帧率摸底 + 45s `OpenRA` 回归**：在 Tab S10+ / Pixel 9 / A35 / Moto Edge 40 Neo 上一次性验证可玩档位帧率与长稳表现。
