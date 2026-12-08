@@ -9,7 +9,9 @@ import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.engine.RuntimeArtifact
 import build.amphora.sdk.engine.RuntimeManifest
 import build.amphora.sdk.engine.WineInfo
+import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraPaths
+import build.amphora.sdk.internal.io.deleteTree
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -328,7 +330,7 @@ class PrefixCarryFilesTest {
 
         val templates = PrefixTemplates(paths, recipe("r2", runtimeV2.manifest.name), wine, { Long.MAX_VALUE })
         val template2 = templates.ensure(runtimeV2)
-        val failingBuilder = PrefixBuilder(paths) { throw IOException("simulated disk failure") }
+        val failingBuilder = PrefixBuilder(paths, beforeCommit = { throw IOException("simulated disk failure") })
         val oldRecord =
             PrefixRecord("g1", "r1", runtimeV1.manifest.name, 1L, thin = true, stamp = 1L, templateFormat = 2)
         val newRecord =
@@ -392,6 +394,111 @@ class PrefixCarryFilesTest {
         store(recipe("r2", runtimeV2.manifest.name)).prepare("g1", runtimeV2, defaultMounts)
         assertFalse(leftover.exists())
         assertFalse(File(dir, "drive_c/Program Files/Vendor/ghost.dat").exists())
+    }
+
+    @Test
+    fun `cleanUp rolls forward complete staging after trash-before-commit crash and reset wipes staging`() = runTest {
+        val store1 = store(recipe("r1", runtimeV1.manifest.name))
+        val dir = store1.prepare("g1", runtimeV1, defaultMounts)
+        val template2 = PrefixTemplates(paths, recipe("r2", runtimeV2.manifest.name), wine, { Long.MAX_VALUE })
+            .ensure(runtimeV2)
+
+        // Simulate crash right after renameIntoTrash(dir) and before staging.renameTo(dir):
+        // dir is gone, while .staging-g1 has a complete prefix.json matching id="g1" + carried user file.
+        deleteTree(dir)
+        val staging = File(paths.prefixes, "${PrefixBuilder.STAGING}g1")
+        File(staging, "drive_c/Program Files/Vendor/rolled.dat").apply {
+            parentFile!!.mkdirs()
+            writeText("survived-commit-window")
+        }
+        File(staging, "system.reg").writeText("WINE REGISTRY Version 2\n")
+        File(staging, "dosdevices").mkdirs()
+        val validRecord =
+            PrefixRecord(
+                id = "g1",
+                recipe = "r2",
+                runtime = runtimeV2.manifest.name,
+                createdAt = 10L,
+                thin = true,
+                stamp = template2.stamp,
+                templateFormat = template2.format,
+            )
+        File(staging, PrefixRecord.FILE).apply {
+            parentFile!!.mkdirs()
+            writeText(AmphoraJson.encodeToString(PrefixRecord.serializer(), validRecord))
+        }
+
+        store(recipe("r2", runtimeV2.manifest.name)).prepare("g1", runtimeV2, defaultMounts)
+
+        assertFalse("staging rolled forward into prefix", staging.exists())
+        assertEquals("survived-commit-window", File(dir, "drive_c/Program Files/Vendor/rolled.dat").readText())
+
+        // Complete staging with mismatched record id must be discarded, not rolled forward.
+        val badStaging = File(paths.prefixes, "${PrefixBuilder.STAGING}g2")
+        File(badStaging, PrefixRecord.FILE).apply {
+            parentFile!!.mkdirs()
+            writeText(AmphoraJson.encodeToString(PrefixRecord.serializer(), validRecord.copy(id = "other")))
+        }
+        PrefixBuilder(paths).cleanUp()
+        assertFalse(badStaging.exists())
+        assertFalse(File(paths.prefixes, "g2").exists())
+
+        // reset() must also delete a complete leftover staging so it cannot resurrect later.
+        File(staging, PrefixRecord.FILE).apply {
+            parentFile!!.mkdirs()
+            writeText(AmphoraJson.encodeToString(PrefixRecord.serializer(), validRecord))
+        }
+        File(staging, "drive_c/Program Files/Vendor/reset-ghost.dat").apply {
+            parentFile!!.mkdirs()
+            writeText("ghost")
+        }
+        store1.reset("g1")
+        assertFalse("reset removes leftover staging too", staging.exists())
+        store(recipe("r2", runtimeV2.manifest.name)).prepare("g1", runtimeV2, defaultMounts)
+        assertFalse(File(dir, "drive_c/Program Files/Vendor/reset-ghost.dat").exists())
+    }
+
+    @Test
+    fun `double rename failure keeps complete staging and next prepare rolls forward without data loss`() = runTest {
+        val store1 = store(recipe("r1", runtimeV1.manifest.name))
+        val dir = store1.prepare("g1", runtimeV1, defaultMounts)
+        val save = File(dir, "drive_c/Program Files/Vendor/precious.sav").apply {
+            parentFile!!.mkdirs()
+            writeText("never-lose-me")
+        }
+
+        val templates = PrefixTemplates(paths, recipe("r2", runtimeV2.manifest.name), wine, { Long.MAX_VALUE })
+        val template2 = templates.ensure(runtimeV2)
+        val oldRecord =
+            PrefixRecord("g1", "r1", runtimeV1.manifest.name, 1L, thin = true, stamp = 1L, templateFormat = 2)
+        val newRecord =
+            PrefixRecord(
+                "g1",
+                "r2",
+                runtimeV2.manifest.name,
+                2L,
+                thin = true,
+                stamp = template2.stamp,
+                templateFormat = template2.format,
+            )
+        // Both staging->dir and trashed->dir fail; dir is absent so staging must stay for roll-forward.
+        val failingBuilder = PrefixBuilder(paths, moveIntoPlace = { _, _ -> false })
+        val threw =
+            try {
+                failingBuilder.rebuild(templates.tree, newRecord, old = oldRecord)
+                false
+            } catch (_: IOException) {
+                true
+            }
+        assertTrue(threw)
+        val staging = File(paths.prefixes, "${PrefixBuilder.STAGING}g1")
+        assertFalse("prefix dir was moved to trash", dir.exists())
+        assertTrue("complete staging is preserved on double-rename failure", staging.isDirectory)
+
+        // Next prepare rolls forward staging intact.
+        store(recipe("r2", runtimeV2.manifest.name)).prepare("g1", runtimeV2, defaultMounts)
+        assertFalse(staging.exists())
+        assertEquals("never-lose-me", save.readText())
     }
 
     @Test

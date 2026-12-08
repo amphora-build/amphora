@@ -44,7 +44,11 @@ internal enum class PrepareStep { Template, Prefix, Mono }
  *     └── users  →  userdata/<id>
  * ```
  */
-internal class PrefixBuilder(private val paths: AmphoraPaths, private val beforeCommit: (File) -> Unit = {}) {
+internal class PrefixBuilder(
+    private val paths: AmphoraPaths,
+    private val beforeCommit: (File) -> Unit = {},
+    private val moveIntoPlace: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+) {
     /**
      * Replaces prefix [record].id by a fresh copy of [template]. The new
      * prefix is assembled next to the old one and renamed into place, so a
@@ -82,36 +86,63 @@ internal class PrefixBuilder(private val paths: AmphoraPaths, private val before
             if (trashed == null && (dir.exists() || Files.isSymbolicLink(dir.toPath()))) {
                 throw IOException("cannot move old prefix $id into trash")
             }
-            if (!staging.renameTo(dir)) {
-                trashed?.renameTo(dir)
+            if (!moveIntoPlace(staging, dir)) {
+                if (trashed != null) moveIntoPlace(trashed, dir)
                 throw IOException("cannot move prefix $id into place")
             }
             moved.clear()
             trashed?.let { runCatching { deleteTree(it) } }
         } catch (e: Throwable) {
-            rollback(moved)
-            runCatching { deleteTree(staging) }
+            if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                rollback(moved)
+                runCatching { deleteTree(staging) }
+            } else {
+                AmphoraLog.w("prefix $id: keeping staging for roll-forward after commit failure", e)
+            }
             throw e
         }
     }
 
     /**
-     * Removes what interrupted rebuilds left behind. When a leftover staging
-     * directory still has a live prefix beside it, user files that had already
-     * been moved into staging are restored back to the prefix before staging
-     * is deleted. When the prefix itself is gone (e.g. after `reset()`),
-     * staging is deleted outright so carried files never resurrect.
+     * Reconciles what interrupted rebuilds left behind:
+     * - If the live prefix still exists, user files already moved into staging
+     *   are restored back into the prefix before staging is deleted.
+     * - If the live prefix is gone (crash or double-rename failure right after
+     *   moving the old prefix to trash) and staging has a complete, matching
+     *   `prefix.json`, staging is rolled forward into place so carried files are
+     *   never lost.
+     * - Otherwise (incomplete staging or mismatched record), staging is deleted
+     *   outright so carried files never resurrect.
      */
     fun cleanUp() {
         paths.prefixes.listFiles { file -> file.name.startsWith(STAGING) }?.forEach { staging ->
             val id = staging.name.removePrefix(STAGING)
             val prefix = File(paths.prefixes, id)
-            if (id.isNotEmpty() && Files.isDirectory(prefix.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                runCatching { recoverStagingFiles(staging, prefix, id) }
-                    .onFailure { AmphoraLog.w("prefix $id: failed to recover leftover staging", it) }
+            when {
+                id.isNotEmpty() && Files.isDirectory(prefix.toPath(), LinkOption.NOFOLLOW_LINKS) -> {
+                    runCatching { recoverStagingFiles(staging, prefix, id) }
+                        .onFailure { AmphoraLog.w("prefix $id: failed to recover leftover staging", it) }
+                    runCatching { deleteTree(staging) }
+                }
+                id.isNotEmpty() &&
+                    !Files.exists(prefix.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                    isCompleteStaging(staging, id) -> {
+                    if (staging.renameTo(prefix)) {
+                        AmphoraLog.w("prefix $id: rolled forward complete staging after interrupted commit")
+                    } else {
+                        AmphoraLog.w("prefix $id: failed to roll forward complete staging; keeping for retry")
+                    }
+                }
+                else -> runCatching { deleteTree(staging) }
             }
-            runCatching { deleteTree(staging) }
         }
+    }
+
+    private fun isCompleteStaging(staging: File, id: String): Boolean {
+        val raw = File(staging, PrefixRecord.FILE).readTextOrNull() ?: return false
+        val record =
+            runCatching { AmphoraJson.decodeFromString(PrefixRecord.serializer(), raw) }.getOrNull() ?: return false
+        return record.id == id
     }
 
     /**

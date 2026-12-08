@@ -171,7 +171,10 @@ public class PrefixStore internal constructor(
                     "Cannot rebuild prefix while a session is running",
                 )
             }
-            withContext(io) { moveToTrashAndDelete(paths.prefix(id), paths.trash) }
+            withContext(io) {
+                moveToTrashAndDelete(File(paths.prefixes, "${PrefixBuilder.STAGING}$id"), paths.trash)
+                moveToTrashAndDelete(paths.prefix(id), paths.trash)
+            }
         }
     }
 
@@ -186,6 +189,7 @@ public class PrefixStore internal constructor(
                 )
             }
             withContext(io) {
+                moveToTrashAndDelete(File(paths.prefixes, "${PrefixBuilder.STAGING}$id"), paths.trash)
                 moveToTrashAndDelete(paths.prefix(id), paths.trash)
                 moveToTrashAndDelete(paths.userdata(id), paths.trash)
             }

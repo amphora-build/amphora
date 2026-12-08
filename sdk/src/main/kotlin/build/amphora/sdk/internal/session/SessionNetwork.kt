@@ -28,7 +28,7 @@ internal class SessionNetwork(
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
-    private var lastContent: String? = null
+    private var lastStateKey: String? = null
 
     fun start() {
         val cm = connectivity ?: return
@@ -85,10 +85,10 @@ internal class SessionNetwork(
             val privateDnsHost = props?.privateDnsServerName?.takeIf { it.isNotBlank() }
             val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
             val stateKey = "$content|vpn=$vpn|pdns=$privateDns:${privateDnsHost.orEmpty()}"
-            if (stateKey == lastContent) return
+            if (stateKey == lastStateKey) return
             runCatching {
                 writeTextAtomically(resolvFile, content)
-                lastContent = stateKey
+                lastStateKey = stateKey
                 val written = content.lineSequence().count { it.startsWith("nameserver ") }
                 val suffix = if (servers.size > written) " (capped from ${servers.size})" else ""
                 val flags = buildString {

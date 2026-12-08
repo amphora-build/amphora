@@ -85,10 +85,13 @@ public data class DeviceInfo(
  * `reasonRes`), which is localized.
  */
 public sealed interface Support {
-    /** Adreno 8xx, or a device-verified Adreno 7xx (730/735/740/750). */
+    /** Device-verified Adreno 7xx/8xx (730/735/740/750/830) running Turnip. */
     public data object Supported : Support
 
-    /** An Adreno 7xx that should work in principle but has not been verified on a device. */
+    /**
+     * An unverified Adreno 7xx/8xx on Turnip, or a non-Adreno / older Adreno GPU
+     * routed through the Vulkan compatibility wrapper.
+     */
     public data class Untested(
         /** Canonical English explanation, for logs and tests; UIs use [reasonRes]. */
         val reason: String,
