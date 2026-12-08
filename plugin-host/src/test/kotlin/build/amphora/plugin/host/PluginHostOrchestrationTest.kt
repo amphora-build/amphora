@@ -4,6 +4,7 @@ import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogPage
 import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallState
+import build.amphora.plugin.LaunchTargetSpec
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
@@ -206,6 +207,29 @@ class PluginHostOrchestrationTest {
         assertTrue(library.added.isEmpty())
         assertTrue(f.store.readGames().isEmpty())
         assertTrue(f.store.readInstalls().isEmpty())
+    }
+
+    @Test
+    fun `malformed secondary launch targets are ignored when the primary target is valid`() = runBlocking<Unit> {
+        val library = FakeLibrary()
+        val plugin = FakePlugin()
+        val f = enabledFixture(plugin, library)
+        val id = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+        plugin.finish(
+            id,
+            secondaryTargets = listOf(
+                LaunchTargetSpec().apply {
+                    exeRelPath = "tools\\config.exe"
+                    workingDirRel = "..\\outside"
+                    label = "Config"
+                    args = emptyArray()
+                    primary = false
+                },
+            ),
+        )
+        val done = f.awaitStatus(id, InstallState.STATUS_DONE)
+        assertTrue(done.gameId != null)
+        assertEquals(1, library.added.size)
     }
 
     @Test

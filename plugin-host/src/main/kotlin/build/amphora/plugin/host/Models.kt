@@ -3,6 +3,7 @@ package build.amphora.plugin.host
 import build.amphora.plugin.InstallState
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginInfo
+import build.amphora.sdk.session.LaunchExtras
 import java.io.File
 import kotlinx.serialization.Serializable
 
@@ -102,4 +103,13 @@ public data class ManagedGameRecord(
     val installId: String,
     /** Absolute path of the host-owned game directory (the game's `D:` root). */
     val gameDir: String,
+)
+
+/** Per-launch overrides produced by [PluginHost.prepareLaunch], plus its cleanup handle. */
+public data class PreparedPluginLaunch(
+    val sessionId: String,
+    val pluginId: String,
+    val sourceGameId: String,
+    val extras: LaunchExtras,
+    internal val sessionDir: File,
 )

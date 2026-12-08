@@ -9,6 +9,8 @@ import build.amphora.plugin.HostInfo;
 import build.amphora.plugin.IFileBroker;
 import build.amphora.plugin.IInstallCallback;
 import build.amphora.plugin.InstallRequest;
+import build.amphora.plugin.LaunchPlan;
+import build.amphora.plugin.LaunchPrepareRequest;
 import build.amphora.plugin.PluginInfo;
 import build.amphora.plugin.SourceGame;
 
@@ -48,4 +50,17 @@ interface IGameSourcePlugin {
      * requires Capability.FEEDS. listGames() remains the user's own library.
      */
     CatalogPage listFeedGames(String feedId, @nullable String pageToken, int pageSize);
+
+    /**
+     * 10. Pre-launch hook (requires Capability.LAUNCH_PREPARE): prepares optional runtime files
+     * inside runtimeDir (persistent per-plugin) and sessionDir (ephemeral per-session), returning
+     * a LaunchPlan or null to launch the game directly. Both brokers are revoked on return.
+     */
+    @nullable LaunchPlan prepareLaunch(in LaunchPrepareRequest req, IFileBroker runtimeDir, IFileBroker sessionDir);
+
+    /**
+     * 11. Best-effort post-session notification (requires Capability.LAUNCH_PREPARE): called after
+     * the session ends or fails to start, after the host has deleted sessionDir.
+     */
+    void notifySessionEnded(String sessionId, String sourceGameId);
 }

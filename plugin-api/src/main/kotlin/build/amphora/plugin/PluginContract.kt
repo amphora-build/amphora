@@ -58,6 +58,9 @@ public object Capability {
 
     /** `listFeedGames` (plugin-declared browsable feeds in [PluginInfo.feeds]). */
     public const val FEEDS: Int = 8
+
+    /** `prepareLaunch` and `notifySessionEnded` (pre-launch runtime preparation). */
+    public const val LAUNCH_PREPARE: Int = 32
 }
 
 /** `action` values of `IGameSourcePlugin.controlInstall`. */

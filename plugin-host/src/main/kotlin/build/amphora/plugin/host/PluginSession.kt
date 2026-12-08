@@ -5,7 +5,10 @@ import android.os.RemoteException
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogFeed
 import build.amphora.plugin.CatalogPage
+import build.amphora.plugin.IFileBroker
 import build.amphora.plugin.IGameSourcePlugin
+import build.amphora.plugin.LaunchPlan
+import build.amphora.plugin.LaunchPrepareRequest
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
@@ -76,6 +79,10 @@ public class PluginSession internal constructor(
     /** Whether the plugin declared [Capability.SEARCH]. */
     public val supportsSearch: Boolean get() = (_state.value.info.capabilities and Capability.SEARCH) != 0
 
+    /** Whether the plugin declared [Capability.LAUNCH_PREPARE]. */
+    public val supportsLaunchPrepare: Boolean
+        get() = (_state.value.info.capabilities and Capability.LAUNCH_PREPARE) != 0
+
     /** Browsable feeds declared by the plugin when [Capability.FEEDS] is set. */
     public val feeds: List<CatalogFeed>
         get() = if ((_state.value.info.capabilities and Capability.FEEDS) != 0) {
@@ -138,6 +145,20 @@ public class PluginSession internal constructor(
     public suspend fun openArtwork(sourceGameId: String, kind: String): ParcelFileDescriptor? {
         requireCapability(Capability.CATALOG)
         return dataCall { it.openArtwork(sourceGameId, kind) }
+    }
+
+    internal suspend fun prepareLaunch(
+        req: LaunchPrepareRequest,
+        runtimeDir: IFileBroker,
+        sessionDir: IFileBroker,
+    ): LaunchPlan? {
+        requireCapability(Capability.LAUNCH_PREPARE)
+        return call { it.prepareLaunch(req, runtimeDir, sessionDir) }
+    }
+
+    internal suspend fun notifySessionEnded(sessionId: String, sourceGameId: String) {
+        requireCapability(Capability.LAUNCH_PREPARE)
+        call { it.notifySessionEnded(sessionId, sourceGameId) }
     }
 
     internal fun requireCapability(bit: Int) {

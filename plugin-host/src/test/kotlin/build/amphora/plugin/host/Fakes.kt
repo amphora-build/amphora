@@ -11,6 +11,8 @@ import build.amphora.plugin.IInstallCallback
 import build.amphora.plugin.InstallRequest
 import build.amphora.plugin.InstallResult
 import build.amphora.plugin.InstallState
+import build.amphora.plugin.LaunchPlan
+import build.amphora.plugin.LaunchPrepareRequest
 import build.amphora.plugin.LaunchTargetSpec
 import build.amphora.plugin.PluginInfo
 import build.amphora.plugin.SourceGame
@@ -168,6 +170,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     val callbacks = ConcurrentHashMap<String, IInstallCallback>()
     val terminal = ConcurrentHashMap<String, InstallState>()
     var onAttach: ((String) -> Unit)? = null
+    var onPrepareLaunch: ((LaunchPrepareRequest, IFileBroker, IFileBroker) -> LaunchPlan?)? = null
     private val nextId = AtomicInteger()
 
     override fun handshake(host: HostInfo): PluginInfo {
@@ -232,12 +235,26 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
         calls += "control($installId,$action)"
     }
 
+    override fun prepareLaunch(
+        req: LaunchPrepareRequest,
+        runtimeDir: IFileBroker,
+        sessionDir: IFileBroker,
+    ): LaunchPlan? {
+        calls += "prepareLaunch(${req.sessionId},${req.sourceGameId})"
+        return onPrepareLaunch?.invoke(req, runtimeDir, sessionDir)
+    }
+
+    override fun notifySessionEnded(sessionId: String, sourceGameId: String) {
+        calls += "notifySessionEnded($sessionId,$sourceGameId)"
+    }
+
     /** Writes [writeRel] through the current broker and records DONE; [deliver] sends it to the host now. */
     fun finish(
         installId: String,
         exeRel: String = "game/bin/game.exe",
         writeRel: String = "Game/Bin/Game.exe",
         deliver: Boolean = true,
+        secondaryTargets: List<LaunchTargetSpec> = emptyList(),
     ) {
         brokers.getValue(installId).open(writeRel, WRITE_CREATE)
         val result = InstallResult().apply {
@@ -253,7 +270,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
                     args = emptyArray()
                     primary = true
                 },
-            )
+            ) + secondaryTargets
         }
         val done = state(installId, InstallState.STATUS_DONE).apply { this.result = result }
         terminal[installId] = done

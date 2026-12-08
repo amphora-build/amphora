@@ -96,6 +96,25 @@ public abstract class GameSourcePluginService : Service() {
     protected open fun onHostDisconnected(callerUid: Int, installId: String): Unit = Unit
 
     /**
+     * Prepares optional per-launch runtime state (requires [Capability.LAUNCH_PREPARE]).
+     * [runtimeDir] persists across launches of this plugin; [sessionDir] is ephemeral and deleted
+     * when the session ends. Both brokers are revoked as soon as this method returns.
+     * Return null to launch the game executable directly with no overrides.
+     */
+    protected open fun onPrepareLaunch(
+        callerUid: Int,
+        req: LaunchPrepareRequest,
+        runtimeDir: FileBroker,
+        sessionDir: FileBroker,
+    ): LaunchPlan? = null
+
+    /**
+     * Best-effort notification that the session started for [sessionId] / [sourceGameId] has ended
+     * or failed to start (requires [Capability.LAUNCH_PREPARE]).
+     */
+    protected open fun onSessionEnded(callerUid: Int, sessionId: String, sourceGameId: String): Unit = Unit
+
+    /**
      * Returns the read end of a reliable pipe and runs [writer] on a background thread with the
      * write end. The pipe closes when [writer] returns, or reports its exception to the reader;
      * when the host closes the read end to cancel, writes fail with `EPIPE`, which ends [writer].
@@ -236,6 +255,18 @@ public abstract class GameSourcePluginService : Service() {
             override fun listFeedGames(feedId: String, pageToken: String?, pageSize: Int): CatalogPage = call { uid ->
                 require(pageSize >= 1) { "pageSize must be >= 1, was $pageSize" }
                 onListFeedGames(uid, feedId, pageToken, pageSize.coerceAtMost(PluginContract.MAX_PAGE_SIZE))
+            }
+
+            override fun prepareLaunch(
+                req: LaunchPrepareRequest,
+                runtimeDir: IFileBroker,
+                sessionDir: IFileBroker,
+            ): LaunchPlan? = call { uid ->
+                onPrepareLaunch(uid, req, FileBroker(runtimeDir), FileBroker(sessionDir))
+            }
+
+            override fun notifySessionEnded(sessionId: String, sourceGameId: String) {
+                call { uid -> onSessionEnded(uid, sessionId, sourceGameId) }
             }
         }
 }

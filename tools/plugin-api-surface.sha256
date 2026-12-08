@@ -1,6 +1,6 @@
 # :plugin-api public binary API (javap -public -constants), frozen for Protocol v1.0 (M6-Plugin P2). Do not edit by hand.
 # Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
-sha256:dc5bdf157019361bd3e7a2e5fc6b6fce5cd5b49e470101ebbdfa3872b4d0b9ce
+sha256:27ac530244c06d9c9905e986cb42ea69fcb8eb97efedbf77d190d43352fc6f2c
 public final class build.amphora.plugin.ArtworkKind {
   public static final build.amphora.plugin.ArtworkKind INSTANCE;
   public static final java.lang.String COVER = "cover";
@@ -12,6 +12,7 @@ public final class build.amphora.plugin.Capability {
   public static final int CATALOG = 1;
   public static final int FEEDS = 8;
   public static final int INSTALL = 2;
+  public static final int LAUNCH_PREPARE = 32;
   public static final int SEARCH = 4;
 }
 public class build.amphora.plugin.CatalogFeed implements android.os.Parcelable {
@@ -81,11 +82,13 @@ public final class build.amphora.plugin.GameSourcePluginService$binder$1 extends
   public build.amphora.plugin.CatalogPage listFeedGames(java.lang.String, java.lang.String, int);
   public build.amphora.plugin.CatalogPage listGames(java.lang.String, int);
   public build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int);
+  public build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker);
   public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo);
   public build.amphora.plugin.SourceGame getGame(java.lang.String);
   public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
   public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
   public void controlInstall(java.lang.String, int);
+  public void notifySessionEnded(java.lang.String, java.lang.String);
 }
 public final class build.amphora.plugin.GameSourcePluginService$watch$recipient$1 implements android.os.IBinder$DeathRecipient {
   public void binderDied();
@@ -146,11 +149,13 @@ public interface build.amphora.plugin.IGameSourcePlugin extends android.os.IInte
   public abstract build.amphora.plugin.CatalogPage listFeedGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
   public abstract build.amphora.plugin.CatalogPage listGames(java.lang.String, int) throws android.os.RemoteException;
   public abstract build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker) throws android.os.RemoteException;
   public abstract build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
   public abstract build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
   public abstract java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public abstract void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public abstract void controlInstall(java.lang.String, int) throws android.os.RemoteException;
+  public abstract void notifySessionEnded(java.lang.String, java.lang.String) throws android.os.RemoteException;
   public static final java.lang.String DESCRIPTOR = "build.amphora.plugin.IGameSourcePlugin";
 }
 public class build.amphora.plugin.IGameSourcePlugin$Default implements build.amphora.plugin.IGameSourcePlugin {
@@ -160,11 +165,13 @@ public class build.amphora.plugin.IGameSourcePlugin$Default implements build.amp
   public build.amphora.plugin.CatalogPage listGames(java.lang.String, int) throws android.os.RemoteException;
   public build.amphora.plugin.CatalogPage searchGames(java.lang.String, java.lang.String, int) throws android.os.RemoteException;
   public build.amphora.plugin.IGameSourcePlugin$Default();
+  public build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker) throws android.os.RemoteException;
   public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
   public build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
   public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public void controlInstall(java.lang.String, int) throws android.os.RemoteException;
+  public void notifySessionEnded(java.lang.String, java.lang.String) throws android.os.RemoteException;
 }
 public abstract class build.amphora.plugin.IGameSourcePlugin$Stub extends android.os.Binder implements build.amphora.plugin.IGameSourcePlugin {
   public android.os.IBinder asBinder();
@@ -275,6 +282,69 @@ public class build.amphora.plugin.InstallState implements android.os.Parcelable 
   public static final int STATUS_WAITING_HOST = 6;
   public static final int STATUS_WAITING_NETWORK = 4;
   public static final int STATUS_WAITING_STORAGE = 5;
+}
+public class build.amphora.plugin.LaunchEnvVar implements android.os.Parcelable {
+  public boolean redacted;
+  public build.amphora.plugin.LaunchEnvVar();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String name;
+  public java.lang.String value;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.LaunchEnvVar> CREATOR;
+}
+public class build.amphora.plugin.LaunchPlan implements android.os.Parcelable {
+  public build.amphora.plugin.LaunchPlan();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int executableBase;
+  public int workingDirBase;
+  public java.lang.String executableRelPath;
+  public java.lang.String sessionGameDirLinkRel;
+  public java.lang.String workingDirRelPath;
+  public java.util.List<build.amphora.plugin.LaunchEnvVar> env;
+  public java.util.List<build.amphora.plugin.LaunchRegEntry> registryEntries;
+  public java.util.List<java.lang.String> args;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.LaunchPlan> CREATOR;
+  public static final int BASE_GAME = 0;
+  public static final int BASE_RUNTIME = 1;
+  public static final int BASE_SESSION = 2;
+}
+public class build.amphora.plugin.LaunchPrepareRequest implements android.os.Parcelable {
+  public build.amphora.plugin.LaunchPrepareRequest();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String buildToken;
+  public java.lang.String exeRelPath;
+  public java.lang.String gameDosDir;
+  public java.lang.String locale;
+  public java.lang.String runtimeDosDir;
+  public java.lang.String sessionDosDir;
+  public java.lang.String sessionId;
+  public java.lang.String sourceGameId;
+  public java.lang.String variantId;
+  public java.lang.String workingDirRel;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.LaunchPrepareRequest> CREATOR;
+}
+public class build.amphora.plugin.LaunchRegEntry implements android.os.Parcelable {
+  public build.amphora.plugin.LaunchRegEntry();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int dwordValue;
+  public int hive;
+  public int valueType;
+  public java.lang.String keyPath;
+  public java.lang.String stringValue;
+  public java.lang.String valueName;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.LaunchRegEntry> CREATOR;
+  public static final int HIVE_HKCU = 1;
+  public static final int HIVE_HKLM = 2;
+  public static final int TYPE_DWORD = 2;
+  public static final int TYPE_KEY_ONLY = 0;
+  public static final int TYPE_SZ = 1;
 }
 public class build.amphora.plugin.LaunchTargetSpec implements android.os.Parcelable {
   public boolean primary;

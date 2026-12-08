@@ -10,6 +10,9 @@ import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallRequest
 import build.amphora.plugin.InstallResult
 import build.amphora.plugin.InstallState
+import build.amphora.plugin.LaunchPlan
+import build.amphora.plugin.LaunchPrepareRequest
+import build.amphora.plugin.LaunchRegEntry
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
@@ -31,13 +34,20 @@ import build.amphora.plugin.host.internal.SandboxPath
 import build.amphora.plugin.host.internal.SdkLibraryPort
 import build.amphora.plugin.host.internal.TAG
 import build.amphora.plugin.host.internal.deleteTree
+import build.amphora.plugin.host.internal.exists
 import build.amphora.plugin.host.internal.safeDirName
 import build.amphora.plugin.host.internal.storageAllocatable
 import build.amphora.plugin.pluginError
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.library.AddResult
+import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchExtras
+import build.amphora.sdk.session.LaunchRegistryEntry
+import build.amphora.sdk.session.RegistryHive
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -76,6 +86,8 @@ public class PluginHost internal constructor(
     private val env: HostEnvironment,
     private val scope: CoroutineScope,
     private val io: CoroutineContext,
+    private val runtimeRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/runtime"),
+    private val sessionsRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/sessions"),
 ) {
     // Lock order: installMutex, then connectMutex, then mutex. Binder calls never run under mutex.
     private val mutex = Mutex()
@@ -408,17 +420,227 @@ public class PluginHost internal constructor(
         return null
     }
 
+    /**
+     * Asks the owning plugin (if enabled and declaring [Capability.LAUNCH_PREPARE]) to prepare
+     * per-launch runtime state for [game]. Returns null when [game] is not plugin-managed, its
+     * plugin is disabled or does not declare [Capability.LAUNCH_PREPARE], or the plugin requests
+     * a direct launch. Call [cleanupLaunch] once the session ends or fails to start.
+     *
+     * Both `runtimeDir` and `sessionDir` file brokers are revoked before this method returns.
+     */
+    public suspend fun prepareLaunch(game: Game): PreparedPluginLaunch? {
+        ensureLoaded()
+        val record = _managedGames.value[game.id] ?: return null
+        val session = connect(record.pluginId) ?: return null
+        if (!session.supportsLaunchPrepare) return null
+
+        val sessionId = UUID.randomUUID().toString()
+        val gameDir = File(record.gameDir)
+        val runtimeDir = File(runtimeRoot, safeDirName(record.pluginId))
+        val sessionDir = File(sessionsRoot, sessionId)
+        val (exeRelPath, workingDirRel) =
+            withContext(io) {
+                if (!runtimeDir.isDirectory && !runtimeDir.mkdirs()) {
+                    throw PluginException(pluginError(PluginError.CODE_STORAGE, "Cannot create $runtimeDir"))
+                }
+                if (!sessionDir.isDirectory && !sessionDir.mkdirs()) {
+                    throw PluginException(pluginError(PluginError.CODE_STORAGE, "Cannot create $sessionDir"))
+                }
+                val gameSandbox = SandboxPath(gameDir)
+                val exeCanonical = File(game.exePath).canonicalFile
+                val exeRel =
+                    if (exeCanonical.toPath().startsWith(gameSandbox.root.toPath())) {
+                        gameSandbox.relative(exeCanonical)
+                    } else {
+                        exeCanonical.name
+                    }
+                val workCanonical = game.exeDirectory.canonicalFile
+                val workRel =
+                    if (workCanonical.toPath().startsWith(gameSandbox.root.toPath())) {
+                        gameSandbox.relative(workCanonical)
+                    } else {
+                        ""
+                    }
+                exeRel to workRel
+            }
+        val request =
+            LaunchPrepareRequest().apply {
+                this.sessionId = sessionId
+                this.sourceGameId = record.sourceGameId
+                this.variantId = record.variantId
+                this.buildToken = record.buildToken
+                this.exeRelPath = exeRelPath
+                this.workingDirRel = workingDirRel
+                this.gameDosDir = toWineDosPath(gameDir)
+                this.runtimeDosDir = toWineDosPath(runtimeDir)
+                this.sessionDosDir = toWineDosPath(sessionDir)
+                this.locale = env.locale()
+            }
+        val runtimeBroker = newBroker(runtimeDir, session.plugin.uid)
+        val sessionBroker = newBroker(sessionDir, session.plugin.uid)
+        val plan =
+            try {
+                session.prepareLaunch(request, runtimeBroker, sessionBroker)
+            } catch (e: Throwable) {
+                withContext(io) { runCatching { deleteTree(sessionDir) } }
+                throw e
+            } finally {
+                runtimeBroker.revoke()
+                sessionBroker.revoke()
+            }
+        if (plan == null) {
+            withContext(io) { runCatching { deleteTree(sessionDir) } }
+            return null
+        }
+        val extras =
+            try {
+                withContext(io) { materializeLaunchPlan(plan, gameDir, runtimeDir, sessionDir) }
+            } catch (e: Throwable) {
+                withContext(io) { runCatching { deleteTree(sessionDir) } }
+                throw e
+            }
+        return PreparedPluginLaunch(
+            sessionId = sessionId,
+            pluginId = record.pluginId,
+            sourceGameId = record.sourceGameId,
+            extras = extras,
+            sessionDir = sessionDir,
+        )
+    }
+
+    /** Deletes the ephemeral session scratch directory and notifies the plugin (best effort). */
+    public suspend fun cleanupLaunch(prepared: PreparedPluginLaunch) {
+        withContext(io) {
+            try {
+                deleteTree(prepared.sessionDir)
+            } catch (e: IOException) {
+                Log.w(TAG, "could not delete session dir ${prepared.sessionDir}", e)
+            }
+        }
+        attempt {
+            connect(prepared.pluginId)
+                ?.takeIf { it.supportsLaunchPrepare }
+                ?.notifySessionEnded(prepared.sessionId, prepared.sourceGameId)
+        }.onFailure { Log.w(TAG, "notifySessionEnded(${prepared.sessionId}) not delivered", it) }
+    }
+
+    private fun materializeLaunchPlan(
+        plan: LaunchPlan,
+        gameDir: File,
+        runtimeDir: File,
+        sessionDir: File,
+    ): LaunchExtras {
+        val linkRel = plan.sessionGameDirLinkRel?.takeIf { it.isNotEmpty() }
+        if (linkRel != null) {
+            val sessionSandbox = SandboxPath(sessionDir)
+            val linkFile = sessionSandbox.resolveForCreate(sessionSandbox.parse(linkRel))
+            if (exists(linkFile)) deleteTree(linkFile)
+            Files.createSymbolicLink(linkFile.toPath(), gameDir.canonicalFile.toPath())
+        }
+        val executableOverride =
+            plan.executableRelPath?.takeIf { it.isNotEmpty() }?.let { rel ->
+                val base = resolvePlanBase(plan.executableBase, gameDir, runtimeDir, sessionDir)
+                val sb = SandboxPath(base)
+                sb.resolveExisting(sb.parse(rel))?.takeIf { it.isFile }
+                    ?: throw PluginException(
+                        pluginError(PluginError.CODE_CORRUPT, "Launch executable $rel does not exist"),
+                    )
+            }
+        val workingDirOverride =
+            plan.workingDirRelPath?.let { rel ->
+                val base = resolvePlanBase(plan.workingDirBase, gameDir, runtimeDir, sessionDir)
+                val sb = SandboxPath(base)
+                sb.resolveExisting(sb.parse(rel, allowRoot = true))?.takeIf { it.isDirectory }
+                    ?: throw PluginException(
+                        pluginError(PluginError.CODE_CORRUPT, "Launch working dir $rel does not exist"),
+                    )
+            }
+        val envMap = LinkedHashMap<String, String>()
+        val redacted = HashSet<String>()
+        for (entry in plan.env.orEmpty().filterNotNull()) {
+            val name = entry.name?.trim().orEmpty()
+            if (name.isEmpty()) continue
+            envMap[name] = entry.value.orEmpty()
+            if (entry.redacted) redacted += name
+        }
+        val regEntries =
+            plan.registryEntries.orEmpty().filterNotNull().mapNotNull { entry ->
+                val keyPath = entry.keyPath?.trim().orEmpty()
+                if (keyPath.isEmpty()) return@mapNotNull null
+                val hive =
+                    when (entry.hive) {
+                        LaunchRegEntry.HIVE_HKCU -> RegistryHive.HKCU
+                        LaunchRegEntry.HIVE_HKLM -> RegistryHive.HKLM
+                        else -> return@mapNotNull null
+                    }
+                when (entry.valueType) {
+                    LaunchRegEntry.TYPE_KEY_ONLY -> LaunchRegistryEntry(hive = hive, keyPath = keyPath)
+                    LaunchRegEntry.TYPE_SZ ->
+                        LaunchRegistryEntry(
+                            hive = hive,
+                            keyPath = keyPath,
+                            valueName = entry.valueName.orEmpty(),
+                            stringValue = entry.stringValue.orEmpty(),
+                        )
+                    LaunchRegEntry.TYPE_DWORD ->
+                        LaunchRegistryEntry(
+                            hive = hive,
+                            keyPath = keyPath,
+                            valueName = entry.valueName.orEmpty(),
+                            dwordValue = entry.dwordValue,
+                        )
+                    else -> null
+                }
+            }
+        return LaunchExtras(
+            executableOverride = executableOverride,
+            args = plan.args.orEmpty().filterNotNull(),
+            workingDirOverride = workingDirOverride,
+            env = envMap,
+            redactedEnvKeys = redacted,
+            registryEntries = regEntries,
+        )
+    }
+
+    private fun resolvePlanBase(base: Int, gameDir: File, runtimeDir: File, sessionDir: File): File = when (base) {
+        LaunchPlan.BASE_GAME -> gameDir
+        LaunchPlan.BASE_RUNTIME -> runtimeDir
+        LaunchPlan.BASE_SESSION -> sessionDir
+        else -> throw PluginException(pluginError(PluginError.CODE_CORRUPT, "Unknown launch plan base $base"))
+    }
+
+    private fun toWineDosPath(dir: File): String {
+        val path =
+            try {
+                dir.canonicalFile.path
+            } catch (_: IOException) {
+                dir.absolutePath
+            }
+        return "Z:${path.replace('/', '\\')}"
+    }
+
     private suspend fun ensureLoaded() {
         if (loaded) return
         mutex.withLock {
             if (loaded) return
             val (entries, installs, games) =
-                withContext(io) { Triple(store.readRegistry(), store.readInstalls(), store.readGames()) }
+                withContext(io) {
+                    sweepStaleSessions()
+                    Triple(store.readRegistry(), store.readInstalls(), store.readGames())
+                }
             registry = entries
             installs.forEach { pending[it.installId] = it }
             _managedGames.value = games
             _installs.value = installs.map { it.toActive() }
             loaded = true
+        }
+    }
+
+    private fun sweepStaleSessions() {
+        val children = sessionsRoot.listFiles() ?: return
+        for (child in children) {
+            runCatching { deleteTree(child) }
+                .onFailure { Log.w(TAG, "could not sweep stale session dir $child", it) }
         }
     }
 
@@ -612,12 +834,22 @@ public class PluginHost internal constructor(
             withContext(io) {
                 try {
                     val sandbox = SandboxPath(gameDir)
-                    // Every target must stay inside the game directory; only the primary must exist.
+                    // Primary target must stay strictly inside the game directory and exist.
+                    primary.workingDirRel?.let { sandbox.resolveExisting(sandbox.parse(it, allowRoot = true)) }
+                    val primaryExe =
+                        sandbox.resolveExisting(sandbox.parse(primary.exeRelPath.orEmpty()))?.takeIf { it.isFile }
+                    // Secondary targets with malformed or escaping paths are logged and skipped
+                    // rather than discarding a finished multi-GB install.
                     for (target in targets) {
-                        sandbox.resolveExisting(sandbox.parse(target.exeRelPath.orEmpty()))
-                        target.workingDirRel?.let { sandbox.resolveExisting(sandbox.parse(it, allowRoot = true)) }
+                        if (target === primary) continue
+                        runCatching {
+                            sandbox.resolveExisting(sandbox.parse(target.exeRelPath.orEmpty()))
+                            target.workingDirRel?.let { sandbox.resolveExisting(sandbox.parse(it, allowRoot = true)) }
+                        }.onFailure { err ->
+                            Log.w(TAG, "ignoring invalid secondary launch target ${target.exeRelPath}: ${err.message}")
+                        }
                     }
-                    sandbox.resolveExisting(sandbox.parse(primary.exeRelPath.orEmpty()))?.takeIf { it.isFile }
+                    primaryExe
                 } catch (_: IllegalArgumentException) {
                     null
                 } catch (_: SecurityException) {
@@ -734,6 +966,8 @@ public class PluginHost internal constructor(
                     CoroutineExceptionHandler { _, e -> Log.e(TAG, "plugin host failure", e) },
             ),
             io = Dispatchers.IO,
+            runtimeRoot = File(sdk.dataDir, "plugin-host/runtime"),
+            sessionsRoot = File(app.cacheDir, "plugin-host/sessions"),
         )
     }
 }
