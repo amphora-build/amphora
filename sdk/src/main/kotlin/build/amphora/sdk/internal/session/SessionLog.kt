@@ -20,7 +20,12 @@ internal class SessionLog(private val file: File) {
         write("$PREFIX$message\n")
     }
 
-    fun header(spec: SessionSpec, config: EffectiveConfig, warnings: List<String>) {
+    fun header(
+        spec: SessionSpec,
+        config: EffectiveConfig,
+        warnings: List<String>,
+        redactedEnvKeys: Set<String> = emptySet(),
+    ) {
         val text =
             buildString {
                 appendLine("${PREFIX}session ${spec.id} · ${spec.title}")
@@ -30,7 +35,10 @@ internal class SessionLog(private val file: File) {
                 appendLine(
                     "${PREFIX}desktop ${spec.desktop} scale=${spec.scale} dpi=${spec.dpi} frameRate=${spec.frameRate}",
                 )
-                config.env.forEach { appendLine("${PREFIX}env ${it.name}=${it.value}  [${it.origin}]") }
+                config.env.forEach {
+                    val value = if (it.name in redactedEnvKeys) REDACTED else it.value
+                    appendLine("${PREFIX}env ${it.name}=$value  [${it.origin}]")
+                }
                 config.dxvkConfig.forEach {
                     appendLine("${PREFIX}DXVK_CONFIG ${it.name} = ${it.value}  [${it.origin}]")
                 }
@@ -52,6 +60,7 @@ internal class SessionLog(private val file: File) {
 
     companion object {
         const val PREFIX = "amphora: "
+        const val REDACTED = "<redacted>"
 
         /** Shell-style quoting, for display only. */
         fun quote(arg: String): String =

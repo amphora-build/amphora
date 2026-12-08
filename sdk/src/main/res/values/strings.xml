@@ -142,7 +142,8 @@
     <string name="amphora_device_need_arm64">Requires 64-bit ARM (arm64-v8a)</string>
     <string name="amphora_device_need_adreno">Requires a Qualcomm Adreno GPU</string>
     <string name="amphora_device_need_adreno_detected">Requires a Qualcomm Adreno GPU (detected: %1$s)</string>
-    <string name="amphora_device_adreno_7xx_untested">Adreno 7xx is supported in principle, but not yet device-verified</string>
+    <string name="amphora_device_adreno_7xx_untested">This Adreno 7xx/8xx GPU is supported in principle, but not yet device-verified</string>
+    <string name="amphora_device_wrapper_compat">Non-Adreno 7xx/8xx GPUs use the Vulkan compatibility wrapper; performance and compatibility may vary</string>
     <string name="amphora_device_adreno_unsupported">Adreno %1$d is unsupported (requires Adreno 7xx or 8xx)</string>
 
     <!-- Runtime, Prefix, Library & Session Diagnostics -->

@@ -6,9 +6,11 @@ import build.amphora.sdk.container.PrefixStore
 import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.PrepareStep
+import build.amphora.sdk.internal.container.WineRegistry
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.logs.LogStore
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.LaunchTarget
 import java.io.File
@@ -44,11 +46,15 @@ internal class SessionPreparer(
      * the plan with its final spec. Throws [IOException] when the runtime was
      * removed after [SessionController.launch]'s early check.
      */
-    suspend fun prepare(target: LaunchTarget, onStep: (LaunchStep) -> Unit = {}): Plan {
+    suspend fun prepare(
+        target: LaunchTarget,
+        extras: LaunchExtras = LaunchExtras.Empty,
+        onStep: (LaunchStep) -> Unit = {},
+    ): Plan {
         val installed =
             installedRuntime()
                 ?: throw IOException(context.sdkString(R.string.amphora_err_runtime_removed, "Runtime was removed"))
-        val plan = planner.plan(target, installed)
+        val plan = planner.plan(target, installed, extras = extras)
         val spec = plan.spec
         val game = (target as? LaunchTarget.Play)?.game
         logs.prune(LogStore.KEEP - 1)
@@ -66,7 +72,7 @@ internal class SessionPreparer(
                 },
             )
         }
-        val finalSpec =
+        val (finalSpec, finalWarnings) =
             withContext(io) {
                 paths.home.mkdirs()
                 paths.tmp.mkdirs()
@@ -75,11 +81,13 @@ internal class SessionPreparer(
                 val shaderPrep = game?.let { shaders.beforeLaunch(plan, installed, it) { onStep(LaunchStep.Shaders) } }
                 ensureActive()
                 val finalSpec = shaderPrep?.spec ?: spec
+                val regWarnings = WineRegistry.applyLaunchEntries(File(finalSpec.prefixDir), plan.registryEntries)
+                val allWarnings = plan.warnings + regWarnings
                 SessionNetwork.writeSnapshot(context, SessionNetwork.resolvFile(File(finalSpec.prefixDir)))
                 planner.cleanStaleDxvkConfig(plan)
                 val log = SessionLog(File(finalSpec.logFile))
                 log.start()
-                log.header(finalSpec, plan.config, plan.warnings)
+                log.header(finalSpec, plan.config, allWarnings, plan.redactedEnvKeys)
                 shaderPrep?.sync?.let { s ->
                     log.line(
                         "shader-cache sync: mode=${plan.config.shaderCloud} bucket=${s.bucket.ifEmpty { "-" }} " +
@@ -97,8 +105,8 @@ internal class SessionPreparer(
                         log.line("fossilize-replay: skipped (${r.reason})")
                     }
                 }
-                finalSpec
+                finalSpec to allWarnings
             }
-        return plan.copy(spec = finalSpec)
+        return plan.copy(spec = finalSpec, warnings = finalWarnings)
     }
 }

@@ -442,6 +442,7 @@ internal object SessionHost : WindowTree.Events {
                     context = app,
                     log = log::line,
                     onPhysicalCountChanged = { count -> _ui.update { it?.copy(physicalGamepads = count) } },
+                    onMenuChord = ::toggleMenu,
                 ).also { it.start() }
             stage(Stage.Launch)
 

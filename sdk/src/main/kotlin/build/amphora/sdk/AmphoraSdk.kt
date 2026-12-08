@@ -107,13 +107,23 @@ public class AmphoraSdk private constructor(context: Context) {
     /** One log per session: Wine's output plus `amphora:` lines from the SDK. */
     public val logs: LogStore = LogStore(app, paths, io)
 
+    private val probedGpu: Pair<String?, Int?> by lazy { DeviceProbe.probeGpu() }
+
     /** Starts, watches and ends sessions; there is at most one ([SessionController.state]). */
     public val sessions: SessionController =
         SessionController(
             context = app,
             paths = paths,
             runtime = runtime,
-            planner = SessionPlanner(paths, recipe, prefixes, settings, context = app) { screenSize(app) },
+            planner =
+            SessionPlanner(
+                paths,
+                recipe,
+                prefixes,
+                settings,
+                context = app,
+                gpu = { probedGpu },
+            ) { screenSize(app) },
             prefixes = prefixes,
             library = library,
             logs = logs,
@@ -135,7 +145,10 @@ public class AmphoraSdk private constructor(context: Context) {
 
     init {
         scope.launch {
-            withContext(io) { emptyTrash(paths.trash) }
+            withContext(io) {
+                probedGpu
+                emptyTrash(paths.trash)
+            }
             sessions.housekeeping()
         }
     }

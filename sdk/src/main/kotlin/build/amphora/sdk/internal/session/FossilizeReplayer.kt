@@ -2,6 +2,7 @@ package build.amphora.sdk.internal.session
 
 import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.internal.AmphoraLog
+import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -111,19 +112,20 @@ internal object FossilizeReplayer {
         }
 
         val replayerBin = File(runtime.dir, fozInfo.replayer)
-        val turnipHal = File(runtime.dir, mesa.vulkanDriver)
-        if (!replayerBin.isFile || !turnipHal.isFile) {
+        val halFile = sessionEnv["WINE_ANDROID_VULKAN_HAL"]?.let(::File) ?: File(runtime.dir, mesa.vulkanDriver)
+        if (!replayerBin.isFile || !halFile.isFile) {
             return ReplayOutcome(ran = false, reason = "missing binary")
         }
 
         ensureDirs(cacheDir)
-        val runtimeName = runtime.manifest.name
+        val isWrapper = VulkanDriverRouter.isWrapperHal(halFile.path)
+        val stampKey = if (isWrapper) "${runtime.manifest.name}:wrapper" else runtime.manifest.name
         val poolFiles = validFozFiles(poolDir(cacheDir))
-        val pending = selectPendingFoz(cacheDir, runtimeName)
+        val pending = selectPendingFoz(cacheDir, stampKey)
         if (pending.isEmpty()) {
             // Seed initial driver stamp on first launch so future runtime upgrades detect the change.
             if (readStamp(File(rootDir(cacheDir), DRIVER_STAMP)) == null) {
-                runCatching { writeStamps(cacheDir, runtimeName, emptyList()) }
+                runCatching { writeStamps(cacheDir, stampKey, emptyList()) }
             }
             return ReplayOutcome(ran = false, reason = "up to date")
         }
@@ -144,13 +146,13 @@ internal object FossilizeReplayer {
 
         val env =
             linkedMapOf<String, String>().apply {
-                put("WINE_ANDROID_VULKAN_HAL", turnipHal.path)
+                put("WINE_ANDROID_VULKAN_HAL", halFile.path)
                 put("FOSSILIZE_REPLAY_SELF", replayerBin.path)
                 put("LD_LIBRARY_PATH", runtime.libraryPath.joinToString(":") { it.path })
                 put("MESA_SHADER_CACHE_DIR", sessionEnv["MESA_SHADER_CACHE_DIR"] ?: cacheDir.path)
                 // Android Mesa defaults disk cache to disabled unless explicitly enabled.
                 put("MESA_SHADER_CACHE_DISABLE", sessionEnv["MESA_SHADER_CACHE_DISABLE"] ?: "false")
-                // Inherit whichever Mesa disk cache mode the session uses so replay warms the exact DB.
+                // Inherit whichever Mesa disk cache mode (and wrapper pipeline cache dir) the session uses.
                 for (key in MESA_CACHE_ENV_KEYS) {
                     sessionEnv[key]?.let { put(key, it) }
                 }
@@ -164,7 +166,7 @@ internal object FossilizeReplayer {
                 }
 
         if (outcome.exitCode == 0) {
-            runCatching { writeStamps(cacheDir, runtimeName, poolFiles) }
+            runCatching { writeStamps(cacheDir, stampKey, poolFiles) }
         }
         AmphoraLog.i(
             "fossilize-replay: files=${pending.size} exit=${outcome.exitCode} " +
@@ -231,5 +233,6 @@ internal object FossilizeReplayer {
             "MESA_SHADER_CACHE_MAX_SIZE",
             "MESA_SHADER_CACHE_DISABLE",
             "TU_DEBUG",
+            "WRAPPER_CACHE_DIR",
         )
 }

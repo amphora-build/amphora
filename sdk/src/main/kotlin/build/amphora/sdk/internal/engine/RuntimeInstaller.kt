@@ -105,6 +105,7 @@ internal class RuntimeInstaller(private val runtimes: File) {
                     manifest.dxvk?.dir,
                     manifest.vkd3d?.dir,
                     manifest.mesa?.vulkanDriver,
+                    manifest.mesa?.vulkanWrapper,
                     manifest.mesa?.wgl?.dir,
                     manifest.media?.pluginDir,
                     manifest.fossilize?.layer,

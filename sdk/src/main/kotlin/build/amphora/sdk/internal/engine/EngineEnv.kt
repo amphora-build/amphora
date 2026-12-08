@@ -18,6 +18,7 @@ internal fun engineEnv(
     prefixDir: File,
     cacheDir: File? = null,
     recordShaders: Boolean = false,
+    selectedDriver: SelectedVulkanDriver? = null,
 ): Map<String, String> = linkedMapOf<String, String>(
     "WINEPREFIX" to prefixDir.path,
     "LD_LIBRARY_PATH" to runtime.libraryPath.joinToString(":") { it.path },
@@ -32,19 +33,29 @@ internal fun engineEnv(
     // inside the swapchain. Here the desktop has the game's size and the host scales the
     // layer (12 §3.1), so the swapchain must stay the one the driver made.
     "WINE_DISABLE_FULLSCREEN_HACK" to "1",
+    // Amphora never ships Linux lsteamclient.dll; without this, Proton's ntdll redirects
+    // steamclient64.dll's tier0_s64/vstdlib_s64 imports to ntdll.dll and crashes DllMain.
+    "PROTON_DISABLE_LSTEAMCLIENT" to "1",
     // Host-maintained resolv.conf from Android LinkProperties so dnsapi.so works without libandroid.so.
     "WINE_ANDROID_RESOLV_CONF" to SessionNetwork.resolvFile(prefixDir).path,
 ).apply {
-    runtime.manifest.mesa?.let {
-        // Turnip, the one GPU driver (D4): Wine's display driver opens it instead of the
-        // system's Vulkan driver.
-        put("WINE_ANDROID_VULKAN_HAL", File(runtime.dir, it.vulkanDriver).path)
-        if (it.wgl != null) {
+    runtime.manifest.mesa?.let { mesa ->
+        // Route Adreno 7xx/8xx to Turnip and non-Adreno GPUs to the Vulkan compatibility wrapper.
+        val driver = selectedDriver ?: SelectedVulkanDriver(VulkanBackend.TURNIP, File(runtime.dir, mesa.vulkanDriver))
+        val isWrapper = driver.backend == VulkanBackend.WRAPPER
+        put("WINE_ANDROID_VULKAN_HAL", driver.halFile.path)
+        if (mesa.wgl != null) {
             // Force Zink over Vulkan rather than allowing a silent fallback to softpipe.
             put("GALLIUM_DRIVER", "zink")
         }
         if (cacheDir != null) {
-            put("MESA_SHADER_CACHE_DIR", cacheDir.path)
+            if (isWrapper) {
+                // Keep the wrapper's persistent VkPipelineCache and Zink/Mesa cache separate from Turnip.
+                put("WRAPPER_CACHE_DIR", File(cacheDir, VulkanDriverRouter.WRAPPER_CACHE_SUBDIR).path)
+                put("MESA_SHADER_CACHE_DIR", File(cacheDir, VulkanDriverRouter.WRAPPER_MESA_SUBDIR).path)
+            } else {
+                put("MESA_SHADER_CACHE_DIR", cacheDir.path)
+            }
             // Mesa-DB packs compiled shaders into bounded DB parts while honoring
             // MESA_SHADER_CACHE_MAX_SIZE (unlike MESA_DISK_CACHE_SINGLE_FILE, which does not evict).
             put("MESA_DISK_CACHE_DATABASE", "1")
@@ -62,7 +73,9 @@ internal fun engineEnv(
         }
     }
     if (cacheDir != null) {
-        val dosCache = dosPath(cacheDir)
+        val isWrapper = selectedDriver?.backend == VulkanBackend.WRAPPER
+        val d3dCacheDir = if (isWrapper) File(cacheDir, VulkanDriverRouter.WRAPPER_D3D_SUBDIR) else cacheDir
+        val dosCache = dosPath(d3dCacheDir)
         if (runtime.manifest.vkd3d != null) put("VKD3D_SHADER_CACHE_PATH", dosCache)
         if (runtime.manifest.dxvk != null) put("DXVK_SHADER_CACHE_PATH", dosCache)
     }

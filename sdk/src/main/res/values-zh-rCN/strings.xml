@@ -136,7 +136,8 @@
     <string name="amphora_device_need_arm64">需要 64 位 ARM（arm64-v8a）</string>
     <string name="amphora_device_need_adreno">只支持高通 Adreno GPU</string>
     <string name="amphora_device_need_adreno_detected">只支持高通 Adreno GPU，这台设备是 %1$s</string>
-    <string name="amphora_device_adreno_7xx_untested">Adreno 7xx 在支持范围内，但还没有设备验证</string>
+    <string name="amphora_device_adreno_7xx_untested">该 Adreno 7xx/8xx GPU 在支持范围内，但尚未经过真机验证</string>
+    <string name="amphora_device_wrapper_compat">非 Adreno 7xx/8xx GPU 将自动使用 Vulkan 兼容层运行，性能与兼容性可能有所差异</string>
     <string name="amphora_device_adreno_unsupported">Adreno %1$d 不在支持范围（只支持 7xx / 8xx）</string>
 
     <!-- Runtime, Prefix, Library & Session Diagnostics -->

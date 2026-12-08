@@ -178,9 +178,12 @@ public class SessionController internal constructor(
     internal suspend fun isBusy(): Boolean = launching.value != null || ending.value || observe() != null
 
     /** What [launch] would run for [target]; null until the runtime is installed. */
-    public suspend fun preview(target: LaunchTarget): LaunchPreview? {
+    public suspend fun preview(target: LaunchTarget): LaunchPreview? = preview(target, LaunchExtras.Empty)
+
+    /** What [launch] would run for [target] with [extras]; null until the runtime is installed. */
+    public suspend fun preview(target: LaunchTarget, extras: LaunchExtras): LaunchPreview? {
         val installed = runtime.current ?: return null
-        val plan = planner.plan(target, installed)
+        val plan = planner.plan(target, installed, extras = extras)
         return LaunchPreview(plan.config, plan.spec.argv(), plan.spec.workingDir, plan.warnings)
     }
 
@@ -188,6 +191,16 @@ public class SessionController internal constructor(
     public suspend fun launch(
         target: LaunchTarget,
         presentation: LaunchPresentation = LaunchPresentation(),
+    ): LaunchResult = launch(target, presentation, LaunchExtras.Empty)
+
+    /**
+     * Plans, prepares and starts a session for [target] with per-launch [extras]; [presentation]
+     * says how the host hands over.
+     */
+    public suspend fun launch(
+        target: LaunchTarget,
+        presentation: LaunchPresentation = LaunchPresentation(),
+        extras: LaunchExtras,
     ): LaunchResult {
         if (runtime.current == null) return LaunchResult.RuntimeNotReady
         observe()?.let { return LaunchResult.Busy(it) }
@@ -211,7 +224,7 @@ public class SessionController internal constructor(
             }
             // Start the session process now, beside the preparer, so it is warm when the activity starts.
             if (startSession == null) context?.let(SessionWarmup::bind)
-            val prepared = preparer.prepare(target, ::step)
+            val prepared = preparer.prepare(target, extras, ::step)
             step(LaunchStep.Starting)
             presentation.awaitReadyToPresent?.invoke()
             start(prepared.spec, presentation)

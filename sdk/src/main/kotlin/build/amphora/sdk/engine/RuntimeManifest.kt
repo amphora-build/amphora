@@ -65,9 +65,10 @@ public data class D3dInfo(
 
 /**
  * Mesa's graphics components in the runtime: Turnip ([vulkanDriver], an Android
- * Vulkan HAL module opened directly by Wine's display driver) and optional
- * Mesa WGL ([wgl], PE `opengl32.dll` + `libgallium_wgl.dll` running Zink over
- * Vulkan).
+ * Vulkan HAL module opened directly by Wine's display driver), optional Mesa WGL
+ * ([wgl], PE `opengl32.dll` + `libgallium_wgl.dll` running Zink over Vulkan),
+ * and an optional Vulkan compatibility wrapper ([vulkanWrapper]) over the vendor
+ * driver for non-Adreno 7xx/8xx GPUs.
  */
 @Serializable
 public data class MesaInfo(
@@ -76,6 +77,10 @@ public data class MesaInfo(
     val vulkanDriver: String,
     /** Desktop OpenGL over Vulkan (Zink) PE DLLs; null in runtimes without OpenGL. */
     val wgl: WglInfo? = null,
+    /** Vulkan compatibility wrapper HAL, relative to the runtime root; null in Turnip-only runtimes. */
+    val vulkanWrapper: String? = null,
+    /** Git commit of `amphora-build/wrapper-bionic` packaged as [vulkanWrapper], if present. */
+    val wrapperCommit: String? = null,
 )
 
 /**

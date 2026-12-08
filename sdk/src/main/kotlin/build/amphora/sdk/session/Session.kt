@@ -195,3 +195,55 @@ public data class LaunchPreview(
     val workingDir: String,
     val warnings: List<String>,
 )
+
+/** Windows registry hive supported for pre-launch prefix patching. */
+public enum class RegistryHive {
+    /** `HKEY_CURRENT_USER` (`user.reg`). */
+    HKCU,
+
+    /** `HKEY_LOCAL_MACHINE` (`system.reg`). */
+    HKLM,
+}
+
+/**
+ * A Windows registry key or value applied to the game's Wine prefix before a session starts.
+ * Only game-writable subtrees allowed by the prefix registry policy (`Software\<vendor>\...`
+ * and `Software\Wow6432Node\<vendor>\...`, excluding Wine/OS/runtime subtrees) are accepted;
+ * other keys are skipped with a launch warning.
+ */
+public data class LaunchRegistryEntry(
+    val hive: RegistryHive,
+    /** Backslash-separated key path without hive prefix, e.g. `Software\Vendor\App`. */
+    val keyPath: String,
+    /** Value name (`""` for the default `@` value, `null` to only ensure the key exists). */
+    val valueName: String? = null,
+    /** Non-null writes a `REG_SZ` string value; mutually exclusive with [dwordValue]. */
+    val stringValue: String? = null,
+    /** Non-null writes a `REG_DWORD` 32-bit value; mutually exclusive with [stringValue]. */
+    val dwordValue: Int? = null,
+)
+
+/**
+ * Optional per-launch overrides supplied by the host without modifying persisted game settings
+ * or files on disk.
+ */
+public data class LaunchExtras(
+    /** Host executable path to run instead of the game's primary executable, or null for the game itself. */
+    val executableOverride: File? = null,
+    /** Arguments prepended before the game's configured arguments. */
+    val args: List<String> = emptyList(),
+    /** Host working directory override, or null to use the target's default working directory. */
+    val workingDirOverride: File? = null,
+    /** Extra environment variables; engine-owned and setting-owned variables are never overwritten. */
+    val env: Map<String, String> = emptyMap(),
+    /** Environment variable names whose values are redacted in session logs. */
+    val redactedEnvKeys: Set<String> = emptySet(),
+    /** Scoped registry entries applied to the prefix before Wine starts. */
+    val registryEntries: List<LaunchRegistryEntry> = emptyList(),
+) {
+    /** Defaults for [LaunchExtras]. */
+    public companion object {
+        /** No overrides. */
+        public val Empty: LaunchExtras = LaunchExtras()
+    }
+}

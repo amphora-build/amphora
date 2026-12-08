@@ -1,5 +1,6 @@
 package build.amphora.sdk.internal.session
 
+import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.library.GameLibrary
 import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.SessionProblem
@@ -44,7 +45,12 @@ internal class SessionFinalizer(
             )
         if (spec.gameId != null && ended.reachedDesktop) {
             library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)
-            shaders.uploadAfterSession(spec.gameId, logFile, sessionLog::line)
+            shaders.uploadAfterSession(
+                gameId = spec.gameId,
+                logFile = logFile,
+                isWrapper = VulkanDriverRouter.isWrapperHal(spec.env["WINE_ANDROID_VULKAN_HAL"]),
+                log = sessionLog::line,
+            )
         }
         return ended
     }

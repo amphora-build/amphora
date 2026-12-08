@@ -1,6 +1,6 @@
 # :sdk public binary API (javap -public -constants), frozen at 0.2.0 (M4 gate G1). Do not edit by hand.
 # Regenerate after an intentional change: tools/check-sdk-api.sh --update
-sha256:f53a241b1305a32629c55cd1200a57c36a1ecb439bd20b305da89384fe688a6d
+sha256:13192ae857f55bb4261d3af438e48d386898af76e3e6f71c2ea0ef9ac6cf66ba
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -486,18 +486,22 @@ public final class build.amphora.sdk.engine.MediaInfo$Companion {
 }
 public final class build.amphora.sdk.engine.MesaInfo {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.engine.MesaInfo(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo);
-  public build.amphora.sdk.engine.MesaInfo(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public final build.amphora.sdk.engine.MesaInfo copy(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo);
+  public build.amphora.sdk.engine.MesaInfo(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, java.lang.String, java.lang.String);
+  public build.amphora.sdk.engine.MesaInfo(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.sdk.engine.MesaInfo copy(java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, java.lang.String, java.lang.String);
   public final build.amphora.sdk.engine.WglInfo component3();
   public final build.amphora.sdk.engine.WglInfo getWgl();
   public final java.lang.String component1();
   public final java.lang.String component2();
+  public final java.lang.String component4();
+  public final java.lang.String component5();
   public final java.lang.String getVersion();
   public final java.lang.String getVulkanDriver();
+  public final java.lang.String getVulkanWrapper();
+  public final java.lang.String getWrapperCommit();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.engine.MesaInfo copy$default(build.amphora.sdk.engine.MesaInfo, java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, int, java.lang.Object);
+  public static build.amphora.sdk.engine.MesaInfo copy$default(build.amphora.sdk.engine.MesaInfo, java.lang.String, java.lang.String, build.amphora.sdk.engine.WglInfo, java.lang.String, java.lang.String, int, java.lang.Object);
   public static final build.amphora.sdk.engine.MesaInfo$Companion Companion;
 }
 public final class build.amphora.sdk.engine.MesaInfo$Companion {
@@ -1128,6 +1132,33 @@ public final class build.amphora.sdk.session.EndedSession {
   public java.lang.String toString();
   public static build.amphora.sdk.session.EndedSession copy$default(build.amphora.sdk.session.EndedSession, java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, int, java.lang.Object);
 }
+public final class build.amphora.sdk.session.LaunchExtras {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.session.LaunchExtras();
+  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>);
+  public final build.amphora.sdk.session.LaunchExtras copy(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>);
+  public final java.io.File component1();
+  public final java.io.File component3();
+  public final java.io.File getExecutableOverride();
+  public final java.io.File getWorkingDirOverride();
+  public final java.util.List<build.amphora.sdk.session.LaunchRegistryEntry> component6();
+  public final java.util.List<build.amphora.sdk.session.LaunchRegistryEntry> getRegistryEntries();
+  public final java.util.List<java.lang.String> component2();
+  public final java.util.List<java.lang.String> getArgs();
+  public final java.util.Map<java.lang.String, java.lang.String> component4();
+  public final java.util.Map<java.lang.String, java.lang.String> getEnv();
+  public final java.util.Set<java.lang.String> component5();
+  public final java.util.Set<java.lang.String> getRedactedEnvKeys();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.session.LaunchExtras copy$default(build.amphora.sdk.session.LaunchExtras, java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, int, java.lang.Object);
+  public static final build.amphora.sdk.session.LaunchExtras$Companion Companion;
+}
+public final class build.amphora.sdk.session.LaunchExtras$Companion {
+  public build.amphora.sdk.session.LaunchExtras$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.sdk.session.LaunchExtras getEmpty();
+}
 public final class build.amphora.sdk.session.LaunchPresentation {
   public build.amphora.sdk.session.LaunchPresentation();
   public build.amphora.sdk.session.LaunchPresentation(java.lang.Integer, android.app.Activity, kotlin.jvm.functions.Function1, java.lang.Long, int, kotlin.jvm.internal.DefaultConstructorMarker);
@@ -1151,6 +1182,25 @@ public final class build.amphora.sdk.session.LaunchPreview {
   public int hashCode();
   public java.lang.String toString();
   public static build.amphora.sdk.session.LaunchPreview copy$default(build.amphora.sdk.session.LaunchPreview, build.amphora.sdk.settings.EffectiveConfig, java.util.List, java.lang.String, java.util.List, int, java.lang.Object);
+}
+public final class build.amphora.sdk.session.LaunchRegistryEntry {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.session.LaunchRegistryEntry(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer);
+  public build.amphora.sdk.session.LaunchRegistryEntry(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.sdk.session.LaunchRegistryEntry copy(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer);
+  public final build.amphora.sdk.session.RegistryHive component1();
+  public final build.amphora.sdk.session.RegistryHive getHive();
+  public final java.lang.Integer component5();
+  public final java.lang.Integer getDwordValue();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String component4();
+  public final java.lang.String getKeyPath();
+  public final java.lang.String getStringValue();
+  public final java.lang.String getValueName();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.session.LaunchRegistryEntry copy$default(build.amphora.sdk.session.LaunchRegistryEntry, build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer, int, java.lang.Object);
 }
 public interface build.amphora.sdk.session.LaunchResult {
 }
@@ -1255,12 +1305,21 @@ public final class build.amphora.sdk.session.LiveSession {
   public java.lang.String toString();
   public static build.amphora.sdk.session.LiveSession copy$default(build.amphora.sdk.session.LiveSession, java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, int, java.lang.Object);
 }
+public final class build.amphora.sdk.session.RegistryHive extends java.lang.Enum<build.amphora.sdk.session.RegistryHive> {
+  public static build.amphora.sdk.session.RegistryHive valueOf(java.lang.String);
+  public static build.amphora.sdk.session.RegistryHive[] values();
+  public static final build.amphora.sdk.session.RegistryHive HKCU;
+  public static final build.amphora.sdk.session.RegistryHive HKLM;
+  public static kotlin.enums.EnumEntries<build.amphora.sdk.session.RegistryHive> getEntries();
+}
 public final class build.amphora.sdk.session.SessionController {
   public build.amphora.sdk.session.SessionController(android.content.Context, build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.RuntimeManager, build.amphora.sdk.internal.session.SessionPlanner, build.amphora.sdk.container.PrefixStore, build.amphora.sdk.library.GameLibrary, build.amphora.sdk.logs.LogStore, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.engine.Recipe, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function3, long, long, long, long, int, kotlin.jvm.internal.DefaultConstructorMarker);
   public build.amphora.sdk.session.SessionController(android.content.Context, build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.RuntimeManager, build.amphora.sdk.internal.session.SessionPlanner, build.amphora.sdk.container.PrefixStore, build.amphora.sdk.library.GameLibrary, build.amphora.sdk.logs.LogStore, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.engine.Recipe, kotlin.jvm.functions.Function2<? super build.amphora.sdk.library.Game, ? super kotlin.coroutines.Continuation<? super java.lang.String>, ? extends java.lang.Object>, kotlin.jvm.functions.Function0<java.lang.Boolean>, kotlin.jvm.functions.Function1<? super build.amphora.sdk.internal.session.SessionSpec, kotlin.Unit>, kotlin.jvm.functions.Function0<kotlin.Unit>, kotlin.jvm.functions.Function1<? super build.amphora.sdk.internal.session.SessionSpec, kotlin.Unit>, kotlin.jvm.functions.Function1<? super build.amphora.sdk.internal.session.SessionSpec, kotlin.Unit>, kotlin.jvm.functions.Function1<? super java.lang.Integer, kotlin.Unit>, kotlin.jvm.functions.Function3<? super java.lang.Long, ? super kotlin.jvm.functions.Function1<? super java.lang.String, kotlin.Unit>, ? super kotlin.coroutines.Continuation<? super kotlin.Unit>, ? extends java.lang.Object>, kotlin.jvm.functions.Function0<kotlin.Unit>, kotlin.jvm.functions.Function3<? super java.lang.Integer, ? super java.io.File, ? super kotlin.jvm.functions.Function1<? super java.lang.String, kotlin.Unit>, ? extends build.amphora.sdk.session.SessionProblem>, long, long, long, long);
   public final boolean resume();
   public final java.lang.Object end(kotlin.coroutines.Continuation<? super kotlin.Unit>);
+  public final java.lang.Object launch(build.amphora.sdk.session.LaunchTarget, build.amphora.sdk.session.LaunchPresentation, build.amphora.sdk.session.LaunchExtras, kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchResult>);
   public final java.lang.Object launch(build.amphora.sdk.session.LaunchTarget, build.amphora.sdk.session.LaunchPresentation, kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchResult>);
+  public final java.lang.Object preview(build.amphora.sdk.session.LaunchTarget, build.amphora.sdk.session.LaunchExtras, kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchPreview>);
   public final java.lang.Object preview(build.amphora.sdk.session.LaunchTarget, kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchPreview>);
   public final java.lang.Object refresh(kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.session.SessionState> getState();
@@ -1271,6 +1330,7 @@ public final class build.amphora.sdk.session.SessionController {
   public static final long POLL_IDLE_MS = 2500l;
   public static final long POLL_LIVE_MS = 1000l;
   public static final long REPORT_TIMEOUT_MS = 8000l;
+  public static java.lang.Object launch$default(build.amphora.sdk.session.SessionController, build.amphora.sdk.session.LaunchTarget, build.amphora.sdk.session.LaunchPresentation, build.amphora.sdk.session.LaunchExtras, kotlin.coroutines.Continuation, int, java.lang.Object);
   public static java.lang.Object launch$default(build.amphora.sdk.session.SessionController, build.amphora.sdk.session.LaunchTarget, build.amphora.sdk.session.LaunchPresentation, kotlin.coroutines.Continuation, int, java.lang.Object);
 }
 public final class build.amphora.sdk.session.SessionPhase extends java.lang.Enum<build.amphora.sdk.session.SessionPhase> {
@@ -1476,8 +1536,8 @@ public final class build.amphora.sdk.settings.EffectiveConfig {
 }
 public final class build.amphora.sdk.settings.EffectiveConfig$Companion {
   public build.amphora.sdk.settings.EffectiveConfig$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
-  public final build.amphora.sdk.settings.EffectiveConfig build(build.amphora.sdk.settings.ResolvedSettings, java.util.Map<java.lang.String, java.lang.String>, java.lang.Long, java.util.Map<java.lang.String, java.lang.String>);
-  public static build.amphora.sdk.settings.EffectiveConfig build$default(build.amphora.sdk.settings.EffectiveConfig$Companion, build.amphora.sdk.settings.ResolvedSettings, java.util.Map, java.lang.Long, java.util.Map, int, java.lang.Object);
+  public final build.amphora.sdk.settings.EffectiveConfig build(build.amphora.sdk.settings.ResolvedSettings, java.util.Map<java.lang.String, java.lang.String>, java.lang.Long, java.util.Map<java.lang.String, java.lang.String>, java.util.Map<java.lang.String, java.lang.String>);
+  public static build.amphora.sdk.settings.EffectiveConfig build$default(build.amphora.sdk.settings.EffectiveConfig$Companion, build.amphora.sdk.settings.ResolvedSettings, java.util.Map, java.lang.Long, java.util.Map, java.util.Map, int, java.lang.Object);
 }
 public final class build.amphora.sdk.settings.GameLayer {
   public boolean equals(java.lang.Object);

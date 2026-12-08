@@ -1,7 +1,13 @@
 package build.amphora.sdk.internal.container
 
 import build.amphora.sdk.internal.AmphoraJson
+import build.amphora.sdk.internal.io.readTextOrNull
+import build.amphora.sdk.internal.io.writeTextAtomically
+import build.amphora.sdk.session.LaunchRegistryEntry
+import build.amphora.sdk.session.RegistryHive
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import kotlinx.serialization.Serializable
 
 /** Eligible sections of one `.reg` file: normalized key path -> lowercased value name -> value. */
@@ -376,6 +382,72 @@ internal object WineRegistry {
             } ?: patched.copy()
         }
         return RegistryFile(template.preamble, merged.values.toList())
+    }
+
+    /** Creates a `REG_SZ` registry value (NUL-terminated UTF-16LE). */
+    internal fun stringValue(text: String): RegistryValue = RegistryValue(REG_SZ, utf16le(text + '\u0000'))
+
+    /** Creates a 4-byte little-endian `REG_DWORD` registry value. */
+    internal fun dwordValue(value: Int): RegistryValue {
+        val u = value.toUInt()
+        return RegistryValue(REG_DWORD, ByteArray(4) { (u shr (8 * it)).toByte() })
+    }
+
+    /**
+     * Applies [entries] to `<prefixDir>/user.reg` (`HKCU`) and `<prefixDir>/system.reg` (`HKLM`).
+     * Keys outside [isEligible] or malformed entries are skipped and reported as warnings.
+     */
+    internal fun applyLaunchEntries(prefixDir: File, entries: List<LaunchRegistryEntry>): List<String> {
+        if (entries.isEmpty()) return emptyList()
+        val warnings = ArrayList<String>()
+        val byHive = LinkedHashMap<RegistryHive, LinkedHashMap<String, RegistrySection>>()
+        for (entry in entries) {
+            val components =
+                entry.keyPath.trim('\\').split('\\').filter { it.isNotEmpty() }
+            if (components.isEmpty() || !isEligible(components)) {
+                warnings += "Skipped ineligible registry key: ${entry.hive}\\${entry.keyPath}"
+                continue
+            }
+            if (entry.stringValue != null && entry.dwordValue != null) {
+                warnings += "Skipped ambiguous registry value: ${entry.hive}\\${entry.keyPath}\\${entry.valueName}"
+                continue
+            }
+            val sections = byHive.getOrPut(entry.hive) { LinkedHashMap() }
+            val section = sections.getOrPut(normalize(components)) { RegistrySection(components) }
+            val valueName = entry.valueName
+            if (valueName != null) {
+                val regVal =
+                    when {
+                        entry.stringValue != null -> stringValue(entry.stringValue)
+                        entry.dwordValue != null -> dwordValue(entry.dwordValue)
+                        else -> {
+                            warnings += "Skipped empty registry value: ${entry.hive}\\${entry.keyPath}\\$valueName"
+                            continue
+                        }
+                    }
+                section.put(valueName, regVal)
+            }
+        }
+        for ((hive, sections) in byHive) {
+            if (sections.isEmpty()) continue
+            val fileName = if (hive == RegistryHive.HKCU) REG_USER else REG_SYSTEM
+            val regFile = File(prefixDir, fileName)
+            val text = regFile.readTextOrNull()
+            if (text == null) {
+                warnings += "Registry file missing: $fileName"
+                continue
+            }
+            try {
+                val parsed = parse(text)
+                val updated = applyPatch(parsed, RegistryPatch(sections.values.toList()))
+                writeTextAtomically(regFile, emit(updated))
+            } catch (e: FormatException) {
+                warnings += "Cannot patch $fileName: ${e.message}"
+            } catch (e: IOException) {
+                warnings += "Cannot write $fileName: ${e.message}"
+            }
+        }
+        return warnings
     }
 
     // ----- baseline -----

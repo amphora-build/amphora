@@ -60,11 +60,12 @@ public data class EffectiveConfig(
     internal companion object {
         private const val DXVK_CONFIG_ORIGIN = "DXVK_CONFIG"
         private const val DLL_DEFAULTS_ORIGIN = "WINEDLLOVERRIDES"
+        private const val LAUNCH_ORIGIN = "launch"
 
         /**
          * Applies [resolved] on top of [engineEnv] and [engineDlls]. Engine
          * variables and every variable a setting generates are protected: user
-         * environment lines cannot override them (13 §6.2). A setting may
+         * environment lines and [extraEnv] cannot override them (13 §6.2). A setting may
          * replace an engine DLL override.
          */
         fun build(
@@ -72,6 +73,7 @@ public data class EffectiveConfig(
             engineEnv: Map<String, String>,
             detectedAppId: Long?,
             engineDlls: Map<String, String> = emptyMap(),
+            extraEnv: Map<String, String> = emptyMap(),
         ): EffectiveConfig {
             val hasDxvk =
                 resolved.items.any {
@@ -118,6 +120,15 @@ public data class EffectiveConfig(
             builder.env.forEach { (name, entry) -> env.putIfAbsent(name, entry) }
             val protected = env.keys.toSet()
             val rejected = ArrayList<ConfigEntry>()
+            for ((name, value) in extraEnv) {
+                if (name.isEmpty()) continue
+                val entry = ConfigEntry(name, value, LAUNCH_ORIGIN)
+                if (name in protected) {
+                    if (env[name]?.value != value) rejected += entry
+                } else {
+                    env[name] = entry
+                }
+            }
             for ((name, value) in builder.userEnv) {
                 val entry = ConfigEntry(name, value, SettingsCatalog.ENV)
                 if (name in protected) rejected += entry else env[name] = entry

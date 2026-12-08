@@ -7,6 +7,7 @@ import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.engine.RuntimeManifest
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
+import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.library.Game
 import java.io.ByteArrayOutputStream
@@ -143,10 +144,14 @@ internal object ShaderCacheSync {
     )
 
     /**
-     * Derives the translation-layer bucket from [manifest] (e.g. `dxvk3-vkd3d3`).
-     * Intentionally omits GPU model and Turnip version because `.foz` archives are GPU-agnostic.
+     * Derives the translation-layer bucket from [manifest] (e.g. `dxvk3-vkd3d3` for Turnip,
+     * `dxvk3-vkd3d3-wrapper` when routed through `libvulkan_wrapper.so`).
+     * Isolates wrapper pools from Turnip pools because the two backends advertise different
+     * emulated Vulkan feature sets and pipeline flags.
      */
-    internal fun shaderBucket(manifest: RuntimeManifest): String {
+    internal fun shaderBucket(manifest: RuntimeManifest): String = shaderBucket(manifest, isWrapper = false)
+
+    internal fun shaderBucket(manifest: RuntimeManifest, isWrapper: Boolean): String {
         val parts = ArrayList<String>(2)
         manifest.dxvk?.version?.let { v ->
             majorVersion(v)?.let { parts += "dxvk$it" }
@@ -154,7 +159,8 @@ internal object ShaderCacheSync {
         manifest.vkd3d?.version?.let { v ->
             majorVersion(v)?.let { parts += "vkd3d$it" }
         }
-        return if (parts.isEmpty()) "vk" else parts.joinToString("-")
+        val base = if (parts.isEmpty()) "vk" else parts.joinToString("-")
+        return if (isWrapper) "$base-wrapper" else base
     }
 
     internal fun hasFozMagic(bytes: ByteArray, length: Int = bytes.size): Boolean {
@@ -247,7 +253,8 @@ internal object ShaderCacheSync {
         val updatedAtFile = File(poolDir, CLOUD_UPDATED_AT)
         val cancelled = { isCancelled() || Thread.currentThread().isInterrupted }
 
-        val bucket = shaderBucket(runtime.manifest)
+        val isWrapper = VulkanDriverRouter.isWrapperHal(sessionEnv["WINE_ANDROID_VULKAN_HAL"])
+        val bucket = shaderBucket(runtime.manifest, isWrapper)
         val lastChecked = readLong(checkedFile)
         if (lastChecked != null) {
             val ttl =
@@ -420,6 +427,7 @@ internal object ShaderCacheSync {
         cacheDir: File,
         logFilePath: String? = null,
         nowMs: Long = System.currentTimeMillis(),
+        isWrapper: Boolean = false,
     ): PendingUpload {
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
         if (mode != "sync") return PendingUpload("disabled_$mode")
@@ -453,7 +461,7 @@ internal object ShaderCacheSync {
         val request =
             UploadRequest(
                 baseUrl = cleanBase,
-                bucket = shaderBucket(runtime.manifest),
+                bucket = shaderBucket(runtime.manifest, isWrapper),
                 gameId = game.id,
                 exeSha256 = gameKey,
                 exeName = File(game.exePath).name,
@@ -480,6 +488,7 @@ internal object ShaderCacheSync {
         context: Context? = null,
         requireUnmetered: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
+        isWrapper: Boolean = false,
     ): UploadOutcome {
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
         if (mode != "sync") {
@@ -493,7 +502,7 @@ internal object ShaderCacheSync {
         val request =
             UploadRequest(
                 baseUrl = cleanBase,
-                bucket = shaderBucket(runtime.manifest),
+                bucket = shaderBucket(runtime.manifest, isWrapper),
                 gameId = game.id,
                 exeSha256 = gameKey,
                 exeName = File(game.exePath).name,

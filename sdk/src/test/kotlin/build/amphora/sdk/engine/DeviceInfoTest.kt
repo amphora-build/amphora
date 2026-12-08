@@ -8,23 +8,24 @@ import org.junit.Test
 class DeviceInfoTest {
     @Test
     fun verifiedAdreno7xxAnd8xxAreSupported() {
-        for (model in listOf(730, 735, 740, 750, 830, 840)) {
+        for (model in listOf(730, 735, 740, 750, 830)) {
             assertEquals("Adreno $model", Support.Supported, device(adreno = model).support)
         }
     }
 
     @Test
-    fun unverifiedAdreno7xxStayUntested() {
-        for (model in listOf(710, 720, 725)) {
+    fun unverifiedAdreno7xxAnd8xxStayUntested() {
+        for (model in listOf(710, 720, 725, 810, 825, 840)) {
             assertTrue("Adreno $model", device(adreno = model).support is Support.Untested)
         }
     }
 
     @Test
-    fun adreno6xxAndNonAdrenoAreUnsupported() {
-        assertTrue(device(adreno = 660).support is Support.Unsupported)
-        val mali = device(gpu = "Mali-G78", adreno = null).support
-        assertTrue(mali is Support.Unsupported && "Mali-G78" in mali.reason)
+    fun adreno6xxAndNonAdrenoUseWrapperCompatibilityAsUntested() {
+        val adreno660 = device(gpu = "Adreno (TM) 660", adreno = 660).support
+        assertTrue(adreno660 is Support.Untested && "660" in adreno660.reason && "wrapper" in adreno660.reason)
+        val mali = device(gpu = "Mali-G715", adreno = null).support
+        assertTrue(mali is Support.Untested && "Mali-G715" in mali.reason && "wrapper" in mali.reason)
         assertTrue(device(adreno = 830, abis = listOf("armeabi-v7a")).support is Support.Unsupported)
     }
 

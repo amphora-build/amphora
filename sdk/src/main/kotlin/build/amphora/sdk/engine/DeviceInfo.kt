@@ -33,7 +33,14 @@ public data class DeviceInfo(
     val storageTotal: Long,
     val abis: List<String>,
 ) {
-    /** D4: Adreno 7xx/8xx only; 8xx and device-verified 7xx (730/735/740/750) are Supported. */
+    /**
+     * Device support verdict:
+     * - Verified Adreno 7xx/8xx (730/735/740/750/830) → [Support.Supported] (Turnip).
+     * - Unverified Adreno 7xx/8xx → [Support.Untested] (Turnip).
+     * - Other arm64-v8a GPUs (Mali, PowerVR, Xclipse, Adreno <700) → [Support.Untested]
+     *   (automatically routed to the Vulkan compatibility wrapper).
+     * - Non-arm64-v8a → [Support.Unsupported].
+     */
     val support: Support
         get() =
             when {
@@ -42,35 +49,33 @@ public data class DeviceInfo(
                         reason = "Requires 64-bit ARM (arm64-v8a)",
                         reasonRes = R.string.amphora_device_need_arm64,
                     )
-                adreno == null ->
-                    if (gpu != null) {
-                        Support.Unsupported(
-                            reason = "Requires a Qualcomm Adreno GPU (detected: $gpu)",
-                            reasonRes = R.string.amphora_device_need_adreno_detected,
-                            reasonArgs = listOf(gpu),
-                        )
-                    } else {
-                        Support.Unsupported(
-                            reason = "Requires a Qualcomm Adreno GPU",
-                            reasonRes = R.string.amphora_device_need_adreno,
-                        )
-                    }
-                adreno in 800..899 || adreno in VERIFIED_ADRENO_7XX -> Support.Supported
-                adreno in 700..799 ->
+                adreno in VERIFIED_ADRENO -> Support.Supported
+                adreno != null && adreno in 700..899 ->
                     Support.Untested(
                         reason = "Adreno $adreno is supported in principle, but not yet device-verified",
                         reasonRes = R.string.amphora_device_adreno_7xx_untested,
                     )
+                adreno == null ->
+                    Support.Untested(
+                        reason =
+                        if (gpu != null) {
+                            "Non-Adreno GPU ($gpu) uses the Vulkan compatibility wrapper; performance and compatibility may vary"
+                        } else {
+                            "Non-Adreno GPU uses the Vulkan compatibility wrapper; performance and compatibility may vary"
+                        },
+                        reasonRes = R.string.amphora_device_wrapper_compat,
+                    )
                 else ->
-                    Support.Unsupported(
-                        reason = "Adreno $adreno is unsupported (requires Adreno 7xx or 8xx)",
-                        reasonRes = R.string.amphora_device_adreno_unsupported,
-                        reasonArgs = listOf(adreno),
+                    Support.Untested(
+                        reason =
+                        "Adreno $adreno uses the Vulkan compatibility wrapper; " +
+                            "performance and compatibility may vary",
+                        reasonRes = R.string.amphora_device_wrapper_compat,
                     )
             }
 
     private companion object {
-        val VERIFIED_ADRENO_7XX = setOf(730, 735, 740, 750)
+        val VERIFIED_ADRENO = setOf(730, 735, 740, 750, 830)
     }
 }
 
@@ -134,6 +139,12 @@ internal object DeviceProbe {
             storageTotal = stat.totalBytes,
             abis = Build.SUPPORTED_ABIS.toList(),
         )
+    }
+
+    /** Probes GL_RENDERER and parsed Adreno model without touching ActivityManager/StatFs. */
+    internal fun probeGpu(): Pair<String?, Int?> {
+        val gpu = runCatching { glRenderer() }.getOrNull()
+        return gpu to gpu?.let(::parseAdreno)
     }
 
     /** "Adreno (TM) 830" → 830. */

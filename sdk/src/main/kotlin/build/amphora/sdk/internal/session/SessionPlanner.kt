@@ -9,10 +9,13 @@ import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.DriveMount
 import build.amphora.sdk.internal.container.PrefixDrives
+import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.engine.engineDllOverrides
 import build.amphora.sdk.internal.engine.engineEnv
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchExtras
+import build.amphora.sdk.session.LaunchRegistryEntry
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.EffectiveConfig
 import build.amphora.sdk.settings.Resolution
@@ -29,6 +32,8 @@ internal data class Plan(
     val warnings: List<String>,
     val cacheDir: File,
     val drives: List<DriveMount> = emptyList(),
+    val redactedEnvKeys: Set<String> = emptySet(),
+    val registryEntries: List<LaunchRegistryEntry> = emptyList(),
 )
 
 /** The display a session goes full screen on, in pixels, either orientation. */
@@ -42,21 +47,37 @@ internal class SessionPlanner(
     private val settings: SettingsRepository,
     private val context: Context? = null,
     private val drives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
+    private val gpu: () -> Pair<String?, Int?> = { "Adreno (TM) 830" to 830 },
     private val screen: () -> ScreenSize,
 ) {
-    suspend fun plan(target: LaunchTarget, runtime: InstalledRuntime, now: Long = System.currentTimeMillis()): Plan {
+    suspend fun plan(
+        target: LaunchTarget,
+        runtime: InstalledRuntime,
+        now: Long = System.currentTimeMillis(),
+        extras: LaunchExtras = LaunchExtras.Empty,
+    ): Plan {
         val game = (target as? LaunchTarget.Play)?.game
         val resolved = settings.resolve(game)
         val prefixId = game?.prefixId ?: Game.DEFAULT_PREFIX
         val prefixDir = paths.prefix(prefixId)
         val cacheDir = paths.gameCache(game?.id ?: TOOLS_CACHE)
         val mounts = drives()
+        val (gpuName, adreno) = gpu()
+        val selectedDriver = VulkanDriverRouter.select(runtime, gpuName, adreno)
         val config =
             EffectiveConfig.build(
                 resolved,
-                engineEnv(paths, runtime, prefixDir, cacheDir, recordShaders = game != null),
+                engineEnv(
+                    paths,
+                    runtime,
+                    prefixDir,
+                    cacheDir,
+                    recordShaders = game != null,
+                    selectedDriver = selectedDriver,
+                ),
                 game?.detectedAppId,
                 engineDllOverrides(runtime),
+                extraEnv = extras.env,
             )
 
         val warnings = ArrayList<String>()
@@ -65,7 +86,7 @@ internal class SessionPlanner(
         val title: String
         when (target) {
             is LaunchTarget.Play -> {
-                val exe = File(target.game.exePath)
+                val exe = extras.executableOverride ?: File(target.game.exePath)
                 if (!exe.isFile) {
                     warnings += context.sdkString(
                         R.string.amphora_warn_missing_exe,
@@ -81,8 +102,8 @@ internal class SessionPlanner(
                         Component.Fex.milestone,
                     )
                 }
-                command = listOf(PrefixDrives.toDosPath(exe, mounts)) + config.args
-                workingDir = target.game.exeDirectory
+                command = listOf(PrefixDrives.toDosPath(exe, mounts)) + extras.args + config.args
+                workingDir = extras.workingDirOverride ?: target.game.exeDirectory
                 title = target.game.title
             }
             is LaunchTarget.Tool -> {
@@ -121,7 +142,15 @@ internal class SessionPlanner(
                 lockFile = paths.sessionLock.path,
                 createdAt = now,
             )
-        return Plan(spec, config, warnings, cacheDir, mounts)
+        return Plan(
+            spec = spec,
+            config = config,
+            warnings = warnings,
+            cacheDir = cacheDir,
+            drives = mounts,
+            redactedEnvKeys = extras.redactedEnvKeys,
+            registryEntries = extras.registryEntries,
+        )
     }
 
     /** Removes any stale `<prefix>/amphora-dxvk.conf` left by older builds; DXVK overrides now use `DXVK_CONFIG`. */
@@ -152,6 +181,11 @@ internal class SessionPlanner(
         val legacyMesaDir = File(plan.cacheDir, "mesa_shader_cache")
         if (legacyMesaDir.isDirectory) {
             legacyMesaDir.deleteRecursively()
+        }
+        plan.spec.env["WRAPPER_CACHE_DIR"]?.let { File(it).mkdirs() }
+        if (VulkanDriverRouter.isWrapperHal(plan.spec.env["WINE_ANDROID_VULKAN_HAL"])) {
+            File(plan.cacheDir, VulkanDriverRouter.WRAPPER_MESA_SUBDIR).mkdirs()
+            File(plan.cacheDir, VulkanDriverRouter.WRAPPER_D3D_SUBDIR).mkdirs()
         }
         if (plan.spec.gameId != null) {
             FossilizeReplayer.ensureDirs(plan.cacheDir)
