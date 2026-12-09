@@ -251,10 +251,12 @@ adb -s "$SERIAL" shell "run-as build.amphora sh -c '
 '" 2>/dev/null || true
 
 # Inject Lavapipe into runtime/lib/libvulkan_freedreno.so (test rig only).
+# Also remove libvulkan_wrapper.so inside this ephemeral ReDroid container so
+# VulkanDriverRouter does not wrap Lavapipe through wrapper-bionic on non-Adreno CI.
 adb -s "$SERIAL" push "$CI_LVP_DIR/libvulkan_lvp.so" /data/local/tmp/libvulkan_lvp.so >/dev/null
 adb -s "$SERIAL" shell "run-as build.amphora sh -c '
   chmod 755 \"$RT_DIR/lib\"
-  rm -f \"$RT_DIR/lib/libvulkan_freedreno.so\"
+  rm -f \"$RT_DIR/lib/libvulkan_freedreno.so\" \"$RT_DIR/lib/libvulkan_wrapper.so\"
   cp /data/local/tmp/libvulkan_lvp.so \"$RT_DIR/lib/libvulkan_freedreno.so\"
   chmod 555 \"$RT_DIR/lib/libvulkan_freedreno.so\"
   chmod 555 \"$RT_DIR/lib\"
