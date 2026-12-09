@@ -42,7 +42,7 @@ dependencies {
     // -Pamphora.sample.useMavenLocal=true to prove the AAR embeds standalone.
     // The version mirrors SDK_VERSION in build-logic's ConventionHelpers.
     if (providers.gradleProperty("amphora.sample.useMavenLocal").orNull == "true") {
-        implementation("build.amphora:amphora-sdk:0.2.0")
+        implementation("build.amphora:amphora-sdk:0.3.0")
     } else {
         implementation(project(":sdk"))
     }

@@ -39,8 +39,8 @@ internal const val SDK_MIN = 31
 // (plugin-api/plugin-host/plugin-tck) are versioned independently so bumping
 // one family never re-publishes or downgrades the other.
 internal const val PUBLISH_GROUP = "build.amphora"
-internal const val SDK_VERSION = "0.2.0"
-internal const val PLUGIN_VERSION = "0.2.0"
+internal const val SDK_VERSION = "0.3.0"
+internal const val PLUGIN_VERSION = "0.3.0"
 
 internal val Project.libs: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
