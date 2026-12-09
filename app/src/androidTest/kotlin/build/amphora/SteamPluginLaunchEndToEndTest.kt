@@ -54,6 +54,7 @@ import org.junit.runner.RunWith
  * - `-e reuseExisting=true|false`
  * - `-e keepInstalled=true|false` (default `false` for freshly installed games)
  * - `-e holdSeconds=<N>` (default `10`, how long to observe `SessionPhase.Running` before ending)
+ * - `-e requireRenderedFrames=true|false` (default `true`, requires `pacing frames>0` so static Win32 error dialogs fail)
  */
 @RunWith(AndroidJUnit4::class)
 class SteamPluginLaunchEndToEndTest {
@@ -289,15 +290,23 @@ class SteamPluginLaunchEndToEndTest {
                         .filterNotNull()
                         .first()
                 }
-            val logTail =
-                ended.logFile.takeIf { it.isFile }?.readLines()?.takeLast(30)?.joinToString("\n").orEmpty()
+            val logLines = ended.logFile.takeIf { it.isFile }?.readLines().orEmpty()
+            val logTail = logLines.takeLast(30).joinToString("\n")
+            val renderedFrames = parseRenderedFrames(logLines)
             Log.i(
                 TAG,
                 "[$expectedPluginId] session=$sessionId ended: reachedDesktop=${ended.reachedDesktop} " +
-                    "problem=${ended.problem} log=${ended.logFile}\n$logTail",
+                    "problem=${ended.problem} renderedFrames=$renderedFrames log=${ended.logFile}\n$logTail",
             )
             assertTrue("[$expectedPluginId] session never reached desktop; log:\n$logTail", ended.reachedDesktop)
             assertNull("[$expectedPluginId] session ended with ${ended.problem}; log:\n$logTail", ended.problem)
+            if (argBool("requireRenderedFrames", default = true)) {
+                assertTrue(
+                    "[$expectedPluginId] session rendered 0 3D frames (possible Win32/SteamStub error dialog); " +
+                        "log:\n$logTail",
+                    renderedFrames > 0,
+                )
+            }
         } finally {
             try {
                 host.cleanupLaunch(prepared)
@@ -332,16 +341,36 @@ class SteamPluginLaunchEndToEndTest {
             "[$pluginId] prepared launch: exe=$exe workDir=${extras.workingDirOverride} " +
                 "envKeys=${extras.env.keys} regCount=${extras.registryEntries.size}",
         )
-        if (expectColdClient || exeName == "steamclient_loader_x64.exe") {
-            assertEquals("steamclient_loader_x64.exe", exeName)
+        if (expectColdClient || exeName.startsWith("steamclient_loader_")) {
+            // The loader must match the game's bitness: 32-bit titles use the x86 loader.
+            assertTrue(
+                "unexpected ColdClient loader: $exeName",
+                exeName == "steamclient_loader_x64.exe" || exeName == "steamclient_loader_x86.exe",
+            )
             val coldDir = exe.parentFile!!
             assertTrue("ColdClientLoader.ini missing", File(coldDir, "ColdClientLoader.ini").isFile)
-            assertTrue("steamclient64.dll missing", File(coldDir, "steamclient64.dll").isFile)
+            val requiredClientDll = if (exeName ==
+                "steamclient_loader_x86.exe"
+            ) {
+                "steamclient.dll"
+            } else {
+                "steamclient64.dll"
+            }
+            assertTrue("$requiredClientDll missing", File(coldDir, requiredClientDll).isFile)
             val appIni = File(coldDir, "steam_settings/configs.app.ini")
             assertTrue("configs.app.ini missing", appIni.isFile)
             assertTrue("unlock_all=0 must be enforced", appIni.readText().contains("unlock_all=0"))
             val loaderIni = File(coldDir, "ColdClientLoader.ini").readText()
             assertTrue("AppId missing in ColdClientLoader.ini", loaderIni.contains("AppId=$sourceGameId"))
+            val hasExtraStubDll =
+                File(coldDir, "extra_dlls/steamclient_extra_x64.dll").isFile ||
+                    File(coldDir, "extra_dlls/steamclient_extra_x86.dll").isFile
+            if (hasExtraStubDll) {
+                assertTrue(
+                    "DllsToInjectFolder=extra_dlls should be enabled when extra_dlls is provisioned",
+                    loaderIni.lineSequence().any { it.trim() == "DllsToInjectFolder=extra_dlls" },
+                )
+            }
         } else {
             assertEquals("dockhost-x86_64.exe", exeName)
             assertTrue(
@@ -368,6 +397,10 @@ class SteamPluginLaunchEndToEndTest {
         check(device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), FOREGROUND_TIMEOUT_MS)) {
             "MainActivity did not reach the foreground: $out"
         }
+    }
+
+    private fun parseRenderedFrames(logLines: List<String>): Int = logLines.sumOf { line ->
+        PACING_FRAMES_REGEX.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
     private fun packageInstalled(pkg: String): Boolean = try {
@@ -405,5 +438,6 @@ class SteamPluginLaunchEndToEndTest {
         const val FOREGROUND_TIMEOUT_MS = 15_000L
         const val SESSION_TIMEOUT_MS = 180_000L
         const val DEFAULT_HOLD_SECONDS = 10
+        val PACING_FRAMES_REGEX = Regex("""amphora:\s+pacing\s+frames=(\d+)""")
     }
 }
