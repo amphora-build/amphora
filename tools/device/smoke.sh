@@ -187,7 +187,9 @@ scan_wine_maps() {
       cmd=\$(tr \"\\0\" \" \" < \"\$p/cmdline\" 2>/dev/null || true)
       [ -n \"\$cmd\" ] || continue
       case \"\$cmd\" in
-        build.amphora|build.amphora\\ *|build.amphora:wine|build.amphora:wine\\ *|sh\\ *|/system/bin/*|run-as\\ *) continue ;;
+        build.amphora|build.amphora\\ *|build.amphora:wine|build.amphora:wine\\ *) continue ;;
+        /system/bin/linker64\\ *) pids=\"\$pids \${p#/proc/}\" ;;
+        sh|sh\\ *|/system/bin/*|run-as|run-as\\ *) continue ;;
         *) pids=\"\$pids \${p#/proc/}\" ;;
       esac
     done
