@@ -53,7 +53,8 @@ import org.junit.runner.RunWith
  * - `-e depotcoreAppId=<appId>` (default `588430`)
  * - `-e reuseExisting=true|false`
  * - `-e keepInstalled=true|false` (default `false` for freshly installed games)
- * - `-e holdSeconds=<N>` (default `10`, how long to observe `SessionPhase.Running` before ending)
+ * - `-e holdSeconds=<N>` (default `30`, how long to observe `SessionPhase.Running` before ending;
+ *   gives heavy/DLC titles time to finish loading and present 3D frames before ending)
  * - `-e requireRenderedFrames=true|false` (default `true`, requires `pacing frames>0` so static Win32 error dialogs fail)
  */
 @RunWith(AndroidJUnit4::class)
@@ -266,7 +267,7 @@ class SteamPluginLaunchEndToEndTest {
                     }
                 }
             if (settled is SessionState.Live) {
-                val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 60) * 1000L
+                val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 120) * 1000L
                 val earlyExit =
                     withTimeoutOrNull(holdMs) {
                         sdk.sessions.state.first { state ->
@@ -437,7 +438,7 @@ class SteamPluginLaunchEndToEndTest {
         const val RUNTIME_INSTALL_TIMEOUT_MS = 300_000L
         const val FOREGROUND_TIMEOUT_MS = 15_000L
         const val SESSION_TIMEOUT_MS = 180_000L
-        const val DEFAULT_HOLD_SECONDS = 10
+        const val DEFAULT_HOLD_SECONDS = 30
         val PACING_FRAMES_REGEX = Regex("""amphora:\s+pacing\s+frames=(\d+)""")
     }
 }
