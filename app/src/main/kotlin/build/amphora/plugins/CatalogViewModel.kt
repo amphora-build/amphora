@@ -512,11 +512,22 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     /** Installs, updates or (with [verify]) repairs [game] at [variantId], preserving the store title. */
     fun install(game: SourceGame, variantId: String, verify: Boolean) {
         val title = game.title?.trim()?.ifEmpty { null }
-        val alreadyInstalled =
-            game.sourceGameId in installs.value.managed ||
-                host.managedGames.value.values.any {
-                    it.pluginId == pluginId && it.sourceGameId == game.sourceGameId
-                }
+        val existingEntry =
+            host.managedGames.value.entries.firstOrNull { (_, record) ->
+                record.pluginId == pluginId && record.sourceGameId == game.sourceGameId
+            }
+        val liveGameId =
+            (graph.sdk.sessions.state.value as? build.amphora.sdk.session.SessionState.Live)
+                ?.session
+                ?.gameId
+        if (existingEntry != null && liveGameId == existingEntry.key) {
+            graph.messages.show(
+                graph.string(R.string.msg_update_blocked_running, title ?: game.sourceGameId),
+                Message.Tone.Warn,
+            )
+            return
+        }
+        val alreadyInstalled = game.sourceGameId in installs.value.managed || existingEntry != null
         val variantBytes =
             game.variants
                 .orEmpty()

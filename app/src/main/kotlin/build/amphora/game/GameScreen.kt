@@ -80,6 +80,12 @@ import build.amphora.R
 import build.amphora.library.GameArtwork
 import build.amphora.library.HeroSpecColumn
 import build.amphora.library.rememberGameArtwork
+import build.amphora.plugin.host.ActiveInstall
+import build.amphora.plugin.host.ManagedGameRecord
+import build.amphora.plugins.InstallRow
+import build.amphora.plugins.VariantAction
+import build.amphora.plugins.preferredVariant
+import build.amphora.plugins.variantAction
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.library.Game
@@ -98,6 +104,7 @@ import build.amphora.shell.rememberNow
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.Chip
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.GameCover
 import build.amphora.ui.components.GameCoverBackdrop
@@ -175,7 +182,11 @@ private fun GameContent(
     val resolvedSettings by model.resolvedSettings.collectAsStateWithLifecycle()
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
+    val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
+    val sourceName by model.sourceName.collectAsStateWithLifecycle()
+    val sourceUpdate by model.sourceUpdate.collectAsStateWithLifecycle()
     val backupBusy by model.backupBusy.collectAsStateWithLifecycle()
+    val updating = activeInstall != null
     val uninstall = managed != null
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -260,6 +271,7 @@ private fun GameContent(
                     prefix = prefix,
                     session = session,
                     ready = ready,
+                    updating = updating,
                     overrideCount = overrideCount,
                     layout = layout,
                     model = model,
@@ -280,6 +292,24 @@ private fun GameContent(
             val warnings = (preview as? PreviewState.Ready)?.preview?.warnings.orEmpty()
             if (warnings.isNotEmpty()) {
                 item(key = "warnings") { Warnings(warnings) }
+            }
+
+            managed?.let { record ->
+                item(key = "source") {
+                    SourcePanel(
+                        record = record,
+                        gameTitle = game.title,
+                        sourceName = sourceName ?: record.pluginId,
+                        activeInstall = activeInstall,
+                        updateState = sourceUpdate,
+                        running = (session as? SessionState.Live)?.session?.gameId == game.id ||
+                            session is SessionState.Launching,
+                        onCheckUpdates = model::checkForUpdates,
+                        onStartAction = model::startSourceAction,
+                        onControlInstall = model::controlInstall,
+                        onRetryInstall = model::retryInstall,
+                    )
+                }
             }
 
             if (layout.wide) {
@@ -372,7 +402,7 @@ private fun GameContent(
                             { confirmRemove = true },
                             kind = ButtonKind.Danger,
                             icon = Icons.Outlined.DeleteOutline,
-                            enabled = session is SessionState.Idle,
+                            enabled = session is SessionState.Idle && !updating,
                         )
                     }
                 }
@@ -457,6 +487,7 @@ private fun Hero(
     prefix: PrefixInfo?,
     session: SessionState,
     ready: Boolean,
+    updating: Boolean,
     overrideCount: Int,
     layout: ScreenLayout,
     model: GameViewModel,
@@ -545,6 +576,7 @@ private fun Hero(
                             game,
                             session,
                             ready,
+                            updating,
                             overrideCount,
                             wide = true,
                             { target, origin -> gate.request(target, origin) },
@@ -570,6 +602,7 @@ private fun Hero(
                     game,
                     session,
                     ready,
+                    updating,
                     overrideCount,
                     wide = false,
                     { target, origin -> gate.request(target, origin) },
@@ -599,6 +632,7 @@ private fun Actions(
     game: Game,
     session: SessionState,
     ready: Boolean,
+    updating: Boolean,
     overrideCount: Int,
     wide: Boolean,
     launch: (LaunchTarget, Rect?) -> Unit,
@@ -659,7 +693,7 @@ private fun Actions(
                 kind = ButtonKind.Primary,
                 size = ButtonSize.Large,
                 icon = Icons.Outlined.PlayArrow,
-                enabled = ready && session is SessionState.Idle,
+                enabled = ready && session is SessionState.Idle && !updating,
             )
             AmphoraButton(
                 settingsLabel,
@@ -678,7 +712,7 @@ private fun Actions(
                 kind = ButtonKind.Primary,
                 size = ButtonSize.Large,
                 icon = Icons.Outlined.PlayArrow,
-                enabled = ready && session is SessionState.Idle,
+                enabled = ready && session is SessionState.Idle && !updating,
             )
             AmphoraButton(
                 settingsLabel,
@@ -692,6 +726,7 @@ private fun Actions(
     }
     val reason =
         when {
+            updating -> stringResource(R.string.game_blocked_updating)
             !ready -> stringResource(R.string.game_blocked_runtime)
             live != null -> stringResource(R.string.game_blocked_live, live.title)
             session is SessionState.Launching -> stringResource(R.string.game_blocked_launching, session.title)
@@ -705,6 +740,178 @@ private fun Actions(
             modifier = Modifier.padding(top = 8.dp),
         )
     }
+}
+
+/** Source metadata, on-demand update check, branch switching, and file verification for plugin games. */
+@Composable
+private fun SourcePanel(
+    record: ManagedGameRecord,
+    gameTitle: String,
+    sourceName: String,
+    activeInstall: ActiveInstall?,
+    updateState: SourceUpdateState,
+    running: Boolean,
+    onCheckUpdates: () -> Unit,
+    onStartAction: (variantId: String, verify: Boolean) -> Unit,
+    onControlInstall: (ActiveInstall, Int) -> Unit,
+    onRetryInstall: (ActiveInstall) -> Unit,
+) {
+    val colors = Amphora.colors
+    val buildLabel = remember(record.buildToken) { formatBuildSummary(record.buildToken) }
+    val remote = (updateState as? SourceUpdateState.Loaded)?.remote
+    val variants = remember(remote) { remote?.variants.orEmpty().filterNotNull() }
+    var pickedVariantId by rememberSaveable(record.pluginId, record.sourceGameId, remote) {
+        mutableStateOf(remote?.let { preferredVariant(it, record)?.id } ?: record.variantId)
+    }
+    val selectedVariant = variants.firstOrNull { it.id == pickedVariantId } ?: variants.firstOrNull()
+    val action = selectedVariant?.let { variantAction(record, it) }
+
+    Panel(Modifier.fillMaxWidth()) {
+        SectionHeader(stringResource(R.string.game_source_title), tag = sourceName)
+        KeyValueRow(stringResource(R.string.game_source_branch), record.variantId, mono = true)
+        if (buildLabel != null) {
+            KeyValueRow(stringResource(R.string.game_source_build), buildLabel, mono = true)
+        }
+
+        if (activeInstall != null) {
+            InstallRow(
+                install = activeInstall,
+                title = gameTitle,
+                source = sourceName,
+                onControl = { onControlInstall(activeInstall, it) },
+                onRetry = { onRetryInstall(activeInstall) },
+                onOpenGame = {},
+            )
+            return@Panel
+        }
+
+        when (updateState) {
+            SourceUpdateState.Idle -> {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AmphoraButton(
+                        stringResource(R.string.btn_check_updates),
+                        onCheckUpdates,
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.Refresh,
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.btn_verify_files),
+                        { onStartAction(record.variantId, true) },
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
+                        enabled = !running,
+                    )
+                }
+            }
+            SourceUpdateState.Checking -> {
+                ProgressTrack(null, ticks = false, height = 4.dp)
+                Text(
+                    stringResource(R.string.game_source_checking),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+            is SourceUpdateState.Failed -> {
+                Text(
+                    stringResource(R.string.game_source_check_failed, updateState.message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.danger,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AmphoraButton(
+                        stringResource(R.string.btn_check_again),
+                        onCheckUpdates,
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.Refresh,
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.btn_verify_files),
+                        { onStartAction(record.variantId, true) },
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
+                        enabled = !running,
+                    )
+                }
+            }
+            is SourceUpdateState.Loaded -> {
+                if (variants.size > 1) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        variants.forEach { v ->
+                            Chip(
+                                label = v.label?.ifBlank { null } ?: v.id,
+                                selected = v.id == selectedVariant?.id,
+                                onClick = { pickedVariantId = v.id },
+                            )
+                        }
+                    }
+                }
+                if (action == VariantAction.Update) {
+                    Text(
+                        stringResource(R.string.catalog_status_update),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accent,
+                    )
+                } else if (action == VariantAction.Verify) {
+                    Text(
+                        stringResource(R.string.catalog_status_current),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val targetVariantId = selectedVariant?.id ?: record.variantId
+                    if (action == VariantAction.Update) {
+                        AmphoraButton(
+                            stringResource(R.string.btn_update),
+                            { onStartAction(targetVariantId, false) },
+                            kind = ButtonKind.Primary,
+                            size = ButtonSize.Compact,
+                            icon = Icons.Outlined.Download,
+                            enabled = !running,
+                        )
+                    }
+                    AmphoraButton(
+                        stringResource(R.string.btn_verify_files),
+                        { onStartAction(targetVariantId, true) },
+                        kind = if (action == VariantAction.Update) ButtonKind.Ghost else ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        enabled = !running,
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.btn_check_again),
+                        onCheckUpdates,
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.Refresh,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatBuildSummary(buildToken: String): String? {
+    val clean = buildToken.trim()
+    if (clean.isEmpty()) return null
+    if (clean.startsWith("b:")) {
+        val buildId = clean.removePrefix("b:").substringBefore(';').trim()
+        if (buildId.isNotEmpty()) return "build $buildId"
+    }
+    return clean.take(28)
 }
 
 /** Compact 1-row summary of the active runtime profile directly below the hero. */

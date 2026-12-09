@@ -325,6 +325,24 @@ class Launcher(
         floodColor: Color = Color(0xFF0B0C0E),
         hostContext: Context? = null,
     ) {
+        if (target is LaunchTarget.Play) {
+            val host = plugins()
+            val managed = host.managedGames.value[target.game.id]
+            val updating =
+                managed != null &&
+                    host.installs.value.any {
+                        !it.isTerminal &&
+                            it.pluginId == managed.pluginId &&
+                            it.sourceGameId == managed.sourceGameId
+                    }
+            if (updating) {
+                messages.show(
+                    string(R.string.msg_launch_blocked_updating, arrayOf(target.game.title)),
+                    Message.Tone.Warn,
+                )
+                return
+            }
+        }
         if (!preparing.compareAndSet(false, true)) return
         val canFlood = sdk.runtime.current != null && sdk.sessions.state.value is SessionState.Idle
         val covered = CompletableDeferred<Unit>()

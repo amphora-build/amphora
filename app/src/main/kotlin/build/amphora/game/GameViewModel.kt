@@ -7,7 +7,12 @@ import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.plugin.SourceGame
+import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.ManagedGameRecord
+import build.amphora.plugins.controlInstall
+import build.amphora.plugins.pluginAction
+import build.amphora.plugins.retryInstall
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
@@ -40,6 +45,17 @@ sealed interface GameLookup {
     data object Missing : GameLookup
 
     data class Found(val game: Game) : GameLookup
+}
+
+/** Status of an on-demand update check against the owning game-source plugin. */
+sealed interface SourceUpdateState {
+    data object Idle : SourceUpdateState
+
+    data object Checking : SourceUpdateState
+
+    data class Loaded(val remote: SourceGame) : SourceUpdateState
+
+    data class Failed(val message: String) : SourceUpdateState
 }
 
 /** The launch preview, which needs the runtime. */
@@ -75,6 +91,31 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             .map { it[id] }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), graph.plugins.managedGames.value[id])
+
+    /** Active non-terminal update/verify transfer for this game, if any. */
+    val activeInstall: StateFlow<ActiveInstall?> =
+        combine(managed, graph.plugins.installs) { record, installs ->
+            if (record == null) {
+                null
+            } else {
+                installs.firstOrNull {
+                    !it.isTerminal &&
+                        it.pluginId == record.pluginId &&
+                        it.sourceGameId == record.sourceGameId
+                }
+            }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Display name of the owning game-source plugin, when available. */
+    val sourceName: StateFlow<String?> =
+        combine(managed, graph.plugins.plugins) { record, plugins ->
+            record?.let { r -> plugins.firstOrNull { it.pluginId == r.pluginId }?.displayName ?: r.pluginId }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _sourceUpdate = MutableStateFlow<SourceUpdateState>(SourceUpdateState.Idle)
+    val sourceUpdate: StateFlow<SourceUpdateState> = _sourceUpdate.asStateFlow()
 
     val runtimeReady: StateFlow<Boolean> =
         sdk.runtime.state
@@ -301,6 +342,52 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             }
         }
     }
+
+    fun checkForUpdates() {
+        val record = managed.value ?: return
+        if (_sourceUpdate.value is SourceUpdateState.Checking) return
+        _sourceUpdate.value = SourceUpdateState.Checking
+        viewModelScope.launch {
+            try {
+                val pluginSession = graph.plugins.connect(record.pluginId)
+                val remote = pluginSession?.getGame(record.sourceGameId)
+                _sourceUpdate.value =
+                    when {
+                        pluginSession == null ->
+                            SourceUpdateState.Failed(graph.string(R.string.game_source_unavailable))
+                        remote != null -> SourceUpdateState.Loaded(remote)
+                        else -> SourceUpdateState.Failed(graph.string(R.string.catalog_game_gone))
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _sourceUpdate.value = SourceUpdateState.Failed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun startSourceAction(variantId: String, verify: Boolean) {
+        val record = managed.value ?: return
+        val title = (game.value as? GameLookup.Found)?.game?.title ?: record.sourceGameId
+        val live = (session.value as? SessionState.Live)?.session
+        if (live?.gameId == id || session.value is SessionState.Launching) {
+            graph.messages.show(graph.string(R.string.msg_update_blocked_running, title), Message.Tone.Warn)
+            return
+        }
+        graph.pluginAction(graph.string(R.string.msg_install_started, title)) {
+            graph.plugins.install(
+                pluginId = record.pluginId,
+                sourceGameId = record.sourceGameId,
+                variantId = variantId,
+                verify = verify,
+                title = title,
+            )
+        }
+    }
+
+    fun controlInstall(install: ActiveInstall, action: Int) = graph.controlInstall(install, action)
+
+    fun retryInstall(install: ActiveInstall) = graph.retryInstall(install)
 
     fun resume() = graph.launcher.resume()
 

@@ -582,6 +582,17 @@
     <string name="game_uninstall_dialog_title">卸载「%1$s」？</string>
     <string name="game_uninstall_dialog_body">%1$s 里的所有文件都会删除，游戏时间、设置、前缀和 C:\\users 里的存档也一起删除。游戏来源可以重新安装。</string>
     <string name="msg_game_uninstalled">已卸载「%1$s」</string>
+    <string name="game_source_title">来源与更新</string>
+    <string name="game_source_branch">分支</string>
+    <string name="game_source_build">版本</string>
+    <string name="btn_check_updates">检查更新</string>
+    <string name="btn_check_again">重新检查</string>
+    <string name="game_source_checking">正在从游戏来源检查更新…</string>
+    <string name="game_source_check_failed">检查更新失败：%1$s</string>
+    <string name="game_source_unavailable">所属游戏来源已停用或未安装。</string>
+    <string name="game_blocked_updating">请等待当前更新或校验完成。</string>
+    <string name="msg_launch_blocked_updating">「%1$s」正在更新或校验，请完成后再启动</string>
+    <string name="msg_update_blocked_running">请先结束运行中的会话，再更新或校验「%1$s」</string>
     <string name="system_btn_licenses">开源许可证</string>
     <string name="licenses_title">开源许可证</string>
     <string name="licenses_subtitle">第三方软件与内置运行时组件许可说明</string>

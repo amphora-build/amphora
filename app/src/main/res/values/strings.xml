@@ -611,6 +611,17 @@
     <string name="game_uninstall_dialog_title">Uninstall \"%1$s\"?</string>
     <string name="game_uninstall_dialog_body">Everything in %1$s is deleted, with playtime, settings, prefix, and C:\\users saves. The game source can install it again.</string>
     <string name="msg_game_uninstalled">Uninstalled \"%1$s\"</string>
+    <string name="game_source_title">Source &amp; Updates</string>
+    <string name="game_source_branch">Branch</string>
+    <string name="game_source_build">Build</string>
+    <string name="btn_check_updates">Check Updates</string>
+    <string name="btn_check_again">Check Again</string>
+    <string name="game_source_checking">Checking game source for updates…</string>
+    <string name="game_source_check_failed">Update check failed: %1$s</string>
+    <string name="game_source_unavailable">The owning game source is disabled or not installed.</string>
+    <string name="game_blocked_updating">Wait for the current update or verification to finish.</string>
+    <string name="msg_launch_blocked_updating">Wait for \"%1$s\" to finish updating or verifying before launching</string>
+    <string name="msg_update_blocked_running">End the running session before updating or verifying \"%1$s\"</string>
     <string name="system_btn_licenses">Open-Source Licenses</string>
     <string name="licenses_title">Open-Source Licenses</string>
     <string name="licenses_subtitle">Third-party software and bundled runtime components</string>
