@@ -1,6 +1,6 @@
 # 14 · Mali GPU 适配调研：GDI 修复、PanVK 实测与 Vulkan Wrapper / BCn 评估
 
-日期：2026-12-04（2026-12-09 更新至 `wrapper-bionic v8`、`proton-wine make_vulkan` 32 位尾填充根修与 Phase 2 FTL 自动路由终验）  
+日期：2026-12-04（2026-12-09 更新至 `wrapper-bionic v10`、`proton-wine make_vulkan` 32 位尾填充根修与 Phase 2 FTL 自动路由复测）  
 范围：在**不改变 Adreno 7xx/8xx 走 Turnip 主力路线**的前提下，记录非高通 Mali 设备双轨（PanVK vs Vulkan Wrapper）真机实测、瓶颈定性与最终落地架构。
 
 > [!IMPORTANT]
@@ -114,7 +114,7 @@
 
 ### 3. Phase 2 端到端集成（`amphora-engine` + `amphora :sdk`）
 
-- **`amphora-engine` 打包**：新增 `elements/mesa/wrapper.bst`（当前钉死 `v8` `f44a5a2b7999ca428c254295724cfa0b2ccd22ca`）与 `scripts/wrapper.sh`，随 runtime 打入 `lib/libvulkan_wrapper.so`（仅额外放行 `libhardware.so` 依赖），写入 `amphora-runtime.json` 的 `mesa.vulkanWrapper` / `mesa.wrapperCommit` 与 `ci/lint/check-pins.py` 校验。
+- **`amphora-engine` 打包**：新增 `elements/mesa/wrapper.bst`（当前钉死 `v10` `089dd5fddb1c2bf3a1fb06d2024d30a841423cc7`）与 `scripts/wrapper.sh`，随 runtime 打入 `lib/libvulkan_wrapper.so`（仅额外放行 `libhardware.so` 依赖），写入 `amphora-runtime.json` 的 `mesa.vulkanWrapper` / `mesa.wrapperCommit` 与 `ci/lint/check-pins.py` 校验。
 - **`amphora :sdk` 自动路由与隔离**：
   - `VulkanDriverRouter`：Adreno `700..899` → `libvulkan_freedreno.so`（Turnip）；其余 GPU → 若 runtime 含 `libvulkan_wrapper.so` 则路由至 Wrapper，否则平滑回退 Turnip；`PANVK_ALLOWLIST` 预留且为空。
   - 缓存与 Fossilize 物理隔离：Wrapper 模式下 `EngineEnv` 独立写入 `WRAPPER_CACHE_DIR=<cache>/wrapper`、`MESA_SHADER_CACHE_DIR=<cache>/wrapper-mesa`、`DXVK/VKD3D_SHADER_CACHE_PATH=Z:\...\wrapper-d3d`；`FossilizeReplayer` 透传 `WINE_ANDROID_VULKAN_HAL` 与 `WRAPPER_CACHE_DIR` 并以 `:wrapper` 隔离 `driver.stamp`；`ShaderCacheSync` 下载与上传均切换至 `dxvk3-vkd3d3-wrapper` 云端池，杜绝与 Turnip 互相污染。
@@ -127,6 +127,7 @@
 - **双端修复**：
   1. **`wrapper-bionic v8` (`f44a5a2`)**：在驱动层做通用特性结构体 padding 清零、对齐 `pNext` unlink（剥离软模拟的 `MAP_MEMORY_PLACED` / `PRESENT_*` / `SWAPCHAIN_MAINTENANCE_1` 特征结构体）、不透传已软模拟的 `VK_KHR_map_memory2` 并对扩展去重、修复 `wrapper_instance.c` 扩展计数循环。
   2. **`proton-wine` (`dlls/winevulkan/make_vulkan`)**：在 `Direction.INPUT` 转换函数生成处补齐 `memset(out_ext, 0, sizeof(*out_ext))`，从源头根治。
+- **高通 Y700（Adreno 830 / `vulkan.adreno.so 0.800.72`）Turnip vs `wrapper-bionic v8` 实测对照**：同频平衡档下，纯 DX11 游戏基本打平甚至微超（`Heaven 4.0 High+Tess` `63.0` vs `60.6 FPS` 零花屏、`ULTRAKILL` `97.5` vs `98.8 FPS`、`GravityMark D3D11` `51.0` vs `51.3 FPS`），证明 Wrapper 封装本身几乎零损耗；但在重负载 DX12（`GravityMark D3D12` `38.9` vs `50.7 FPS` `-23.3%`，且报 2 次 `vkd3d_create_compute_pipeline` 失败）与 OpenGL/Zink（`OpenRA` 超时 vs `119.5 FPS`）上 Turnip 仍占绝对优势，再次印证 **Adreno 7xx/8xx 必须继续默认走 Turnip**。
 
 #### 4.2 Phase 2 零配置自动路由 FTL 实测结果（`mali-wrapper-v8-phase2-20261209-000838`）
 
@@ -137,6 +138,46 @@
 | **Pixel 9** (`tokay`) | Mali-G715 / API 36 | ✅ 全命中 | ✅ `1.42 MB` (`1,423,041 B`) | **79.6s → 70.7s (-11%)**（65.1 / 41.3 FPS） | **PASS · 51.7 FPS**（953f，p50 **17.18 ms**，p95 **30.53 ms**） | FAIL（`0 frames in 45s`） |
 | **Galaxy Tab S10+** (`gts10pwifi`) | Immortalis-G720 / API 36 | 测试夹具未进入前台早退（`launchMainActivity` 15s 超时，非驱动问题） | — | — | — | — |
 
-- **验收结论与遗留项**：
-  1. **Phase 2 零配置自动路由与缓存隔离已验证闭环**：3/3 进入测试的 Mali 机型无需任何手动覆盖即命中 `libvulkan_wrapper.so`、独立缓存目录与 `-wrapper` 云端池隔离；持久化 `VkPipelineCache` 在二次启动将 `wallToWorld` 缩短 **11%–68%**，Pixel 9 在 `720p Low` 跑出 **51.7 FPS（p95 30.5 ms）**。
-  2. **遗留待查**：`openra-x64`（OpenGL/Zink + .NET/Mono 路径）在自动路由配置下 3/3 录得 `0 frames in 45s`，需单开排查 `wrapper-mesa` / Zink 初始化日志；另 `gts10pwifi` 平板端需在测试夹具中补齐解锁/前台拉起逻辑。
+- **验收结论、画面复核与遗留项**：
+  1. **Phase 2 零配置自动路由与缓存隔离已验证闭环**：3/3 进入测试的 Mali 机型无需任何手动覆盖即命中 `libvulkan_wrapper.so`、`Support.Untested`、独立缓存目录与 `-wrapper` 云端池隔离；持久化 `VkPipelineCache` 在二次启动将 `wallToWorld` 缩短 **11%–68%**（`a35x` `-55%`、`manaus` `-68%`）。
+  2. **截图画面复核（关键区分高低端 Mali）**：
+     - **Pixel 9 (`Mali-G715`, Vk 1.4.305)** `Heaven 720p Low` 跑出 **51.7 FPS（953 帧，p50 17.18 ms，p95 30.53 ms，HUD 53 FPS）**，截图确认 3D 纹理、天空、阴影、飞艇完全清晰、**零花屏**（连同 `v4` 实测 `Immortalis-G720` 21.0 FPS 零花屏，说明旗舰 Valhall/5th-Gen Mali 已具备真实可玩画质）。
+     - **中低端 Mali (`Mali-G68` / `Mali-G610 MC3`)**：虽零崩溃、零 OOM 且 `720p Low` 可达 `16.4–17.3 FPS`，但截图复核显示两者真实 3D 建筑与地形均呈**纯灰雾剪影**（HUD/天空/烟雾正常，3D 纹理疑似在旧版 Mali 驱动的 BCn 软解或采样路径上缺失；同时纠偏：`v4` 中 `a35x` 录得的 `55.7 FPS` 实为 2D `LOADING ...` 界面帧率）。这也印证了将非 Adreno 设备标为 `Support.Untested` 而非全量承诺的合理性。
+  3. **遗留待查**：`openra-x64`（.NET 6 + OpenGL/Zink）在 `v8` 下于 Mali 与高通 Wrapper 模式均失败（已在下方 `v9` 定位并根治）；另 `gts10pwifi` 平板端需在测试夹具中补齐解锁/前台拉起逻辑。
+
+### 5. 2026-12-09：`wrapper-bionic v9` 根治 OpenRA/Zink 挂死与 CPU BCn 映射/Staging 缺陷
+
+- **Commit / CI**：`amphora-build/wrapper-bionic` `309087f2350290cb89d23ae02a5c3ca056b08086`（CI `#48213761617` 全绿，Gate #5 校验通过，产物体积 `3,508,984 B`），`amphora-engine/elements/mesa/wrapper.bst` 已同步更新。
+- **Bug 1（OpenRA / Mesa 26 Zink 100% CPU 挂死）**：
+  - **根因**：经 Y700 实机 `WINEDEBUG=+vulkan,+seh`、`simpleperf` 与 `libgallium_wgl.dll` / `ntdll.dll` 反汇编确证，Mesa 26 Zink（`libgallium_wgl.dll + 0x79C1FC`）在 `vkAllocateCommandBuffers` 返回后无条件调用 `vkSetDebugUtilsObjectNameEXT` 且不做空指针判空；而 `wrapper_instance.c` 强制清零 `supported_instance_extensions->EXT_debug_utils = false`，导致跳空触发 `0xc0000005`，随即在 ARM64EC `OPENGL32.DLL + 0x90DC` 陷入 `RtlVirtualUnwind` 无限展开死循环。
+  - **修复**：在 `wrapper_instance.c` 将 `EXT_debug_utils` 设为 wrapper 自有扩展（永不透传至底层 ICD），并在 `wrapper_device.c` 为全部 8 个 device/cmd/queue `EXT_debug_utils` 入口提供安全 no-op 实现（避免落入 `vk_common_*` 解引用裸驱动句柄）。
+- **Bug 2（中低端 Mali CPU BCn 路径纹理丢失 / 灰雾）**：
+  - **根因**：在无 `bcn_bda` 或等待 GPU BCn shader 编译期间回落到 CPU BCn 路径时，`wrapper_bcn_cpu_copy_regions` / `wrapper_bcn_note_dropped` / `bcn_upload_cached` / `cpu_decode` / `wrapper_bcn_hq_queue` 直接对已被 DXVK 持久映射（`vkMapMemory` 或 `EXT_map_memory_placed`）的 `VkDeviceMemory` 二次调用 `MapMemory`（触发严格 Mali 驱动返回 `VK_ERROR_MEMORY_MAP_FAILED` 静默丢弃纹理上传）并在结束后 `UnmapMemory` 破坏应用映射；同时 `wrapper_UnmapMemory2KHR` 对 placed 分配但走 v1 `MapMemory` 的内存误调 `munmap(NULL, 0)`；`wrapper_bcn_staging_create` 既未调用 `vkGetBufferMemoryRequirements` 对齐尺寸/校验 `memoryTypeBits`，也未优先 `HOST_COHERENT_BIT` 或在非一致内存上执行 `vkFlushMappedMemoryRanges`。
+  - **修复**：在 `wrapper_device_memory.c` 统一追踪 `EXT_map_memory_placed` 与 `vkMapMemory`/`vkMapMemory2KHR` 活跃映射并提供 `wrapper_buffer_cpu_map_locked` / `wrapper_buffer_cpu_unmap_locked` 复用已有映射；重写 `wrapper_bcn_staging_create` 严格遵守内存需求并补齐 non-coherent flush；清理 `wrapper_bcdec.c` / `wrapper_bcn_cache.c` / `wrapper_bcn_gpu.c` / `wrapper_device.c` 残留的 `/data/data/app.gamenative/...` 缓存硬编码路径。
+- **Y700 真机验证（`HA262AAH`，测后已还原原生 Turnip `SHA256 match=YES`）**：
+  - **OpenRA (`RedAlert.exe`)**：从 `v8` 的 `0 FPS` 挂死恢复为 **`119.5–119.9 FPS`（1,537 帧，p50 8.29 ms，1% low 66.1 FPS）**，完整加载 `SpriteFonts` / `LoadMaps`，零异常、零挂死。（注：在高通闭源 `AdrenoVK-0` 下因 QGLC 编译器自身拒绝 Zink `TEXCOORD5_o_loc7_comp1` varying component 打包导致画面黑屏；线上高通默认走 Turnip 正常，Mali 侧在 `ftl-stock-v2` 已证实可正常编译 Zink 着色器，待 FTL Mali 复测确认 `v9` 端到端出图。）
+  - **ULTRAKILL 强制 CPU BCn 路径**（`WRAPPER_EMULATE_BCN=2` + `WRAPPER_BCN_FORCE_CPU=1` + `WRAPPER_LOG_LEVEL=error`）：**`98.0 FPS`（2,136 帧，p50 8.66 ms）**，截图确认片头终端 UI 与 CRT 扫描线渲染清晰，**0 条** `Failed to map` / staging 报错。
+- **后续候选（`v10`）**：已于下节完成审阅合入与 FTL 真机复测。
+
+### 6. 2026-12-09：`wrapper-bionic v10` 吸收上游通用修复与 Mali FTL 复测（OpenRA 58.3 FPS 通关）
+
+- **Commit / CI**：`amphora-build/wrapper-bionic` `089dd5fddb1c2bf3a1fb06d2024d30a841423cc7`（CI `#48272955868` 一次性全绿，Gate #5 校验通过，产物 `3,509,704 B`），`amphora-engine/elements/mesa/wrapper.bst` 已同步钉死。
+- **审阅并吸收的上游 `GameNative/mesa` 通用修复（剔除全部单游戏 hack 与 stderr 诊断噪声；`#21` 经核对已存在于基线）**：
+  1. **`#45`**：`wrapper_CreateImage` 对模拟 BCn 纹理保留 `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT`，保障 DX11 typeless UNORM/sRGB 视图合法。
+  2. **`#61`**：`wrapper_bcn_staging_submit` 提交前统一 flush 并立即 `UnmapMemory` 临时 staging 缓冲；`wsi_common.c` 使用 `MAX2(reqs.size, info->linear_size)` 替代硬断言。
+  3. **`#39`**：`VK_DRIVER_ID_ARM_PROPRIETARY` 保留 Mali 原生 `subgroupSupportedOperations` / `subgroupSupportedStages`，解除 vkd3d-proton WaveOps / SM 6.0+ 限制。
+  4. **`#63`（通用化）**：对原生 Vulkan 1.3+ Mali（`maxBoundDescriptorSets < 8`）运行 vkd3d 时直接开启 descriptor set folding，不再强依赖 `emulate_vulkan13`。
+  5. **`#41`**：基于 `base_supported_features.maintenance4` 门控 3 个 `GetDevice*MemoryRequirements` 入口，防止老 Mali 上触发 Android Loader 1.3 空桩崩溃。
+  6. **`#72` + `#71`**：`CreateDevice` 剥离 `VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO`；高通闭源 Adreno 启用 present fence 同步避开 `WSI_MEMORY_SIGNAL_SUBMIT_INFO_MESA`。
+  7. **`#24` + `#76/#77`**：`wrapper_AllocateMemory` 拦截越界 `memoryTypeIndex`；实例/设备扩展严格按底层支持过滤并去重。
+- **3-Mali FTL Phase 2 复测结果（`mali-wrapper-v10-phase2-20261209-174108`，零配置自动路由）**：
+
+| 设备 | GPU / API | `Heaven High` 冷→热 `wallToWorld`（vs `v8`） | `Heaven 720p Low`（vs `v8`） | `OpenRA x64 (45s)`（vs `v8`） | 截图质检结论 |
+|---|---|---|---|---|---|
+| **Pixel 9** (`tokay`) | Mali-G715 / API 36 (Vk 1.4.305) | **82.5s → 33.1s (-60%)**（`v8` 为 `79.6s → 70.7s -11%`，热启提速 **2.1×**） | **PASS · 46.9 FPS**（940f，p50 18.56 ms，HUD `47 FPS`） | **PASS · 58.3 FPS**（808f，p50 **16.76 ms**，1% low 23.5 FPS；`v8` 为 0 帧挂死） | ✅ Heaven 3D 纹理/阴影/飞艇全清晰；✅ OpenRA 暗底纹与 `Install Content` 红框 UI 清晰完整 |
+| **Galaxy A35** (`a35x`) | Mali-G68 / API 36 | **39.8s → 18.3s (-54%)**（冷启 `8.8 FPS`） | **PASS · 18.1 FPS**（297f，+10%，HUD `16`） | FAIL（跨过挂死，弹出 OpenRA 托管 `Fatal Error`） | ⚠️ Heaven 仍为灰雾剪影；OpenRA 需排查旧 Valhall 上 Zink 缺失 GL 3.2+ 特性 |
+| **Moto Edge 40 Neo** (`manaus`) | Mali-G610 MC3 / API 34 (Vk 1.1.177) | **51.6s → 17.6s (-66%)**（23.7 → 25.1 FPS） | **PASS · 19.0 FPS**（327f，+10%，HUD `18`） | FAIL（跨过挂死，弹出 OpenRA 托管 `Fatal Error`） | ⚠️ Heaven 仍为灰雾剪影；同上，属旧 Valhall G68/G610 驱动特性差距 |
+
+- **里程碑结论**：
+  1. **旗舰 Mali（`Mali-G715` / `Immortalis-G720`）端到端闭环**：`v9` 的 `EXT_debug_utils` 修复使 Pixel 9 `OpenRA` 从 0 帧挂死跃升至 **58.3 FPS 完整出图**；`v9` 清理 `app.gamenative` 硬编码路径后，BCn ASTC 磁盘缓存首次在 Amphora `WRAPPER_CACHE_DIR` 生效，使 Pixel 9 `Heaven High` 热启动加载耗时从 `70.7s` 骤降至 **`33.1s`（-60%）**。
+  2. **中低端旧 Valhall Mali（`Mali-G68` / `Mali-G610`）**：性能继续提升 ~10% 且零崩溃/零挂死，但 Heaven 3D 灰雾已排除 `MapMemory` / staging flush / `MUTABLE_FORMAT` 三大原因，基本锁定为旧版 Valhall 驱动对特定 ASTC/shader 路径的兼容性问题（后续可单开 `WRAPPER_BCN_ASTC=0` 对照实验定位），当前保持 `Support.Untested` 分级提示策略最稳妥。
