@@ -113,7 +113,10 @@ class PluginTckSuite {
             "Unknown capability bits",
             0,
             info.capabilities and
-                (Capability.CATALOG or Capability.INSTALL or Capability.SEARCH or Capability.FEEDS).inv(),
+                (
+                    Capability.CATALOG or Capability.INSTALL or Capability.SEARCH or Capability.FEEDS or
+                        Capability.LAUNCH_PREPARE
+                    ).inv(),
         )
         assertTrue(info.state == PluginInfo.STATE_READY || info.state == PluginInfo.STATE_NEEDS_SETUP)
         if (info.state ==
