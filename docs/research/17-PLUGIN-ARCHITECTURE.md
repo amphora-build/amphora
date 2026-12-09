@@ -447,10 +447,11 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
 
 - **`LAUNCH_PREPARE` / `RUNTIME_HELPER`（`capabilities |= 32`）**：`LaunchContribution prepareLaunch(in LaunchRequest req)`（同步 ≤ 10 s）。允许插件按需提供：
   - 静态/瞬时 `args[]`（日志默认打码）与 `workingDirRel`；
-  - **非引擎保护的业务 `env`**（复用 `:sdk` `EffectiveConfig` 的引擎保护名单自动过滤，绝不覆盖 `WINEPREFIX` / `LD_LIBRARY_PATH` / `WINE_COW_STORE` 等核心键）；
-  - **声明式注册表片段**（由宿主通过无界面 `regedit /S` 写入前缀，限定在游戏与商店子树，排除 `Software\Wine` 与 OS 核心键）；
+  - **非引擎保护的业务 `env`**（复用 `:sdk` `EffectiveConfig` 的无条件引擎保留集——屏蔽 `LD_*` / `VK_*` / `WINE_ANDROID_*` / `GST_*` / `WRAPPER_*` / `ANDROID_*` 及核心路径/加载器精确键，同时放行 `SteamAppId` / `DXVK_HUD` / `PROTON_USE_WINED3D` 等业务/游戏开关；`:plugin-host` 侧额外强制键名正则 `^[A-Za-z_][A-Za-z0-9_]*$`、无 NUL、单值 ≤ 32 KiB、总数 ≤ 64）；
+  - **声明式注册表片段**（由宿主通过纯 Kotlin `WineRegistry.applyLaunchEntries()` 写入前缀，限定在游戏与商店子树，排除 `Software\Wine` 与 OS 核心键）；
   - **受控辅助运行时与启动包装器**（如只读共享辅件目录或经 `FileBroker` 提供的 helper exe/DLL，例如社区插件在用户设备上拉取的官方 `steamclient(64).dll` + `dockhost.exe` 或其他运行期桥接件）；
-  - **一次性只读 fd / `memfd` 凭据交接**（仅在用户启用该运行期能力后直交 `:wine` 内存，阅后即焚、永不进日志与磁盘）。
+  - **一次性只读 fd / `memfd` 凭据交接**（目标态：仅在用户启用该运行期能力后直交 `:wine` 内存，阅后即焚、永不进日志与磁盘；注：早期 `depotcore` `dockhost` 过渡期暂通过临时 `sessionDir/auth.bin` 交接并在宿主 `cleanupLaunch` 清理，受插件侧双向宿主授权保护，中期迁移至 PFD/memfd）；
+  - **插件侧双向宿主授权（伴生安全建议）**：`exported="true"` 且持有账号/凭据的插件（如 `depotcore`）应对除 `onHandshake` 外的全部 Binder 接口校验调用方 UID（按 `(packageName, certSha256)` 持久用户授权表 + `hasSigningCertificate(..., SHA256)` + 同签名者自动信任，共享 UID 要求全部包均已授权；未授权握手返回 `STATE_NEEDS_SETUP` 且不暴露 `accountName`）。
   配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
 - **`CLOUD_SYNC`（`capabilities |= 16`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
 - **`REDIST_HINTS`（`capabilities |= 64`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。

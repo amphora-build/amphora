@@ -2,9 +2,9 @@
 
 > 只记当前状态和可复现的证据；决策和理由在 [`research/12-REWRITE-DESIGN.md`](research/12-REWRITE-DESIGN.md)。
 
-## 当前状态（2026-12-05）
+## 当前状态（2026-12-09）
 
-- **活跃组织与服务**：`amphora-build`（`amphora`、`amphora-engine`、`proton-wine`、`amphora-cache`、`buildstream-sdk`；`amphora-dev` 已作为竞赛提交快照冻结只读）。云着色器服务 `https://cache.amphora.build`（Ed25519 签名 `keyId=amphora-cache-2026-12`，线上 14 个签名池）。
+- **活跃组织与服务**：`amphora-build`（`amphora`、`amphora-engine`、`proton-wine`、`amphora-cache`、`buildstream-sdk`、`amphora-plugin-itch`、`wrapper-bionic`、`panvk-bionic`；平级独立仓库 `depotcore`；`amphora-dev` 已作为竞赛提交快照冻结只读）。云着色器服务 `https://cache.amphora.build`（Ed25519 签名 `keyId=amphora-cache-2026-12`，线上 14 个签名池）。
 - **当前配方**：`2026.12-m3.23`（`amphora-wine-11.0-afd35da0e8a2-fex-727948a-gfx-9c31f774`，`.tar.xz` 82.3 MiB / 1,801 文件 / sha256 `fef4661c…`，`WineDriver` 迁至 `build.amphora` + `wine_pointer_event` + 上游 `iphlpapi` DNS 修复；Y700 纯净 `m3.23` 冒烟 `hello64/32`、`vk-arm64/x64/x86`、`aio64-dx11`、`aio32-dx9`、`dns64/32`、`input64`、`maps` 零 `libandroid.so` **11/11 PASS**，48 s；前版 `2026.12-m3.22` 已过 41/41 + 4-GPU FTL 全矩阵）。
 - **纯净 `m3.22` 云端真机回归（FTL）**：
   - `20261205-070847-single`：**Galaxy S25 Ultra**（`pa3q`/API 36，A830）与 **Galaxy S24**（`e1q`/API 34，A750）零旁加载（`sideloaded=False`，`1801 files verified`），`hello64`/`hello32`/`vk-arm64`/`vk-x64`/`vk-x86`/`vk-x64-window`/`heaven-dx11` **7/7 全绿**，退出会话正确返回 `MainActivity` 完成全 UI 巡检（`2/2 PASS`，验证了 `SessionActivity` 去 `FLAG_ACTIVITY_CLEAR_TASK` 修复）。
@@ -50,7 +50,14 @@
   - **未购商店条目分离与双插件对齐**：`SourceGame.aidl` 追加 `owned` / `priceLabel`（`d331209`），`:app` 分区展示未购商店条目并新增 `PluginArtworkCache`；`amphora-plugin-itch` 同步适配 `owned` / `priceLabel`（JVM 单测 + Lint + Debug/Release 构建全绿，Y700 `build.amphora.plugin.itch` TCK **7/7 PASS，5.35 s**）；`:plugin-tck` 同步按 `owned` 过滤可安装目标。
   - **独立 Steam 插件（初版 `amphora-plugin-steam`，现独立仓库 `~/co/github/depotcore` / `io.github.depotcore.amphora`）**：已演进为 `:depotcore-core` + `:depotcore-steam` + companion `:app`，实现扫码/密码登录、Keystore 凭证库、PICS 缓存、8× 并发断点续传下载器、SteamPipe 503 冷却重试、F2P 自动领库与 `owned` / `priceLabel`。Y700 直连 Steam 实机 TCK **6/7 PASS**（发现/握手/目录分页/封面管道/错误处理 5/5 16.33 s + 真实 CDN `Fallout Shelter` `PAUSE`/`RESUME`/`CANCEL`/Broker 吊销 7.11 s；此前亦完成 `Fallout Shelter` `588430` 773 MB / 300 文件完整下载落盘 `STATUS_DONE`）。
   - **P2 安全加固与 ABI 守门**：新增 `PluginSecurityFuzzTest`（路径穿越、符号链接逃逸、大小写碰撞、目录名防碰撞、证书篡改），首跑抓出并修复 `SandboxPath.checkInside()` 遇到悬空符号链接因 `File.canonicalFile` 退回词法路径导致误放行的缺陷（`:plugin-host` **46/46** 单测全绿）；`PluginHostEndToEndTest` 增补真实 `PackageManager.hasSigningCertificate()` 签名变更自动禁用/拒绑/重启用恢复测试（Y700 **2/2 PASS，9.45 s**）；新增 `tools/check-plugin-api.sh` 与 `tools/plugin-api-surface.sha256`（39 类 / 300 成员，`sha256:dc5bdf15…`）接入 `.github/workflows/android.yml`，与 `tools/check-sdk-api.sh` 并行守门。
-- **待本地真机补测项**：实体手柄外设、触摸软键盘与拼音输入（Y700 纯净 `m3.22` 41/41 与拔电四档瓦数均已闭环）。
+- **2026-12-07 ~ 12-09 交付基建、Protocol v1.1、Mali 自动路由与四模块深度审计收口**：
+  - **主仓交付与稳定性**：落地 Release 签名与发版流（`.github/workflows/release.yml`）、存档备份引擎 `GameBackup`（`amphora-backup-v1`，含 4 GiB 解压上限 / 格式边界 / 落盘前空闲复核）、纯手柄聚焦与 ES-DE 外部启动 `ExternalLaunch`（防重放 + `canonicalPath` 匹配 + 未注册路径应用内防覆盖确认框 + `missingComponent` 检查）、`SessionHints` 诊断引导，以及瘦前缀重建用户文件保留 `PrefixCarryFiles`（含提交中断/双 rename 失败前滚保护与 `reset`/`delete` 清理 `.staging-<id>`）。
+  - **Plugin Protocol v1.1 与 `:sdk` 演进**：`:plugin-api` 严格只追加升级至 v1.1（`Capability.LAUNCH_PREPARE = 32`、`prepareLaunch` / `notifySessionEnded`），`:sdk` 新增 `LaunchExtras` / 白名单注册表补丁 / 日志脱敏，并接入三级零配置 GPU 自动路由 `VulkanDriverRouter`（Adreno 7xx/8xx 走 Turnip、非高通 GPU 自动走内置 `libvulkan_wrapper.so` 且独立隔离磁盘缓存与 `-wrapper` 云端池，详见 [`14-MALI-GPU-EVALUATION.md`](research/14-MALI-GPU-EVALUATION.md)）；`amphora-engine` 同步合入 `wrapper.bst` 与 H6 `libandroid.so` 静态扫描门禁，`proton-wine` `c3440147ce2` 源头根修 32-bit `make_vulkan` INPUT 扩展结构体尾填充清零。
+  - **四模块深度审计 + Devin Opus 5.5 High 交叉核验（第一批已落地，504/504 SDK 单测 + 全量 Lint/ABI 绿灯）**：
+    - `amphora`（`150802e`、`ada1b35`）：`SessionController.observe()` 结案整体包进 `NonCancellable` 杜绝取消导致重复计入游玩时长；`SessionHost.exit()` 去掉提前 280 ms 放锁并加 `exiting` 幂等与单调 `stage()` 防止重启误杀与状态回退；`EffectiveConfig` 补齐无条件引擎保留 env 集（拦截 `LD_*`/`VK_*`/`WRAPPER_*` 等而不误杀 `DXVK_HUD`/`PROTON_USE_WINED3D`/`SteamAppId`）并在 `PluginHost` 做键名正则/体积/条数校验防 `=`/NUL 崩 `:wine`；`ShaderCacheSync` 清洗非 ASCII `X-Amphora-Exe`/`Device`/`Runtime` 请求头且客户端参数错误不触发全局熔断；`PluginHost` 在 `mutex` 内拒绝重复 `installId` 防跨插件撞车。
+    - `depotcore`（`c93a4e2`、`35983ac`）：修复 P0 漏洞 **DC-1**——新增 `HostApprovals` 按 `(packageName, certSha256)` 持久授权表 + 同签名者自动信任 + 共享 UID 全包复核 + `SteamSetupActivity` 授权/撤销 UI，守门除 `onHandshake` 外全部 Binder 接口；修复单块快路径与异常 `.part` 未截断问题，及 `SteamAppInfoParser` `depotfromapp` 共享 `visitedApps` 吞第 2+ 个 depot 的缺陷。
+    - **已知偏离与后续审计批次**：① **N3 偏离记录**：`depotcore` `ONLINE_DOCKHOST` 模式当前仍将一次性 `auth.bin` 暂写至 Amphora 临时 `sessionDir`（待 `dockhost` 打开删除或会话结束清树），与 `17 §1-9④` 理想态（一次性 `ParcelFileDescriptor`/memfd 零落盘）有短期偏离，已在 DC-1 宿主授权闸门收口后记入中期协议演进项；② **待落地批次**：第二批 P1 并发加固（`:plugin-host` 按插件拆细粒度锁与 `HostInstallCallback` 仅合并 Progress、未复核 P1 复核）与第三批 `proton-wine` C 补丁（**N2** `ioctl_set_cursor` 大尺寸光标 `EMSGSIZE` 误杀进程、`present.c` 锁外收 AHB、`bus_android.c` 错误路径先解锁再销毁、`dequeueBuffer` NULL 检查顺序与 FD 回收，随下次发 runtime 一并 `smoke.sh full` 回归）。
+- **待本地真机补测项**：实体手柄外设、触摸软键盘与拼音输入、`depotcore` 首次宿主授权弹框与 Fallout Shelter 双模式复测（Y700 纯净 `m3.22` 41/41 与拔电四档瓦数均已闭环）。
 
 ## 里程碑 1：Bionic 构建 + 出画（完成，2026-11-15 更新）
 
