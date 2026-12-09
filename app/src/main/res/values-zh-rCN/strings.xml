@@ -593,6 +593,12 @@
     <string name="game_blocked_updating">请等待当前更新或校验完成。</string>
     <string name="msg_launch_blocked_updating">「%1$s」正在更新或校验，请完成后再启动</string>
     <string name="msg_update_blocked_running">请先结束运行中的会话，再更新或校验「%1$s」</string>
+    <string name="downloads_sheet_title">下载管理</string>
+    <string name="downloads_readout_current">当前速度</string>
+    <string name="downloads_readout_peak">峰值速度</string>
+    <string name="downloads_readout_total">总进度</string>
+    <string name="downloads_section_active">进行中</string>
+    <string name="downloads_section_finished">已完成</string>
     <string name="system_btn_licenses">开源许可证</string>
     <string name="licenses_title">开源许可证</string>
     <string name="licenses_subtitle">第三方软件与内置运行时组件许可说明</string>

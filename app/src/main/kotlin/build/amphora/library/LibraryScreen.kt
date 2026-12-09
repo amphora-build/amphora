@@ -90,7 +90,8 @@ import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.plugin.host.TrustStatus
-import build.amphora.plugins.CollapsibleInstallsPanel
+import build.amphora.plugins.DownloadsSideSheet
+import build.amphora.plugins.DownloadsSummaryBar
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.retryInstall
 import build.amphora.sdk.container.PrefixInfo
@@ -150,12 +151,13 @@ fun LibraryScreen(
     val activeInstalls by graph.plugins.installs.collectAsStateWithLifecycle()
     val enabledPlugins = remember(plugins) { plugins.filter { it.trust == TrustStatus.Enabled } }
     val pluginNames = remember(plugins) { plugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } } }
+    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var hasNotifications by remember { mutableStateOf(hasNotificationPermission(context)) }
     var notifDismissed by rememberSaveable { mutableStateOf(false) }
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
-    var installsExpanded by rememberSaveable { mutableStateOf(false) }
+    var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var addMenuOpen by remember { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -293,19 +295,14 @@ fun LibraryScreen(
         ) { layout ->
             if (activeInstalls.isNotEmpty()) {
                 item(key = "plugin-installs", contentType = "installs") {
-                    CollapsibleInstallsPanel(
+                    DownloadsSummaryBar(
                         installs = activeInstalls,
-                        expanded = installsExpanded,
-                        onToggle = { installsExpanded = !installsExpanded },
                         titleOf = { install ->
                             install.title
                                 ?: games.orEmpty().firstOrNull { it.id == install.gameId }?.title
                                 ?: install.sourceGameId
                         },
-                        sourceOf = { install -> pluginNames[install.pluginId] ?: install.pluginId },
-                        onControl = { install, action -> graph.controlInstall(install, action) },
-                        onRetry = { install -> graph.retryInstall(install) },
-                        onOpenGame = onOpenGame,
+                        onOpenSheet = { downloadsSheetOpen = true },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -534,6 +531,23 @@ fun LibraryScreen(
                 }
             }
         }
+
+        DownloadsSideSheet(
+            visible = downloadsSheetOpen,
+            installs = activeInstalls,
+            telemetry = downloadTelemetry,
+            titleOf = { install ->
+                install.title
+                    ?: games.orEmpty().firstOrNull { it.id == install.gameId }?.title
+                    ?: install.sourceGameId
+            },
+            sourceOf = { install -> pluginNames[install.pluginId] ?: install.pluginId },
+            onControl = { install, action -> graph.controlInstall(install, action) },
+            onRetry = { install -> graph.retryInstall(install) },
+            onOpenGame = onOpenGame,
+            onDismiss = { downloadsSheetOpen = false },
+            width = if (Amphora.compact) null else 440.dp,
+        )
     }
 }
 

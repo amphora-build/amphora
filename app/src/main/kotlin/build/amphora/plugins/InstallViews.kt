@@ -1,8 +1,12 @@
 package build.amphora.plugins
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,10 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -24,12 +29,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.plugin.InstallAction
@@ -37,12 +53,15 @@ import build.amphora.plugin.InstallState
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.ui.components.AmphoraButton
+import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
+import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
@@ -119,7 +138,21 @@ fun InstallRow(
         }
         if (!install.isTerminal) {
             Spacer(Modifier.height(10.dp))
-            ProgressTrack(install.fraction, ticks = false, height = 4.dp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ProgressTrack(install.fraction, ticks = false, height = 5.dp, modifier = Modifier.weight(1f))
+                install.fraction?.let { frac ->
+                    Text(
+                        "${(frac * 100).toInt()}%",
+                        style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -210,80 +243,288 @@ fun InstallRow(
 }
 
 /**
- * Collapsible live downloads bar shared by the Library home screen and each source page so active
- * installs remain visible and controllable even after navigating back to the Library.
+ * Fixed-height live downloads summary bar shared by the Library home screen and each source page.
+ * Tapping opens [DownloadsSideSheet] as an overlay so the underlying page never shifts or jumps.
  */
 @Composable
-fun CollapsibleInstallsPanel(
+fun DownloadsSummaryBar(
     installs: List<ActiveInstall>,
-    expanded: Boolean,
-    onToggle: () -> Unit,
     titleOf: (ActiveInstall) -> String,
-    sourceOf: (ActiveInstall) -> String,
-    onControl: (ActiveInstall, Int) -> Unit,
-    onRetry: (ActiveInstall) -> Unit,
-    onOpenGame: (String) -> Unit,
+    onOpenSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
     val running = installs.firstOrNull { !it.isTerminal } ?: installs.first()
     val activeCount = installs.count { !it.isTerminal }
-    val percent = running.fraction?.let { "${(it * 100).toInt()}%" }
+    val fraction = running.fraction
+    val percent = fraction?.let { "${(it * 100).toInt()}%" }
     val speed = running.speedBps.takeIf { it > 0 }?.let(Formats::rate)
-    Panel(modifier.fillMaxWidth(), contentPadding = PaddingValues(if (expanded) 8.dp else 0.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StatusDot(
-                tone = if (activeCount > 0) Tone.Accent else Tone.Ok,
-                pulse = activeCount > 0,
-                size = 7.dp,
-            )
-            Text(
-                titleOf(running),
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val meta = listOfNotNull(
-                if (activeCount > 1) {
-                    pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
-                } else {
-                    null
-                },
-                percent,
-                speed,
-            ).joinToString(" · ")
-            if (meta.isNotEmpty()) {
-                Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
-            }
-            Icon(
-                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        if (expanded) {
-            Hairline()
-            installs.forEachIndexed { index, install ->
-                if (index > 0) Hairline()
-                InstallRow(
-                    install = install,
-                    title = titleOf(install),
-                    source = sourceOf(install),
-                    onControl = { onControl(install, it) },
-                    onRetry = { onRetry(install) },
-                    onOpenGame = onOpenGame,
+    Panel(modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clickable(onClick = onOpenSheet)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StatusDot(
+                    tone = if (activeCount > 0) Tone.Accent else Tone.Ok,
+                    pulse = activeCount > 0,
+                    size = 7.dp,
                 )
+                Text(
+                    titleOf(running),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                val meta = listOfNotNull(
+                    if (activeCount > 1) {
+                        pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
+                    } else {
+                        null
+                    },
+                    percent,
+                    speed,
+                ).joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
+                }
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (activeCount > 0) {
+                ProgressTrack(fraction, ticks = false, height = 2.dp)
+            }
+        }
+    }
+}
+
+/**
+ * Steam-style Downloads side sheet with live throughput chart, peak/current readouts, and per-task
+ * controls. Renders as an overlay via [AmphoraSideSheet] so expanding never shifts the underlying page.
+ */
+@Composable
+fun DownloadsSideSheet(
+    visible: Boolean,
+    installs: List<ActiveInstall>,
+    telemetry: DownloadTelemetry,
+    titleOf: (ActiveInstall) -> String,
+    sourceOf: (ActiveInstall) -> String,
+    onControl: (ActiveInstall, Int) -> Unit,
+    onRetry: (ActiveInstall) -> Unit,
+    onOpenGame: (String) -> Unit,
+    onDismiss: () -> Unit,
+    width: Dp? = 440.dp,
+) {
+    LaunchedEffect(installs.isEmpty(), visible) {
+        if (visible && installs.isEmpty()) onDismiss()
+    }
+    AmphoraSideSheet(visible = visible && installs.isNotEmpty(), onDismiss = onDismiss, width = width) {
+        val colors = Amphora.colors
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.downloads_sheet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                if (telemetry.activeCount > 0) {
+                    Text(
+                        pluralStringResource(
+                            R.plurals.catalog_installs_active,
+                            telemetry.activeCount,
+                            telemetry.activeCount,
+                        ),
+                        style = Amphora.type.monoSmall,
+                        color = colors.accent,
+                    )
+                }
+            }
+            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onClick = onDismiss)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Hairline()
+        Spacer(Modifier.height(12.dp))
+
+        if (telemetry.activeCount > 0 || telemetry.samplesBps.any { it > 0L }) {
+            DownloadSpeedGraph(telemetry)
+            Spacer(Modifier.height(14.dp))
+        }
+
+        val activeList = installs.filter { !it.isTerminal }
+        val finishedList = installs.filter { it.isTerminal }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (activeList.isNotEmpty()) {
+                SectionHeader(stringResource(R.string.downloads_section_active), tag = "${activeList.size}")
+                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                    activeList.forEachIndexed { idx, install ->
+                        if (idx > 0) Hairline()
+                        InstallRow(
+                            install = install,
+                            title = titleOf(install),
+                            source = sourceOf(install),
+                            onControl = { onControl(install, it) },
+                            onRetry = { onRetry(install) },
+                            onOpenGame = {
+                                onDismiss()
+                                onOpenGame(it)
+                            },
+                        )
+                    }
+                }
+            }
+            if (finishedList.isNotEmpty()) {
+                SectionHeader(stringResource(R.string.downloads_section_finished), tag = "${finishedList.size}")
+                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                    finishedList.forEachIndexed { idx, install ->
+                        if (idx > 0) Hairline()
+                        InstallRow(
+                            install = install,
+                            title = titleOf(install),
+                            source = sourceOf(install),
+                            onControl = { onControl(install, it) },
+                            onRetry = { onRetry(install) },
+                            onOpenGame = {
+                                onDismiss()
+                                onOpenGame(it)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Steam-style live download throughput chart (current, peak, total progress, and 60-sample graph). */
+@Composable
+private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.medium
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceSunken)
+            .border(1.dp, colors.hairline, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Readout(
+                stringResource(R.string.downloads_readout_current),
+                if (telemetry.currentBps > 0L) Formats.rate(telemetry.currentBps) else "0 B/s",
+                tone = if (telemetry.currentBps > 0L) Tone.Accent else Tone.Neutral,
+            )
+            Readout(
+                stringResource(R.string.downloads_readout_peak),
+                if (telemetry.peakBps > 0L) Formats.rate(telemetry.peakBps) else "—",
+            )
+            if (telemetry.bytesTotal > 0L) {
+                Readout(
+                    stringResource(R.string.downloads_readout_total),
+                    "${Formats.bytes(telemetry.bytesDone)} / ${Formats.bytes(telemetry.bytesTotal)}",
+                )
+            }
+        }
+
+        val samples = telemetry.samplesBps
+        val maxScale = (samples.maxOrNull() ?: 0L).coerceAtLeast(telemetry.peakBps).coerceAtLeast(1L)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(84.dp),
+        ) {
+            Canvas(Modifier.fillMaxWidth().height(84.dp)) {
+                val w = size.width
+                val h = size.height
+                // Subtle horizontal reference grid lines (25% / 50% / 75%).
+                for (step in 1..3) {
+                    val y = h * (step / 4f)
+                    drawLine(
+                        color = colors.hairline,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f,
+                    )
+                }
+                if (samples.isEmpty()) return@Canvas
+
+                val slots = 60
+                val barGap = 2.dp.toPx()
+                val slotW = w / slots
+                val barW = (slotW - barGap).coerceAtLeast(1.5f)
+                val offsetIndex = (slots - samples.size).coerceAtLeast(0)
+                val linePath = Path()
+                val fillPath = Path()
+                var firstPoint = true
+                var lastX = 0f
+
+                for (i in samples.indices) {
+                    val frac = (samples[i].toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
+                    val barH = (frac * (h - 6f)).coerceAtLeast(if (samples[i] > 0L) 2f else 0f)
+                    val xLeft = (offsetIndex + i) * slotW
+                    val xCenter = xLeft + barW * 0.5f
+                    val yTop = h - barH
+
+                    if (barH > 0f) {
+                        drawRoundRect(
+                            color = colors.accent.copy(alpha = 0.24f),
+                            topLeft = Offset(xLeft, yTop),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(1.5f, 1.5f),
+                        )
+                    }
+                    if (firstPoint) {
+                        linePath.moveTo(xCenter, yTop)
+                        fillPath.moveTo(xCenter, h)
+                        fillPath.lineTo(xCenter, yTop)
+                        firstPoint = false
+                    } else {
+                        linePath.lineTo(xCenter, yTop)
+                        fillPath.lineTo(xCenter, yTop)
+                    }
+                    lastX = xCenter
+                }
+                if (!firstPoint) {
+                    fillPath.lineTo(lastX, h)
+                    fillPath.close()
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(colors.accent.copy(alpha = 0.22f), colors.accent.copy(alpha = 0.0f)),
+                        ),
+                    )
+                    drawPath(
+                        path = linePath,
+                        color = colors.accent,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
             }
         }
     }

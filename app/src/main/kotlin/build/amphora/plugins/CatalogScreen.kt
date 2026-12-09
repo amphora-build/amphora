@@ -122,11 +122,12 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val plugin by model.plugin.collectAsStateWithLifecycle()
     val installs by model.installs.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
+    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var installsExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
+    var downloadsSheetOpen by rememberSaveable(pluginId) { mutableStateOf(false) }
 
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
@@ -232,10 +233,8 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             val active = installs.installs
             if (active.isNotEmpty()) {
                 item(key = "installs") {
-                    CollapsibleInstallsPanel(
+                    DownloadsSummaryBar(
                         installs = active,
-                        expanded = installsExpanded,
-                        onToggle = { installsExpanded = !installsExpanded },
                         titleOf = { install ->
                             install.title
                                 ?: installs.games.firstOrNull { it.id == install.gameId }?.title
@@ -243,10 +242,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                                 ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
                                 ?: install.sourceGameId
                         },
-                        sourceOf = { name },
-                        onControl = { install, action -> model.control(install, action) },
-                        onRetry = { model.retry(it) },
-                        onOpenGame = onOpenGame,
+                        onOpenSheet = { downloadsSheetOpen = true },
                     )
                 }
             }
@@ -324,6 +320,25 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 onDismiss = model::closeGame,
             )
         }
+
+        DownloadsSideSheet(
+            visible = downloadsSheetOpen && currentDetail == null,
+            installs = installs.installs,
+            telemetry = downloadTelemetry,
+            titleOf = { install ->
+                install.title
+                    ?: installs.games.firstOrNull { it.id == install.gameId }?.title
+                    ?: ui.games.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
+                    ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
+                    ?: install.sourceGameId
+            },
+            sourceOf = { name },
+            onControl = { install, action -> model.control(install, action) },
+            onRetry = { model.retry(it) },
+            onOpenGame = onOpenGame,
+            onDismiss = { downloadsSheetOpen = false },
+            width = if (wideScreen) 440.dp else null,
+        )
     }
 }
 

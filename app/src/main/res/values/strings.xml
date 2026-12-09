@@ -622,6 +622,12 @@
     <string name="game_blocked_updating">Wait for the current update or verification to finish.</string>
     <string name="msg_launch_blocked_updating">Wait for \"%1$s\" to finish updating or verifying before launching</string>
     <string name="msg_update_blocked_running">End the running session before updating or verifying \"%1$s\"</string>
+    <string name="downloads_sheet_title">Downloads</string>
+    <string name="downloads_readout_current">Current</string>
+    <string name="downloads_readout_peak">Peak</string>
+    <string name="downloads_readout_total">Total</string>
+    <string name="downloads_section_active">Active</string>
+    <string name="downloads_section_finished">Completed</string>
     <string name="system_btn_licenses">Open-Source Licenses</string>
     <string name="licenses_title">Open-Source Licenses</string>
     <string name="licenses_subtitle">Third-party software and bundled runtime components</string>

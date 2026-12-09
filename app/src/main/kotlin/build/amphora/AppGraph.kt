@@ -20,6 +20,8 @@ import androidx.core.content.edit
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.host.PluginHost
 import build.amphora.plugin.host.PreparedPluginLaunch
+import build.amphora.plugins.DownloadSpeedTracker
+import build.amphora.plugins.DownloadTelemetry
 import build.amphora.plugins.PluginArtworkCache
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
@@ -71,6 +73,11 @@ class AppGraph(val app: Application) {
     /** Process-wide memory + disk cache for plugin catalog covers. */
     val pluginArtwork: PluginArtworkCache by lazy { PluginArtworkCache(File(app.cacheDir, "plugin-artwork")) }
 
+    private val downloadTracker: DownloadSpeedTracker by lazy { DownloadSpeedTracker(plugins.installs, scope) }
+
+    /** Live aggregate download speed curve and totals shared across screens. */
+    val downloadTelemetry: StateFlow<DownloadTelemetry> get() = downloadTracker.telemetry
+
     private val _pendingExternalAdd = MutableStateFlow<PendingExternalAdd?>(null)
     val pendingExternalAdd: StateFlow<PendingExternalAdd?> = _pendingExternalAdd.asStateFlow()
 
@@ -98,6 +105,7 @@ class AppGraph(val app: Application) {
     fun startPlugins() {
         if (pluginsStarted) return
         pluginsStarted = true
+        downloadTracker.start()
         val filter =
             IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
