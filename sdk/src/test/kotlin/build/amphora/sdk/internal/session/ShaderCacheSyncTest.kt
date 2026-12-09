@@ -1073,4 +1073,40 @@ class ShaderCacheSyncTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun `non-ASCII exe and device names are sanitized without tripping the circuit breaker`() {
+        assertEquals("game.exe", ShaderCacheSync.sanitizeHeaderValue("中文游戏game.exe"))
+        assertNull(ShaderCacheSync.sanitizeHeaderValue("纯中文\u0000\n"))
+        assertEquals("Lenovo TB321FU", ShaderCacheSync.sanitizeHeaderValue("Lenovo\u0007 TB321FU"))
+
+        var receivedExe: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            receivedExe = ex.requestHeaders.getFirst("X-Amphora-Exe")
+            ex.requestBody.use { it.readBytes() }
+            val resp = """{"status":"accepted"}""".toByteArray()
+            ex.sendResponseHeaders(202, resp.size.toLong())
+            ex.responseBody.use { it.write(resp) }
+        }
+        server.start()
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val rt = makeRuntime()
+            val cjkGame = makeGame().copy(exePath = "/sdcard/Games/黑神话/悟空Demo.exe")
+            val cacheDir = tmp.newFolder("cache-cjk")
+            val recordDir = FossilizeReplayer.recordDir(cacheDir).apply { mkdirs() }
+            File(recordDir, "app_cache.1.foz").writeBytes(fakeFoz(4, 192))
+
+            val res = ShaderCacheSync.uploadDelta(baseUrl, "sync", rt, cjkGame, cacheDir, requireUnmetered = false)
+            assertEquals(1, res.uploaded)
+            assertEquals("Demo.exe", receivedExe)
+            assertFalse(
+                "sanitized upload must never trip circuit breaker",
+                File(cacheDir.parentFile, "shader_cloud_circuit.txt").exists(),
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
 }

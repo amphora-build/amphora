@@ -34,6 +34,7 @@ import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -291,10 +292,12 @@ public class SessionController internal constructor(
             withContext(io) {
                 val record = records.read() ?: return@withContext null
                 if (isAlive()) return@withContext record.toLive()
-                val ended = finalizer.finalize(record)
-                records.delete()
-                removeSessionTask()
-                last.value = ended
+                withContext(NonCancellable) {
+                    val ended = finalizer.finalize(record)
+                    records.delete()
+                    removeSessionTask()
+                    last.value = ended
+                }
                 null
             }
         live.value = session

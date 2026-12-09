@@ -189,6 +189,9 @@ internal object SessionHost : WindowTree.Events {
     // Read by writeRecord() and kept @Volatile so R8 cannot eliminate it in release builds.
     @Volatile
     private var sessionLock: SessionLock? = null
+
+    @Volatile
+    private var exiting = false
     private var records: SessionRecords? = null
     private var log: SessionLog? = null
 
@@ -444,6 +447,7 @@ internal object SessionHost : WindowTree.Events {
                     onPhysicalCountChanged = { count -> _ui.update { it?.copy(physicalGamepads = count) } },
                     onMenuChord = ::toggleMenu,
                 ).also { it.start() }
+            if (exiting || _ui.value?.stage == Stage.Ending || _ui.value?.stage == Stage.Failed) return@launch
             stage(Stage.Launch)
 
             val process =
@@ -451,8 +455,15 @@ internal object SessionHost : WindowTree.Events {
                     withContext(Dispatchers.IO) { startWine(spec, ipcSocket) }
                 } catch (e: IOException) {
                     return@launch fail(strings.getString(R.string.amphora_err_start_wine, e.message ?: ""), e)
+                } catch (e: IllegalArgumentException) {
+                    return@launch fail(strings.getString(R.string.amphora_err_start_wine, e.message ?: ""), e)
                 }
+            // Assign wine BEFORE checking Ending so an overlapping end() never leaves an orphan handle.
             wine = process
+            if (exiting || _ui.value?.stage == Stage.Ending) {
+                runCatching { process.destroyForcibly() }
+                return@launch
+            }
             log.line("wine started")
             if (_ui.value?.stage == Stage.Launch) stage(Stage.Desktop)
             val code = withContext(Dispatchers.IO) { process.waitFor() }
@@ -844,6 +855,8 @@ internal object SessionHost : WindowTree.Events {
 
     /** Leaves for good: the driver cannot be started again in this process. */
     fun exit() {
+        if (exiting) return
+        exiting = true
         bootRevealJob?.cancel()
         bootRevealJob = null
         contentSettleJob?.cancel()
@@ -858,8 +871,8 @@ internal object SessionHost : WindowTree.Events {
         network = null
         audio?.release()
         audio = null
-        sessionLock?.close()
-        sessionLock = null
+        // Keep sessionLock held until Process.killProcess(myPid()) so the kernel releases
+        // the POSIX fcntl lock atomically with process death (no 280 ms relaunch race).
         // Stop SessionService synchronously BEFORE finishAndRemoveTask() / killProcess() so
         // AMS clears the service record and does not re-queue onTaskRemoved or restart :wine.
         appContext?.let(SessionService::stop)
@@ -895,11 +908,17 @@ internal object SessionHost : WindowTree.Events {
     }
 
     private fun stage(stage: Stage) {
-        _ui.update { it?.copy(stage = stage) }
+        _ui.update { cur ->
+            if (cur == null) return@update null
+            // Terminal stages are monotonic: a late boot step must never clobber Ending or Failed.
+            if (cur.stage == Stage.Ending) return@update cur
+            if (cur.stage == Stage.Failed && stage != Stage.Ending) return@update cur
+            cur.copy(stage = stage)
+        }
     }
 
     private fun writeRecord(): Job? {
-        if (sessionLock?.isHeld != true) return null
+        if (exiting || sessionLock?.isHeld != true) return null
         val spec = spec ?: return null
         val records = records ?: return null
         val record =

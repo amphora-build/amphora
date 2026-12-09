@@ -1,10 +1,13 @@
 package build.amphora.sdk.internal.session
 
+import build.amphora.sdk.engine.Component
 import build.amphora.sdk.internal.container.WineRegistry
 import build.amphora.sdk.session.LaunchRegistryEntry
 import build.amphora.sdk.session.RegistryHive
 import build.amphora.sdk.settings.ConfigEntry
 import build.amphora.sdk.settings.EffectiveConfig
+import build.amphora.sdk.settings.SettingsCatalog
+import build.amphora.sdk.settings.SettingsResolver
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,5 +119,47 @@ class LaunchExtrasTest {
         assertTrue(content.contains("env PUBLIC_VAR=hello"))
         assertTrue(content.contains("env SECRET_PATH=<redacted>"))
         assertFalse(content.contains("auth.bin"))
+    }
+
+    @Test
+    fun `EffectiveConfig blocks reserved loader and engine dir env vars while allowing game and plugin vars`() {
+        val resolved =
+            SettingsResolver.resolve(
+                SettingsCatalog.all,
+                setOf(Component.Wine, Component.Dxvk),
+                global = emptyMap(),
+                game = null,
+            )
+        val config =
+            EffectiveConfig.build(
+                resolved = resolved,
+                engineEnv = mapOf("WINEPREFIX" to "/prefix"),
+                detectedAppId = null,
+                extraEnv =
+                linkedMapOf(
+                    "LD_PRELOAD" to "/evil/lib.so",
+                    "VK_ICD_FILENAMES" to "/evil/icd.json",
+                    "WRAPPER_CACHE_DIR" to "/evil/cache",
+                    "BAD=KEY" to "1",
+                    "NUL_VAL" to "abc\u0000def",
+                    "SteamAppId" to "588430",
+                    "MADEIRA_AUTH_PATH" to "Z:\\session\\auth.bin",
+                    "DXVK_HUD" to "fps",
+                    "PROTON_USE_WINED3D" to "1",
+                ),
+            )
+        val envMap = config.envMap()
+        assertFalse("LD_PRELOAD must be blocked", "LD_PRELOAD" in envMap)
+        assertFalse("VK_ICD_FILENAMES must be blocked", "VK_ICD_FILENAMES" in envMap)
+        assertFalse("WRAPPER_CACHE_DIR must be blocked", "WRAPPER_CACHE_DIR" in envMap)
+        assertFalse("malformed key must be blocked", "BAD=KEY" in envMap)
+        assertFalse("NUL value must be blocked", "NUL_VAL" in envMap)
+        assertEquals("588430", envMap["SteamAppId"])
+        assertEquals("Z:\\session\\auth.bin", envMap["MADEIRA_AUTH_PATH"])
+        assertEquals("fps", envMap["DXVK_HUD"])
+        assertEquals("1", envMap["PROTON_USE_WINED3D"])
+        val rejectedNames = config.rejectedEnv.map { it.name }.toSet()
+        assertTrue(setOf("LD_PRELOAD", "VK_ICD_FILENAMES", "WRAPPER_CACHE_DIR", "BAD=KEY", "NUL_VAL") == rejectedNames)
+        assertTrue(config.describe().contains("LD_PRELOAD"))
     }
 }

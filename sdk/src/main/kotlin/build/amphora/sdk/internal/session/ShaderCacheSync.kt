@@ -88,6 +88,23 @@ internal object ShaderCacheSync {
 
     private data class PostResponse(val code: Int, val serverDateMs: Long?)
 
+    /**
+     * Strips non-printable-ASCII characters to match `amphora-cache`'s `sanitizeHeader()`
+     * and prevent OkHttp's `HttpURLConnection.setRequestProperty` from throwing on CJK/UTF-8
+     * `.exe` names or localized `Build.MODEL` strings.
+     */
+    internal fun sanitizeHeaderValue(value: String?, maxLen: Int = 96): String? {
+        if (value.isNullOrEmpty()) return null
+        val sb = StringBuilder(minOf(value.length, maxLen))
+        for (ch in value) {
+            if (ch in '\u0020'..'\u007e') {
+                sb.append(ch)
+                if (sb.length >= maxLen) break
+            }
+        }
+        return sb.toString().trim().ifEmpty { null }
+    }
+
     private const val SIGNATURE_DOMAIN = "amphora-foz-v1"
 
     /** Production `amphora-cache` signing keys by `keyId`; rotate by adding the next key before switching the signer. */
@@ -590,18 +607,19 @@ internal object ShaderCacheSync {
                 continue
             }
 
+            val uploadHeaders =
+                mapOf(
+                    "X-Content-Sha256" to sha,
+                    "X-Amphora-Exe" to sanitizeHeaderValue(request.exeName).orEmpty(),
+                    "X-Amphora-Runtime" to sanitizeHeaderValue(request.runtimeName).orEmpty(),
+                    "X-Amphora-Device" to sanitizeHeaderValue(Build.MODEL).orEmpty(),
+                )
             val response =
                 runCatching {
                     httpPostFile(
                         url = submitUrl,
                         file = file,
-                        headers =
-                        mapOf(
-                            "X-Content-Sha256" to sha,
-                            "X-Amphora-Exe" to request.exeName,
-                            "X-Amphora-Runtime" to request.runtimeName,
-                            "X-Amphora-Device" to Build.MODEL,
-                        ),
+                        headers = uploadHeaders,
                         isCancelled = isCancelled,
                         activeConnection = activeConnection,
                     )
@@ -611,6 +629,9 @@ internal object ShaderCacheSync {
                         retryable = true
                         AmphoraLog.i("shader-cache-sync: upload cancelled (${e.message})")
                         PostResponse(-2, null)
+                    } else if (e is IllegalArgumentException) {
+                        AmphoraLog.w("shader-cache-sync: upload skipped due to invalid request header (${e.message})")
+                        PostResponse(-3, null)
                     } else {
                         AmphoraLog.w("shader-cache-sync: upload failed (${e.message})")
                         PostResponse(-1, null)
@@ -638,6 +659,10 @@ internal object ShaderCacheSync {
                     tripCircuit(circuitFile, nowMs, explicitShutdown = true)
                     skipped++
                     break
+                }
+                -3 -> {
+                    // Client-side argument error must never trip the global shader-cloud circuit breaker.
+                    skipped++
                 }
                 else -> {
                     if (code >= 500 || code < 0) {

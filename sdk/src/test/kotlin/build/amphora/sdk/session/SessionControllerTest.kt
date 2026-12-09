@@ -31,8 +31,10 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -294,6 +296,51 @@ class SessionControllerTest {
             )
         env.controller.housekeeping()
         assertEquals(listOf(0L), sweeps)
+    }
+
+    @Test
+    fun `cancelling observe mid-finalization still deletes current record and never double-finalizes`() = runTest {
+        var alive = false
+        var sweepCalls = 0
+        val enteredSweep = CompletableDeferred<Unit>()
+        val releaseSweep = CompletableDeferred<Unit>()
+        val env =
+            harness(
+                backgroundScope,
+                isAlive = { alive },
+                startSession = { spec ->
+                    alive = true
+                    SessionRecords(paths.currentSession).write(
+                        SessionRecord(
+                            spec = spec,
+                            pid = 7777,
+                            startedAt = 1_000L,
+                            lastSeen = 5_000L,
+                            phase = SessionPhase.Running,
+                        ),
+                    )
+                },
+                sweepProcesses = { drainMs, _ ->
+                    if (drainMs > 0L) {
+                        sweepCalls++
+                        enteredSweep.complete(Unit)
+                        releaseSweep.await()
+                    }
+                },
+            )
+        assertTrue(env.controller.launch(LaunchTarget.Tool(BuiltinTool.Notepad)) is LaunchResult.Started)
+        alive = false
+
+        val observer = launch { env.controller.refresh() }
+        enteredSweep.await()
+        observer.cancel()
+        releaseSweep.complete(Unit)
+        observer.join()
+
+        // NonCancellable finalization must have removed current.json so a follow-up refresh does not re-finalize.
+        assertFalse("current.json must be deleted even if caller cancelled", paths.currentSession.exists())
+        env.controller.refresh()
+        assertEquals("finalizer must run exactly once", 1, sweepCalls)
     }
 
     private data class Harness(

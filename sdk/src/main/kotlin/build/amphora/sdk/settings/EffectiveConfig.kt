@@ -62,6 +62,54 @@ public data class EffectiveConfig(
         private const val DLL_DEFAULTS_ORIGIN = "WINEDLLOVERRIDES"
         private const val LAUNCH_ORIGIN = "launch"
 
+        private val VALID_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+
+        private val RESERVED_ENGINE_PREFIXES =
+            listOf(
+                "LD_",
+                "VK_",
+                "WINE_ANDROID_",
+                "GST_",
+                "WRAPPER_",
+                "ANDROID_",
+            )
+
+        private val RESERVED_ENGINE_KEYS =
+            setOf(
+                "PATH",
+                "HOME",
+                "TMPDIR",
+                "USER",
+                "WINEPREFIX",
+                "WINESERVER",
+                "WINELOADER",
+                "WINEDLLPATH",
+                "WINEDATADIR",
+                "WINEARCH",
+                "WINE_COW_STORE",
+                "GALLIUM_DRIVER",
+                "MESA_LOADER_DRIVER_OVERRIDE",
+                "MESA_SHADER_CACHE_DIR",
+                "FOSSILIZE_DUMP_PATH",
+                "FOSSILIZE_DUMP_PATH_READ_ONLY",
+                "FEX_APP_CONFIG_LOCATION",
+                "FEX_DISKCACHEPATH",
+                "FEX_ROOTFS",
+                "VKD3D_SHADER_CACHE_PATH",
+                "DXVK_SHADER_CACHE_PATH",
+            )
+
+        /**
+         * Unconditionally protected loader, runtime-binary, and engine-directory variables.
+         * Behavioral toggles (`WINEDEBUG`, `DXVK_HUD`, `PROTON_USE_WINED3D`, `VKD3D_CONFIG`,
+         * `SteamAppId`, `MADEIRA_*`, etc.) are intentionally NOT in this set.
+         */
+        internal fun isReservedEngineEnv(name: String): Boolean =
+            name in RESERVED_ENGINE_KEYS || RESERVED_ENGINE_PREFIXES.any { name.startsWith(it) }
+
+        internal fun isValidEnvEntry(name: String, value: String): Boolean =
+            VALID_ENV_NAME.matches(name) && '\u0000' !in value
+
         /**
          * Applies [resolved] on top of [engineEnv] and [engineDlls]. Engine
          * variables and every variable a setting generates are protected: user
@@ -123,7 +171,7 @@ public data class EffectiveConfig(
             for ((name, value) in extraEnv) {
                 if (name.isEmpty()) continue
                 val entry = ConfigEntry(name, value, LAUNCH_ORIGIN)
-                if (name in protected) {
+                if (!isValidEnvEntry(name, value) || name in protected || isReservedEngineEnv(name)) {
                     if (env[name]?.value != value) rejected += entry
                 } else {
                     env[name] = entry
@@ -131,7 +179,11 @@ public data class EffectiveConfig(
             }
             for ((name, value) in builder.userEnv) {
                 val entry = ConfigEntry(name, value, SettingsCatalog.ENV)
-                if (name in protected) rejected += entry else env[name] = entry
+                if (!isValidEnvEntry(name, value) || name in protected || isReservedEngineEnv(name)) {
+                    rejected += entry
+                } else {
+                    env[name] = entry
+                }
             }
             return EffectiveConfig(
                 env = env.values.toList(),

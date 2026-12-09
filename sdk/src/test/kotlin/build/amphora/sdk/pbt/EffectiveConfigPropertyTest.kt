@@ -158,20 +158,25 @@ class EffectiveConfigPropertyTest {
                 )
             }
 
-            // Every colliding user entry is rejected in order; every non-colliding entry is accepted (last wins).
+            // Every colliding or reserved/malformed user entry is rejected in order; every other entry is accepted (last wins).
             val parsedUser = parseEnv(envText)
+            val isRejected: (String, String) -> Boolean = { name, value ->
+                !EffectiveConfig.isValidEnvEntry(name, value) ||
+                    name in protectedByName ||
+                    EffectiveConfig.isReservedEngineEnv(name)
+            }
             val expectedRejected = parsedUser
-                .filter { (name, _) -> name in protectedByName }
+                .filter { (name, value) -> isRejected(name, value) }
                 .map { (name, value) -> ConfigEntry(name, value, SettingsCatalog.ENV) }
             assertEquals(expectedRejected, actual.rejectedEnv)
             assertTrue(
-                "rejectedEnv keys must be a subset of protected keys",
-                actual.rejectedEnv.all { it.name in protectedByName },
+                "rejectedEnv keys must be protected, reserved, or malformed",
+                actual.rejectedEnv.all { isRejected(it.name, it.value) },
             )
 
             val expectedAccepted = LinkedHashMap<String, String>()
             for ((name, value) in parsedUser) {
-                if (name !in protectedByName) expectedAccepted[name] = value
+                if (!isRejected(name, value)) expectedAccepted[name] = value
             }
             val actualUserEnv = actual.env.filter { it.origin == SettingsCatalog.ENV }
             assertEquals(
