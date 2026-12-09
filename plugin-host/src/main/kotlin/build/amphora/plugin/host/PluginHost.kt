@@ -323,9 +323,23 @@ public class PluginHost internal constructor(
                 env.clock(),
                 title?.trim()?.ifEmpty { null },
             )
-        mutex.withLock {
-            pending[installId] = record
-            saveInstalls()
+        val duplicate =
+            mutex.withLock {
+                if (installId in pending || synchronized(tasks) { installId in tasks }) {
+                    true
+                } else {
+                    pending[installId] = record
+                    saveInstalls()
+                    false
+                }
+            }
+        if (duplicate) {
+            broker.revoke()
+            callback.close()
+            attempt { session.call { it.controlInstall(installId, InstallAction.CANCEL) } }
+            throw PluginException(
+                pluginError(PluginError.CODE_CORRUPT, "Install id $installId is already in use"),
+            )
         }
         val active = record.toActive()
         _installs.update { list ->
@@ -580,8 +594,20 @@ public class PluginHost internal constructor(
         val redacted = HashSet<String>()
         for (entry in plan.env.orEmpty().filterNotNull()) {
             val name = entry.name?.trim().orEmpty()
-            if (name.isEmpty()) continue
-            envMap[name] = entry.value.orEmpty()
+            val value = entry.value.orEmpty()
+            if (!VALID_LAUNCH_ENV_NAME.matches(name) || '\u0000' in value) {
+                Log.w(TAG, "dropping malformed launch env key from plugin")
+                continue
+            }
+            if (value.length > MAX_LAUNCH_ENV_VALUE_CHARS) {
+                Log.w(TAG, "dropping oversized launch env value for $name (${value.length} chars)")
+                continue
+            }
+            if (name !in envMap && envMap.size >= MAX_LAUNCH_ENV_ENTRIES) {
+                Log.w(TAG, "launch env limit ($MAX_LAUNCH_ENV_ENTRIES) reached; ignoring $name")
+                continue
+            }
+            envMap[name] = value
             if (entry.redacted) redacted += name
         }
         val regEntries =
@@ -963,6 +989,10 @@ public class PluginHost internal constructor(
 
         /** Consecutive plugin deaths without progress/state before auto-reattach pauses (17 §5.2). */
         internal const val MAX_AUTO_RECONNECT_DEATHS: Int = 3
+
+        private val VALID_LAUNCH_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+        private const val MAX_LAUNCH_ENV_ENTRIES = 64
+        private const val MAX_LAUNCH_ENV_VALUE_CHARS = 32 * 1024
 
         // Holds only the application context, through the platform adapters.
         @SuppressLint("StaticFieldLeak")

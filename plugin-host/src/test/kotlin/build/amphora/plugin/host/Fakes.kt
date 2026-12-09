@@ -171,6 +171,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     val terminal = ConcurrentHashMap<String, InstallState>()
     var onAttach: ((String) -> Unit)? = null
     var onPrepareLaunch: ((LaunchPrepareRequest, IFileBroker, IFileBroker) -> LaunchPlan?)? = null
+    var fixedInstallId: String? = null
     private val nextId = AtomicInteger()
 
     override fun handshake(host: HostInfo): PluginInfo {
@@ -212,7 +213,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     }
 
     override fun startInstall(req: InstallRequest, sink: IFileBroker, cb: IInstallCallback): String {
-        val id = "install-${nextId.incrementAndGet()}"
+        val id = fixedInstallId ?: "install-${nextId.incrementAndGet()}"
         calls += "start(${req.sourceGameId},${req.variantId},${req.installedToken})"
         requests += req
         brokers[id] = sink

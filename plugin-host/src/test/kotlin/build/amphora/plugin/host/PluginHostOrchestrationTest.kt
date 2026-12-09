@@ -447,4 +447,25 @@ class PluginHostOrchestrationTest {
         for (event in callback.events) events += event
         assertEquals(listOf(InstallState.STATUS_RUNNING), events.map { (it as InstallEvent.State).state.status })
     }
+
+    @Test
+    fun `duplicate installId from second install is rejected without clobbering active install`() = runBlocking<Unit> {
+        val plugin = FakePlugin()
+        plugin.fixedInstallId = "shared-install-1"
+        val f = enabledFixture(plugin)
+
+        val first = f.host.install(PLUGIN_ID, "game-1", "win64", verify = false, title = "First")
+        assertEquals("shared-install-1", first.installId)
+
+        val ex =
+            assertThrows(PluginException::class.java) {
+                runBlocking { f.host.install(PLUGIN_ID, "game-2", "win64", verify = false, title = "Second") }
+            }
+        assertEquals(PluginError.CODE_CORRUPT, ex.error.code)
+
+        // First install must still be alive and tracked with its original game id.
+        val active = f.host.installs.value.single { it.installId == "shared-install-1" }
+        assertEquals("game-1", active.sourceGameId)
+        assertFalse(active.isTerminal)
+    }
 }
