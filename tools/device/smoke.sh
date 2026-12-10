@@ -13,14 +13,17 @@
 #                       aio64-<api> aio32-<api> audio64 audio32 media64 media32 tls64 tls32 dns64 dns32
 #                       input64 input32 font cow maps winver fsyncstress p0test crash64 crash32
 #
-# AIO runs for BENCH seconds (default 2: enough to see that it draws; the frame
-# rate of such a short run is not a benchmark, use aio.sh for numbers).
+# AIO runs for BENCH seconds (default 4: keeps a margin over high-res screencap
+# latency so the cube is captured reliably; use aio.sh for benchmark numbers).
+# Stateless probes (vk-*, audio*, media*, tls*, dns*, fsyncstress, p0test) are
+# automatically batched inside one shared default-prefix Wine session when >=2
+# are selected; set SMOKE_ISOLATED=1 to run every test in its own session.
 # The test programs are expected under /sdcard/Download/amphora-test/ (tools/README.md).
 # Exit status: the number of failed tests.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
-BENCH="${BENCH:-2}"
+BENCH="${BENCH:-4}"
 LOG='Z:\data\user\0\build.amphora\cache\smoke.log'
 AIO_RESULTS='/sdcard/Download/amphora-test/aio/AIO Results/Benchmark'
 S="${ANDROID_SERIAL:-HA262AAH}"
@@ -427,6 +430,126 @@ one() {
   esac
 }
 
+is_batchable() {
+  case "$1" in
+    vk-arm64|vk-x64|vk-x86|audio64|audio32|media64|media32|tls64|tls32|dns64|dns32|fsyncstress|p0test) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+batch_cmd_for() {
+  local name="$1" log="$2"
+  case "$name" in
+    vk-arm64) echo "D:\\Download\\amphora-test\\vk\\vktest-arm64.exe -q --log $log" ;;
+    vk-x64) echo "D:\\Download\\amphora-test\\vk\\vktest64.exe -q --log $log" ;;
+    vk-x86) echo "D:\\Download\\amphora-test\\vk\\vktest32.exe -q --log $log" ;;
+    audio64) echo "D:\\Download\\amphora-test\\audio\\audiotest64.exe --log $log" ;;
+    audio32) echo "D:\\Download\\amphora-test\\audio\\audiotest32.exe --log $log" ;;
+    media64) echo "D:\\Download\\amphora-test\\media\\mediatest64.exe --log $log" ;;
+    media32) echo "D:\\Download\\amphora-test\\media\\mediatest32.exe --log $log" ;;
+    tls64) echo "D:\\Download\\amphora-test\\tls\\tlstest64.exe ${TLS_ARGS:-} --log $log" ;;
+    tls32) echo "D:\\Download\\amphora-test\\tls\\tlstest32.exe ${TLS_ARGS:-} --log $log" ;;
+    dns64) echo "D:\\Download\\amphora-test\\dns\\dnstest64.exe --hold --seconds 2 ${DNS_ARGS:-} --log $log" ;;
+    dns32) echo "D:\\Download\\amphora-test\\dns\\dnstest32.exe ${DNS_ARGS:-} --log $log" ;;
+    fsyncstress) echo "D:\\Download\\amphora-test\\bench\\sync\\fsyncstress64.exe --log $log" ;;
+    p0test) echo "D:\\Download\\amphora-test\\bench\\sync\\p0test64.exe --log $log" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Run stateless probes sequentially inside one shared default-prefix Wine session.
+# Stateful / exit-isolation / display-capture tests (hello64/32, aio*, presentwait*,
+# input*, font, cow, maps, winver, crash*) stay in dedicated sessions.
+batch_probes() {
+  local -a items=("$@")
+  local count="${#items[@]}"
+  if [ "$count" -eq 0 ]; then return; fi
+  if [ "$count" -eq 1 ]; then one "${items[0]}"; return; fi
+
+  local win_cache='Z:\data\user\0\build.amphora\cache'
+  local status_file='cache/smoke-batch.status'
+  local script_file='cache/smoke-batch.cmd'
+  local script="@echo off"
+  local name log_win cmd_line
+
+  adb -s "$S" shell "run-as build.amphora sh -c 'rm -f $status_file $script_file cache/smoke-batch-*.log'"
+  for name in "${items[@]}"; do
+    log_win="${win_cache}\\smoke-batch-${name}.log"
+    cmd_line="$(batch_cmd_for "$name" "$log_win")"
+    script="${script}"$'\r\n'"${cmd_line}"$'\r\n'">>${win_cache}\\smoke-batch.status echo DONE ${name} rc=%ERRORLEVEL%"
+  done
+  script="${script}"$'\r\n'">>${win_cache}\\smoke-batch.status echo ALL_DONE"$'\r\n'
+
+  printf '%s' "$script" | adb -s "$S" shell "run-as build.amphora sh -c 'cat > $script_file'"
+
+  local t_start out
+  t_start="$(now)"
+  if ! out="$("$RUN" tool console "cmd /c ${win_cache}\\smoke-batch.cmd" 2>&1)"; then
+    for name in "${items[@]}"; do
+      report "$name" "$t_start" fail "batch start failed: $out"
+    done
+    return
+  fi
+
+  local idx=0 t0 verdict log_rel maps_out bad tail_log
+  while [ "$idx" -lt "$count" ]; do
+    name="${items[$idx]}"
+    log_rel="cache/smoke-batch-${name}.log"
+    t0="$(now)"
+
+    if [ "$name" = "dns64" ]; then
+      if "$RUN" wait-line "$log_rel" '^RESULT (PASS|FAIL)' 45; then
+        verdict="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E '^RESULT (PASS|FAIL)' | tail -n 1)"
+        maps_out="$(scan_wine_maps)"
+        bad="$(printf '%s\n' "$maps_out" | grep -E '^(libandroid\.so|libandroid_runtime\.so)$' || true)"
+        if ! "$RUN" wait-line "$status_file" "^DONE ${name} " 20; then
+          report "$name" "$t0" fail "$verdict, but did not finish in batch"
+          "$RUN" end
+          if [ $((idx + 1)) -lt "$count" ]; then batch_probes "${items[@]:$((idx + 1))}"; fi
+          return
+        fi
+        if [[ "$verdict" != "RESULT PASS"* ]]; then
+          report "$name" "$t0" fail "$verdict [batch]"
+        elif [ -n "$bad" ]; then
+          report "$name" "$t0" fail "$verdict, but forbidden libs mapped: $(echo "$bad" | tr '\n' ' ') [batch]"
+        else
+          report "$name" "$t0" ok "$verdict (0 libandroid.so) [batch]"
+        fi
+        idx=$((idx + 1))
+        continue
+      fi
+      tail_log="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | tail -n 3 | tr '\n' '|' | sed 's/|$//')"
+      report "$name" "$t0" fail "no verdict in batch; ${tail_log:-empty log}; $("$RUN" log 3 | tail -n 1)"
+      "$RUN" end
+      if [ $((idx + 1)) -lt "$count" ]; then batch_probes "${items[@]:$((idx + 1))}"; fi
+      return
+    fi
+
+    if "$RUN" wait-line "$status_file" "^DONE ${name} " 45; then
+      verdict="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E '^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)' | tail -n 1)"
+      case "$verdict" in
+        PASS*|"RESULT PASS"*) report "$name" "$t0" ok "$verdict [batch]" ;;
+        "") report "$name" "$t0" fail "no verdict in $log_rel [batch]" ;;
+        *) report "$name" "$t0" fail "$verdict [batch]" ;;
+      esac
+      idx=$((idx + 1))
+    else
+      tail_log="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | tail -n 3 | tr '\n' '|' | sed 's/|$//')"
+      adb -s "$S" logcat -d -v time 2>/dev/null \
+        | grep -E 'DEBUG|FATAL|AndroidRuntime|tombstone|SIGSEGV|SIGABRT|wineandroid|wine:|Amphora|libc|FEX' \
+        | grep -v -E '(dequeue|queue)Buffer_ioctl' \
+        | tail -n 200 > "/tmp/smoke-fail-${name}.log" || true
+      report "$name" "$t0" fail "batch timeout/crash; ${tail_log:-empty log}; $("$RUN" log 3 | tail -n 1)"
+      "$RUN" end
+      if [ $((idx + 1)) -lt "$count" ]; then batch_probes "${items[@]:$((idx + 1))}"; fi
+      return
+    fi
+  done
+
+  "$RUN" wait-line "$status_file" '^ALL_DONE' 10 || true
+  "$RUN" end
+}
+
 quick=(hello64 hello32 vk-arm64 vk-x64 vk-x86 aio64-dx11 aio32-dx9)
 case "${1:-}" in
   "") tests=("${quick[@]}") ;;
@@ -439,6 +562,28 @@ case "${1:-}" in
 esac
 
 start="$(now)"
-for t in "${tests[@]}"; do one "$t"; done
+if [ "${SMOKE_ISOLATED:-0}" = "1" ]; then
+  for t in "${tests[@]}"; do one "$t"; done
+else
+  batch=()
+  for t in "${tests[@]}"; do
+    if is_batchable "$t"; then batch+=("$t"); fi
+  done
+  if [ "${#batch[@]}" -ge 2 ]; then
+    batch_ran=0
+    for t in "${tests[@]}"; do
+      if is_batchable "$t"; then
+        if [ "$batch_ran" -eq 0 ]; then
+          batch_ran=1
+          batch_probes "${batch[@]}"
+        fi
+      else
+        one "$t"
+      fi
+    done
+  else
+    for t in "${tests[@]}"; do one "$t"; done
+  fi
+fi
 printf '%d tests, %d failed, %.0f s\n' "${#tests[@]}" "$failed" "$(python3 -c "import time; print(time.time() - $start)")"
 exit "$failed"

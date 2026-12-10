@@ -9,6 +9,9 @@
 #                              there) with exactly these per-game settings; ends a session
 #                              that is still running first. <exe> is a path on the device;
 #                              a relative one is under /sdcard/Download/amphora-test/.
+#   run.sh tool <tool> ["<arguments>"]
+#                              start a built-in Wine tool (console, notepad, ...) in the
+#                              shared default prefix with optional arguments.
 #   run.sh end                 end the running session
 #   run.sh remove <exe>        take the game out of the library, with its prefix and settings
 #   run.sh wait-line <file> <regex> [seconds]
@@ -58,6 +61,20 @@ case "${1:-}" in
       echo "run.sh: the app did not answer (is the debug build installed?)" >&2; exit 1
     fi
     # the first start on a runtime builds the prefix template, hence the long limit
+    line="$(sh "logcat -d -s AmphoraRun" | grep -e started -e failed | tail -n 1 | sed 's/.*AmphoraRun: //')"
+    echo "$line"
+    case "$line" in started*) ;; *) exit 1 ;; esac ;;
+  tool)
+    tool_name="${2:?run.sh tool <console|notepad|...> [args]}"
+    sh 'input keyevent KEYCODE_WAKEUP
+        if dumpsys window | grep -q "isKeyguardShowing=true"; then
+          wm dismiss-keyguard; sleep 0.3; input swipe 950 1500 950 300 150; sleep 0.7
+        fi' 2>/dev/null
+    adb -s "$S" logcat -c
+    sh "am start -n $PKG/.debug.RunActivity --es tool '$tool_name' --es args '${3:-}'" >/dev/null
+    if ! poll 60 "logcat -d -s AmphoraRun | grep -q -e started -e failed"; then
+      echo "run.sh: the app did not answer (is the debug build installed?)" >&2; exit 1
+    fi
     line="$(sh "logcat -d -s AmphoraRun" | grep -e started -e failed | tail -n 1 | sed 's/.*AmphoraRun: //')"
     echo "$line"
     case "$line" in started*) ;; *) exit 1 ;; esac ;;

@@ -8,7 +8,9 @@ import androidx.lifecycle.lifecycleScope
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.AddResult
+import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.SettingsCatalog
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
  * ```
  * am start -n build.amphora/.debug.RunActivity --es exe /sdcard/…/Game.exe \
  *     [--es args "--bench 8"] [--es set "display.frameRate=game|debug.dxvkLog=info"]
+ * am start -n build.amphora/.debug.RunActivity --es tool console [--es args "cmd /c Z:\\…\\batch.cmd"]
  * am start -n build.amphora/.debug.RunActivity --es end 1
  * am start -n build.amphora/.debug.RunActivity --es remove /sdcard/…/Game.exe
  * am start -n build.amphora/.debug.RunActivity --es install 1
@@ -55,6 +58,7 @@ class RunActivity : ComponentActivity() {
                         intent.hasExtra("end") -> "ended"
                         intent.hasExtra("install") -> installRuntime(sdk)
                         intent.hasExtra("remove") -> remove(sdk)
+                        intent.hasExtra("tool") -> runTool(sdk)
                         else -> run(sdk)
                     }
                 } catch (e: IllegalStateException) {
@@ -102,6 +106,46 @@ class RunActivity : ComponentActivity() {
             LaunchResult.RuntimeNotReady -> "failed: the runtime is not installed"
             is LaunchResult.Failed -> "failed: ${result.message}"
         }
+    }
+
+    private suspend fun runTool(sdk: AmphoraSdk): String {
+        val toolName = intent.getStringExtra("tool").orEmpty()
+        val tool =
+            BuiltinTool.entries.firstOrNull { it.name.equals(toolName, ignoreCase = true) }
+                ?: error("unknown tool: $toolName")
+        check(
+            sdk.runtime.state.first {
+                it !is RuntimeState.Checking
+            } is RuntimeState.Ready,
+        ) { "the runtime is not installed" }
+        val extras = LaunchExtras(args = splitArgs(intent.getStringExtra("args")))
+        return when (val result = sdk.sessions.launch(LaunchTarget.Tool(tool), extras = extras)) {
+            is LaunchResult.Started -> "started ${result.sessionId}" + result.warnings.joinToString("") { " ($it)" }
+            is LaunchResult.Busy -> "failed: ${result.session.title} is still running"
+            LaunchResult.RuntimeNotReady -> "failed: the runtime is not installed"
+            is LaunchResult.Failed -> "failed: ${result.message}"
+        }
+    }
+
+    private fun splitArgs(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val out = ArrayList<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        for (ch in raw) {
+            when {
+                ch == '"' -> inQuotes = !inQuotes
+                ch.isWhitespace() && !inQuotes -> {
+                    if (current.isNotEmpty()) {
+                        out += current.toString()
+                        current.setLength(0)
+                    }
+                }
+                else -> current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) out += current.toString()
+        return out
     }
 
     private suspend fun installRuntime(sdk: AmphoraSdk): String {

@@ -17,6 +17,7 @@ import build.amphora.sdk.internal.container.PrefixDrives
 import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.PeArch
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.ConfigEntry
 import build.amphora.sdk.settings.Resolution
@@ -419,6 +420,24 @@ class SessionPlannerTest {
         File(win64, "icuuc68.dll").writeText("MZ")
         val enabled = planner().plan(LaunchTarget.Play(game()), runtime, NOW)
         assertEquals(PROTON_DEFENSIVE_OVERRIDES, enabled.spec.env["WINEDLLOVERRIDES"])
+    }
+
+    @Test
+    fun `LaunchTarget Tool appends LaunchExtras args and workingDirOverride`() = runTest {
+        val customDir = temp.newFolder("tool-cwd")
+        val plan =
+            planner().plan(
+                LaunchTarget.Tool(BuiltinTool.Console),
+                runtime,
+                NOW,
+                extras =
+                LaunchExtras(
+                    args = listOf("cmd", "/c", """Z:\tmp\batch.cmd"""),
+                    workingDirOverride = customDir,
+                ),
+            )
+        assertEquals(listOf("wineconsole.exe", "cmd", "/c", """Z:\tmp\batch.cmd"""), plan.spec.command)
+        assertEquals(customDir.path, plan.spec.workingDir)
     }
 
     /** A planner over the same stored settings as [settings], for [recipe]. */

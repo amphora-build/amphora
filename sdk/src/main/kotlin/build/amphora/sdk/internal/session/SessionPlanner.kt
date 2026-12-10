@@ -139,8 +139,8 @@ internal class SessionPlanner(
                 title = target.game.title
             }
             is LaunchTarget.Tool -> {
-                command = target.tool.command
-                workingDir = paths.home
+                command = target.tool.command + extras.args
+                workingDir = extras.workingDirOverride ?: paths.home
                 title = context.sdkString(target.tool.titleRes, target.tool.title)
             }
         }
