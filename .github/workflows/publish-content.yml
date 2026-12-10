@@ -1,0 +1,69 @@
+name: publish-content
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fixes/**"
+      - "sdk/src/main/assets/amphora/recipe.json"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publish even if live content matches"
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-content
+  cancel-in-progress: false
+
+jobs:
+  publish-direct:
+    if: ${{ secrets.SIGNING_PRIVATE_KEY != '' && secrets.MERGE_TOKEN != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate fixes catalog
+        run: python3 tools/sync-fixes.py --check
+
+      - name: Publish fixes channel (idempotent)
+        uses: amphora-build/amphora-cache/.github/actions/publish-fixes@main
+        with:
+          fixes-dir: fixes
+          signing-private-key: ${{ secrets.SIGNING_PRIVATE_KEY }}
+          merge-token: ${{ secrets.MERGE_TOKEN }}
+          if-changed: ${{ inputs.force && 'false' || 'true' }}
+
+      - name: Publish runtime p1 channel (idempotent)
+        uses: amphora-build/amphora-cache/.github/actions/publish-runtime@main
+        with:
+          recipe: sdk/src/main/assets/amphora/recipe.json
+          protocol: "1"
+          signing-private-key: ${{ secrets.SIGNING_PRIVATE_KEY }}
+          merge-token: ${{ secrets.MERGE_TOKEN }}
+          if-changed: ${{ inputs.force && 'false' || 'true' }}
+
+  publish-dispatch:
+    if: ${{ secrets.SIGNING_PRIVATE_KEY == '' && secrets.AMPHORA_CACHE_DISPATCH_TOKEN != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dispatch publish-fixes and publish-runtime to amphora-cache
+        env:
+          GH_TOKEN: ${{ secrets.AMPHORA_CACHE_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload=$(printf '{"event_type":"publish-fixes","client_payload":{"source_repo":"%s","source_ref":"%s"}}' \
+            "${{ github.repository }}" "${{ github.sha }}")
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/amphora-build/amphora-cache/dispatches \
+            -d "$payload"
+          payload_rt=$(printf '{"event_type":"publish-runtime","client_payload":{"source_repo":"%s","source_ref":"%s","protocol":1}}' \
+            "${{ github.repository }}" "${{ github.sha }}")
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/amphora-build/amphora-cache/dispatches \
+            -d "$payload_rt"

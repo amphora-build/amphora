@@ -29,18 +29,29 @@
 
 ---
 
-## 3. 发布流程（私钥永不离开 `amphora-cache`）
+## 3. 事件驱动发布（可复用 GitHub Action / Workflow，无定时轮询）
 
-所有签名私钥（`SIGNING_PRIVATE_KEY`）与发布凭证（`MERGE_TOKEN`）**仅保存在 `amphora-build/amphora-cache` 的 GitHub Secrets 中**：
+`amphora-build/amphora-cache` 提供两套可复用的 GitHub Actions（其他项目或第三方宿主也可直接调用）：
+
+- **Composite Actions**（适合任何仓库直接在自己的 `push` job 里调用）：
+  - `amphora-build/amphora-cache/.github/actions/publish-fixes@main`（传 `fixes-dir` 或 `bundle`）
+  - `amphora-build/amphora-cache/.github/actions/publish-runtime@main`（传 `recipe` 或 `manifest`）
+- **Reusable Workflows（`workflow_call`）**与 **`repository_dispatch`**：
+  - `amphora-build/amphora-cache/.github/workflows/publish-fixes.yml@main`
+  - `amphora-build/amphora-cache/.github/workflows/publish-runtime.yml@main`
+
+`amphora` 仓库的 `.github/workflows/publish-content.yml` 监听 `main` 上 `fixes/**` 与 `recipe.json` 的变更，按密钥配置自动走两种模式之一：
+1. 若在组织/仓库配置了 `SIGNING_PRIVATE_KEY` + `MERGE_TOKEN`，直接调用上述 Composite Action 签名发布；
+2. 若希望私钥仅留在 `amphora-cache`，在 `amphora` 配置最小权限 `AMPHORA_CACHE_DISPATCH_TOKEN` 触发 `repository_dispatch`（或在 `amphora-cache` 手动点 `workflow_dispatch`）。
 
 1. **发布一条新的按游戏修复（Fixes 频道）**
-   - 在 `amphora` 仓库新增/修改 `fixes/<id>.json`（必须写明 `reason` 和真机验证 `source`）。
+   - 在 `amphora` 仓库新增/修改 `fixes/<id>.json`（必须写明 `reason` 和验证 `source`）。
    - 运行 `python3 tools/sync-fixes.py --sync` 同步进 `recipe.json`，并过 CI（`sync-fixes.py --check` + `RecipeTest` 强校验 `SettingsCatalog`）。
-   - 合并进 `main` 后，在 `amphora-cache` 触发 **Publish Per-Game Fixes** workflow（`.github/workflows/publish-fixes.yml`），自动拉取、打包、Ed25519 签名并发布到 `/v1/fixes/`。
+   - 合并进 `main` 后由 `publish-content.yml` 事件触发，自动校验、Ed25519 签名并发布到 `/v1/fixes/`。
 
 2. **发布兼容的 Runtime 频道更新（Runtime 频道）**
    - `amphora-engine` CI 发布新 Runtime Release 后，更新 `amphora/sdk/src/main/assets/amphora/recipe.json`（若未改宿主↔`wineandroid.drv` JNI/socket 协议，仍属 `protocol = 1`）。
-   - 在 `amphora-cache` 触发 **Publish Runtime Channel** workflow（`.github/workflows/publish-runtime.yml`），自动导出 `p1.json`、Ed25519 签名并发布到 `/v1/runtime/p1.*`。
+   - 合并进 `main` 后由 `publish-content.yml` 自动导出 `p1.json`、Ed25519 签名并发布到 `/v1/runtime/p1.*`。
 
 3. **紧急熔断**
    - 在 Cloudflare Dashboard 将 `amphora-cache` Worker 环境变量 `REMOTE_DISABLED` 设为 `"true"`，所有 `/v1/*` 立即返回 `503`，端侧自动退避 6 小时并无缝回退本地已验签缓存或 APK 内置 `recipe.json`。
