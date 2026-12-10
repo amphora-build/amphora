@@ -16,6 +16,7 @@ import java.io.File
  * ├── settings/global.json        user's global settings
  * ├── settings/games/<id>.json    user's per-game settings
  * ├── fixes/                      signed OTA per-game fixes synced from amphora-cache
+ * ├── runtime-channel/            signed protocol-scoped runtime channel manifests
  * ├── library.json                games the user added
  * ├── home/                       $HOME for Wine
  * ├── logs/<session>.log          one log per session
@@ -53,6 +54,7 @@ internal class AmphoraPaths(
     val globalSettings: File = File(settings, "global.json")
     val gameSettings: File = File(settings, "games")
     val fixes: File = File(root, "fixes")
+    val runtimeChannel: File = File(root, "runtime-channel")
     val library: File = File(root, "library.json")
     val home: File = File(root, "home")
     val logs: File = File(root, "logs")

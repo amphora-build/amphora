@@ -14,6 +14,7 @@ import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.engine.Downloader
+import build.amphora.sdk.internal.engine.RuntimeChannelSync
 import build.amphora.sdk.internal.engine.RuntimeInstaller
 import build.amphora.sdk.internal.io.emptyTrash
 import build.amphora.sdk.internal.io.moveToTrashAndDelete
@@ -156,6 +157,13 @@ public class AmphoraSdk private constructor(context: Context) {
             withContext(io) {
                 val outcome = GameFixSync.sync(recipe.shaderCacheUrl, paths.fixes)
                 if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
+                val rtOutcome = RuntimeChannelSync.sync(recipe.shaderCacheUrl, paths.runtimeChannel)
+                val latest = rtOutcome.manifest
+                if (latest != null && latest.runtime.name != recipe.runtime.name) {
+                    AmphoraLog.i(
+                        "runtime-channel: newer compatible runtime available: ${latest.id} (${latest.runtime.name})",
+                    )
+                }
             }
         }
     }
