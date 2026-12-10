@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1250410
+  },
+  "values": {
+    "wine.args": "-FastLaunch"
+  },
+  "reason": "Flight Simulator 2020: umu-protonfixes: launch argument -FastLaunch",
+  "source": "umu-protonfixes#1250410"
+}

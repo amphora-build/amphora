@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 428660
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "MoonMan.exe",
+    "to": "MoonMan/Binaries/Win64/MoonMan-Win64-Shipping.exe"
+  },
+  "reason": "Deliver us the Moon fix: umu-protonfixes: bypass launcher MoonMan.exe -> MoonMan/Binaries/Win64/MoonMan-Win64-Shipping.exe",
+  "source": "umu-protonfixes#428660"
+}

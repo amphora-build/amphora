@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 289130
+  },
+  "values": {
+    "wine.args": "-useembedded"
+  },
+  "reason": "Endless Legend: umu-protonfixes: launch argument -useembedded",
+  "source": "umu-protonfixes#289130"
+}

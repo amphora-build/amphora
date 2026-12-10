@@ -37,8 +37,10 @@ from pathlib import Path
 from typing import Any
 
 # Categories for selective import.
-ALL_CATEGORIES = ("catalog", "valve-env", "dll-override", "cpu-limit")
-DEFAULT_CATEGORIES = ("catalog", "valve-env", "dll-override")
+ALL_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini", "cpu-limit")
+DEFAULT_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini")
+DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+EXCLUDED_REG_VENDORS = frozenset({"wine", "classes", "policies", "clients", "odbc", "mono", "khronos"})
 
 # DLLs owned by Amphora's runtime / DXVK / vkd3d / Zink — never override from
 # community scripts without manual device verification.
@@ -178,7 +180,7 @@ class ExtractedEntry:
     appid: int
     category: str
     setting_id: str
-    value: str
+    value: Any
     reason: str
     source: str
     title: str | None = None
@@ -191,6 +193,10 @@ class MergedFix:
     values: dict[str, str] = field(default_factory=dict)
     env_lines: list[str] = field(default_factory=list)
     dll_entries: list[str] = field(default_factory=list)
+    arg_tokens: list[str] = field(default_factory=list)
+    registry: list[dict[str, Any]] = field(default_factory=list)
+    ini_patches: list[dict[str, Any]] = field(default_factory=list)
+    exe_rewrite: dict[str, str] | None = None
     reasons: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     categories: set[str] = field(default_factory=set)
@@ -212,9 +218,22 @@ class MergedFix:
             dll = entry.value.split("=", 1)[0].lower()
             if not any(item.split("=", 1)[0].lower() == dll for item in self.dll_entries):
                 self.dll_entries.append(entry.value)
+        elif entry.setting_id == "wine.args":
+            arg = str(entry.value).strip()
+            if arg and arg not in self.arg_tokens:
+                self.arg_tokens.append(arg)
+        elif entry.setting_id == "@registry":
+            if entry.value not in self.registry:
+                self.registry.append(entry.value)
+        elif entry.setting_id == "@iniPatches":
+            if entry.value not in self.ini_patches:
+                self.ini_patches.append(entry.value)
+        elif entry.setting_id == "@exeRewrite":
+            if self.exe_rewrite is None:
+                self.exe_rewrite = entry.value
         else:
             # First source wins (Valve Proton is added before umu-protonfixes).
-            self.values.setdefault(entry.setting_id, entry.value)
+            self.values.setdefault(entry.setting_id, str(entry.value))
 
     def to_fix_json(self) -> dict[str, Any]:
         vals = dict(self.values)
@@ -222,14 +241,23 @@ class MergedFix:
             vals["wine.dllOverrides"] = ";".join(self.dll_entries)
         if self.env_lines:
             vals["wine.env"] = "\n".join(self.env_lines)
+        if self.arg_tokens:
+            vals["wine.args"] = " ".join(self.arg_tokens)
         prefix = f"{self.title}: " if self.title else ""
         reason = prefix + "; ".join(self.reasons)
-        return {
+        out: dict[str, Any] = {
             "match": {"steamAppId": self.appid},
             "values": vals,
-            "reason": reason,
-            "source": "; ".join(self.sources),
         }
+        if self.registry:
+            out["registry"] = self.registry
+        if self.ini_patches:
+            out["iniPatches"] = self.ini_patches
+        if self.exe_rewrite:
+            out["exeRewrite"] = self.exe_rewrite
+        out["reason"] = reason
+        out["source"] = "; ".join(self.sources)
+        return out
 
 
 def _line_comment(lines: list[str], lineno: int) -> str | None:
@@ -444,6 +472,59 @@ def _parse_override_mode(node: ast.AST) -> str | None:
     return None
 
 
+def _is_safe_rel_path(raw: str) -> bool:
+    s = raw.strip()
+    if not s or s.startswith("/") or s.startswith("\\") or DRIVE_PREFIX_RE.match(s):
+        return False
+    if any(ch in s for ch in ("\x00", "\n", "\r", "$", "^", "*", "?")):
+        return False
+    parts = s.replace("\\", "/").split("/")
+    return all(part and part not in (".", "..") for part in parts)
+
+
+def _is_eligible_registry_path(key_path: str) -> bool:
+    parts = [p for p in key_path.strip("\\").split("\\") if p]
+    if not parts or parts[0].lower() != "software":
+        return False
+    rest = parts[2:] if len(parts) > 1 and parts[1].lower() == "wow6432node" else parts[1:]
+    if not rest:
+        return False
+    vendor = rest[0].lower()
+    if vendor == "microsoft":
+        return len(rest) > 1 and rest[1].lower() == "microsoft games"
+    return vendor not in EXCLUDED_REG_VENDORS
+
+
+def _parse_reg_dword(raw: str) -> int | None:
+    s = raw.strip()
+    try:
+        val = int(s, 16) if s.lower().startswith("0x") else int(s, 10)
+    except ValueError:
+        return None
+    if -(2**31) <= val <= (2**32 - 1):
+        return val if val < 2**31 else val - 2**32
+    return None
+
+
+def _parse_static_ini(text: str) -> list[tuple[str, str, str]]:
+    section: str | None = None
+    out: list[tuple[str, str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(";") or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]") and len(line) > 2:
+            section = line[1:-1].strip()
+            continue
+        if section and "=" in line:
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if k:
+                out.append((section, k, v))
+    return out
+
+
 def _extract_umu_title(tree: ast.Module, src: str) -> str | None:
     doc = ast.get_docstring(tree)
     if doc:
@@ -490,16 +571,32 @@ def extract_from_umu(umu_dir: Path) -> list[ExtractedEntry]:
         if not entry_fns:
             continue
 
-        # Detect whether this fix installs DLLs via protontricks so we don't emit
-        # native DLL overrides that depend on uninstalled winetricks packages.
+        # Detect whether this fix installs DLLs via protontricks or creates a custom dosbox conf
+        # or relies on an unsupported replace_command (e.g. `../` or `./` paths).
         has_dll_protontricks = False
+        has_dosbox_conf = False
+        has_unsafe_replace = False
         for fn_node in entry_fns:
             for n in ast.walk(fn_node):
-                if isinstance(n, ast.Call) and ast.unparse(n.func) == "util.protontricks":
-                    if n.args and isinstance(n.args[0], ast.Constant):
-                        verb = str(n.args[0].value).strip().lower()
-                        if verb not in ("win10", "win7", "winxp", "win8", "win81", "vista"):
-                            has_dll_protontricks = True
+                if isinstance(n, ast.Call):
+                    cfn = ast.unparse(n.func)
+                    if cfn == "util.protontricks":
+                        if n.args and isinstance(n.args[0], ast.Constant):
+                            verb = str(n.args[0].value).strip().lower()
+                            if verb not in ("win10", "win7", "winxp", "win8", "win81", "vista"):
+                                has_dll_protontricks = True
+                    elif cfn == "util.create_dosbox_conf":
+                        has_dosbox_conf = True
+                    elif cfn == "util.replace_command" and len(n.args) >= 2:
+                        if not (
+                            isinstance(n.args[0], ast.Constant)
+                            and isinstance(n.args[1], ast.Constant)
+                            and _is_safe_rel_path(str(n.args[0].value))
+                            and _is_safe_rel_path(str(n.args[1].value))
+                            and str(n.args[0].value).lower().endswith(".exe")
+                            and str(n.args[1].value).lower().endswith(".exe")
+                        ):
+                            has_unsafe_replace = True
 
         # Only inspect unconditional direct statements inside early()/main() so we never
         # import SteamDeck-only, Gamescope-only, or NOSTEAM conditional hacks.
@@ -724,6 +821,157 @@ def extract_from_umu(umu_dir: Path) -> list[ExtractedEntry]:
                         title,
                     )
                 )
+            elif (
+                fn == "util.append_argument"
+                and call.args
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[0].value, str)
+            ):
+                arg_val = call.args[0].value.strip()
+                # Skip args tied to missing dosbox conf, skipped ../ launcher rewrites, or unbalanced quotes.
+                if (
+                    not arg_val
+                    or has_dosbox_conf
+                    or has_unsafe_replace
+                    or ".." in arg_val
+                    or "\n" in arg_val
+                    or "\r" in arg_val
+                ):
+                    continue
+                entries.append(
+                    ExtractedEntry(
+                        appid,
+                        "args",
+                        "wine.args",
+                        arg_val,
+                        f"umu-protonfixes: launch argument {arg_val}",
+                        source_tag,
+                        title,
+                    )
+                )
+            elif (
+                fn == "util.replace_command"
+                and len(call.args) >= 2
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[1], ast.Constant)
+                and isinstance(call.args[0].value, str)
+                and isinstance(call.args[1].value, str)
+            ):
+                src_exe = call.args[0].value.strip()
+                dst_exe = call.args[1].value.strip()
+                if (
+                    _is_safe_rel_path(src_exe)
+                    and _is_safe_rel_path(dst_exe)
+                    and src_exe.lower().endswith(".exe")
+                    and dst_exe.lower().endswith(".exe")
+                    and src_exe.lower() != dst_exe.lower()
+                ):
+                    entries.append(
+                        ExtractedEntry(
+                            appid,
+                            "exe-rewrite",
+                            "@exeRewrite",
+                            {"from": src_exe, "to": dst_exe},
+                            f"umu-protonfixes: bypass launcher {src_exe} -> {dst_exe}",
+                            source_tag,
+                            title,
+                        )
+                    )
+            elif fn == "util.regedit_add" and call.args and isinstance(call.args[0], ast.Constant):
+                full_path = str(call.args[0].value).strip()
+                if "\\" not in full_path:
+                    continue
+                hive_raw, key_path = full_path.split("\\", 1)
+                hive = hive_raw.upper()
+                if hive == "HKEY_CURRENT_USER":
+                    hive = "HKCU"
+                elif hive == "HKEY_LOCAL_MACHINE":
+                    hive = "HKLM"
+                if hive not in ("HKCU", "HKLM") or not _is_eligible_registry_path(key_path):
+                    continue
+                if len(call.args) == 1:
+                    continue
+                if len(call.args) < 4 or not all(isinstance(a, ast.Constant) for a in call.args[:4]):
+                    continue
+                vname = str(call.args[1].value)
+                vtype = str(call.args[2].value).upper()
+                vdata = str(call.args[3].value)
+                if vtype == "REG_SZ":
+                    reg_item: dict[str, Any] = {
+                        "hive": hive,
+                        "keyPath": key_path,
+                        "valueName": vname,
+                        "stringValue": vdata,
+                    }
+                elif vtype == "REG_DWORD":
+                    dword = _parse_reg_dword(vdata)
+                    if dword is None:
+                        continue
+                    reg_item = {
+                        "hive": hive,
+                        "keyPath": key_path,
+                        "valueName": vname,
+                        "dwordValue": dword,
+                    }
+                else:
+                    continue
+                entries.append(
+                    ExtractedEntry(
+                        appid,
+                        "registry",
+                        "@registry",
+                        reg_item,
+                        f"umu-protonfixes: set registry {hive}\\{key_path}\\{vname}",
+                        source_tag,
+                        title,
+                    )
+                )
+            elif (
+                fn == "util.set_ini_options"
+                and len(call.args) >= 2
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[1], ast.Constant)
+                and isinstance(call.args[0].value, str)
+                and isinstance(call.args[1].value, str)
+            ):
+                ini_text = call.args[0].value
+                rel_path = call.args[1].value.strip().replace("\\", "/")
+                if not _is_safe_rel_path(rel_path):
+                    continue
+                scope_prefix = "game:"
+                for kw in call.keywords:
+                    if kw.arg == "base_path":
+                        bp = ast.unparse(kw.value)
+                        if bp.endswith("APPDATA_LOCAL"):
+                            scope_prefix = "users:AppData/Local/"
+                        elif bp.endswith("APPDATA_ROAMING"):
+                            scope_prefix = "users:AppData/Roaming/"
+                        elif bp.endswith("DOCUMENTS"):
+                            scope_prefix = "users:Documents/"
+                        elif bp.endswith("GAME"):
+                            scope_prefix = "game:"
+                        else:
+                            scope_prefix = ""
+                if not scope_prefix:
+                    continue
+                parsed_ini = _parse_static_ini(ini_text)
+                for sec, k, v in parsed_ini:
+                    entries.append(
+                        ExtractedEntry(
+                            appid,
+                            "ini",
+                            "@iniPatches",
+                            {
+                                "path": f"{scope_prefix}{rel_path}",
+                                "section": sec,
+                                "key": k,
+                                "value": v,
+                            },
+                            f"umu-protonfixes: INI patch [{sec}] {k}={v}",
+                            source_tag,
+                            title,
+                        )
+                    )
     return entries
 
 
@@ -760,8 +1008,10 @@ def print_summary(entries: list[ExtractedEntry], allowed_categories: set[str]) -
             env_k = e.value.split("=", 1)[0]
             target_label = f"wine.env ({env_k})"
             by_env_key[env_k] += 1
-        elif e.setting_id == "wine.dllOverrides":
-            target_label = "wine.dllOverrides"
+        elif e.setting_id in ("wine.dllOverrides", "wine.args"):
+            target_label = e.setting_id
+        elif e.setting_id.startswith("@"):
+            target_label = e.setting_id.lstrip("@")
         else:
             target_label = f"{e.setting_id}={e.value}"
         dedup_key = (e.appid, e.setting_id, target_label)
@@ -800,7 +1050,14 @@ def print_summary(entries: list[ExtractedEntry], allowed_categories: set[str]) -
         for m in samples:
             shown_ids.add(m.appid)
             obj = m.to_fix_json()
-            vals_str = ", ".join(f"{k}={v!r}" for k, v in obj["values"].items())
+            parts = [f"{k}={v!r}" for k, v in obj["values"].items()]
+            if "exeRewrite" in obj:
+                parts.append(f"exeRewrite={obj['exeRewrite']['from']}->{obj['exeRewrite']['to']}")
+            if "registry" in obj:
+                parts.append(f"registry({len(obj['registry'])})")
+            if "iniPatches" in obj:
+                parts.append(f"iniPatches({len(obj['iniPatches'])})")
+            vals_str = ", ".join(parts)
             label = m.title or f"AppID {m.appid}"
             print(f"    {m.appid:>7d}  {label:<42s} -> {vals_str}  [{obj['source']}]")
 

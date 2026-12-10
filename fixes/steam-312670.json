@@ -1,0 +1,14 @@
+{
+  "match": {
+    "steamAppId": 312670
+  },
+  "values": {
+    "wine.args": "-skipdrivercheck -noHDR"
+  },
+  "exeRewrite": {
+    "from": "StrangeBrigade.exe",
+    "to": "StrangeBrigade_Vulkan.exe"
+  },
+  "reason": "Strange Brigade: umu-protonfixes: bypass launcher StrangeBrigade.exe -> StrangeBrigade_Vulkan.exe; umu-protonfixes: launch argument -skipdrivercheck -noHDR",
+  "source": "umu-protonfixes#312670"
+}

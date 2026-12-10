@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 39190
+  },
+  "values": {
+    "wine.args": "Zonematch=true"
+  },
+  "reason": "Dungeon Siege: umu-protonfixes: launch argument Zonematch=true",
+  "source": "umu-protonfixes#39190"
+}

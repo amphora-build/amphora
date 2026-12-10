@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 782330
+  },
+  "values": {
+    "wine.args": "+com_skipSignInManager 1"
+  },
+  "reason": "DOOM Eternal: umu-protonfixes: launch argument +com_skipSignInManager 1",
+  "source": "umu-protonfixes#782330"
+}

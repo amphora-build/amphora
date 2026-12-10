@@ -1,0 +1,14 @@
+{
+  "match": {
+    "steamAppId": 633230
+  },
+  "values": {
+    "wine.args": "-eac-nop-loaded"
+  },
+  "exeRewrite": {
+    "from": "NARUTO.exe",
+    "to": "NARUTO/Binaries/Win64/NARUTO-Win64-Shipping.exe"
+  },
+  "reason": "Naruto To Boruto: umu-protonfixes: bypass launcher NARUTO.exe -> NARUTO/Binaries/Win64/NARUTO-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+  "source": "umu-protonfixes#633230"
+}

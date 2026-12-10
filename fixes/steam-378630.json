@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 378630
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "SotV_Launcher.exe",
+    "to": "hd/SotV2.exe"
+  },
+  "reason": "Shadows on the Vatican - Act II: Wrath: umu-protonfixes: bypass launcher SotV_Launcher.exe -> hd/SotV2.exe",
+  "source": "umu-protonfixes#378630"
+}

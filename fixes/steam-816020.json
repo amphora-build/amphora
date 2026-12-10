@@ -1,0 +1,14 @@
+{
+  "match": {
+    "steamAppId": 816020
+  },
+  "values": {
+    "wine.args": "-eac-nop-loaded"
+  },
+  "exeRewrite": {
+    "from": "JUMP_FORCE.exe",
+    "to": "JUMP_FORCE/Binaries/Win64/JUMP_FORCE-Win64-Shipping.exe"
+  },
+  "reason": "JUMP FORCE: umu-protonfixes: bypass launcher JUMP_FORCE.exe -> JUMP_FORCE/Binaries/Win64/JUMP_FORCE-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+  "source": "umu-protonfixes#816020"
+}

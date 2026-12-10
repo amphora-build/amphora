@@ -1,0 +1,14 @@
+{
+  "match": {
+    "steamAppId": 678950
+  },
+  "values": {
+    "wine.args": "-eac-nop-loaded"
+  },
+  "exeRewrite": {
+    "from": "DBFighterZ.exe",
+    "to": "RED/Binaries/Win64/RED-Win64-Shipping.exe"
+  },
+  "reason": "DRAGON BALL FighterZ: umu-protonfixes: bypass launcher DBFighterZ.exe -> RED/Binaries/Win64/RED-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+  "source": "umu-protonfixes#678950"
+}

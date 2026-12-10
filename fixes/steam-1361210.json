@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 1361210
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "launcher/Launcher.exe",
+    "to": "binaries/Darktide.exe"
+  },
+  "reason": "Warhammer 40,000: Darktide: umu-protonfixes: bypass launcher launcher/Launcher.exe -> binaries/Darktide.exe",
+  "source": "umu-protonfixes#1361210"
+}

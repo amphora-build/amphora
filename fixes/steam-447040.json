@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 447040
+  },
+  "values": {
+    "wine.args": "-eac_launcher -nosplash"
+  },
+  "reason": "Watch_Dogs 2: umu-protonfixes: launch argument -eac_launcher -nosplash",
+  "source": "umu-protonfixes#447040"
+}

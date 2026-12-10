@@ -1,0 +1,58 @@
+{
+  "match": {
+    "steamAppId": 497360
+  },
+  "values": {},
+  "registry": [
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\App",
+      "valueName": "Run Count",
+      "dwordValue": 1
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+      "valueName": "Full Screen",
+      "dwordValue": 1
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+      "valueName": "Monitor",
+      "dwordValue": 0
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+      "valueName": "Rasterizer",
+      "stringValue": "detect"
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+      "valueName": "Rasterizer GUID",
+      "stringValue": "{00000000-0000-0000-0000-000000000000}"
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+      "valueName": "Screen Height",
+      "dwordValue": 768
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware",
+      "valueName": "Gamma",
+      "stringValue": "1.5"
+    },
+    {
+      "hive": "HKCU",
+      "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware",
+      "valueName": "Surface Quality",
+      "stringValue": "High"
+    }
+  ],
+  "reason": "Gabriel Knight 3: Blood of the Sacred, Blood of the Damned: umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\App\\Run Count; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Full Screen; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Monitor; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Rasterizer; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Rasterizer GUID; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Screen Height; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware\\Gamma; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware\\Surface Quality",
+  "source": "umu-protonfixes#497360"
+}

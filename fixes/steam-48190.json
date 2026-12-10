@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 48190
+  },
+  "values": {
+    "wine.args": "-playoffline"
+  },
+  "reason": "Assassin's Creed: Brotherhood: umu-protonfixes: launch argument -playoffline",
+  "source": "umu-protonfixes#48190"
+}

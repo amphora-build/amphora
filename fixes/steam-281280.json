@@ -3,8 +3,9 @@
     "steamAppId": 281280
   },
   "values": {
-    "wine.windowsVersion": "winxp"
+    "wine.windowsVersion": "winxp",
+    "wine.args": "-VS0 -CS0"
   },
-  "reason": "Mashed: umu-protonfixes: requires Windows version winxp",
+  "reason": "Mashed: umu-protonfixes: requires Windows version winxp; umu-protonfixes: launch argument -VS0 -CS0",
   "source": "umu-protonfixes#281280"
 }

@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 1222370
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "Necromunda.exe",
+    "to": "Necromunda/Binaries/Win64/Necromunda-Win64-Shipping.exe"
+  },
+  "reason": "Necromunda: Hired Gun: umu-protonfixes: bypass launcher Necromunda.exe -> Necromunda/Binaries/Win64/Necromunda-Win64-Shipping.exe",
+  "source": "umu-protonfixes#1222370"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 206500
+  },
+  "values": {
+    "wine.args": "/dx11"
+  },
+  "reason": "AirMech Strike: umu-protonfixes: launch argument /dx11",
+  "source": "umu-protonfixes#206500"
+}

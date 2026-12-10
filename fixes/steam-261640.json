@@ -3,8 +3,13 @@
     "steamAppId": 261640
   },
   "values": {
-    "wine.sync": "wineserver"
+    "wine.sync": "wineserver",
+    "wine.args": "-NoSplash"
   },
-  "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+  "exeRewrite": {
+    "from": "Launcher.exe",
+    "to": "BorderlandsPreSequel.exe"
+  },
+  "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: bypass launcher Launcher.exe -> BorderlandsPreSequel.exe; umu-protonfixes: launch argument -NoSplash; umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
   "source": "umu-protonfixes#261640"
 }

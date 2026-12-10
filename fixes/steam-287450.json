@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 287450
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "patriots.exe",
+    "to": "riseofnations.exe"
+  },
+  "reason": "Rise of Nations: Extended Edition: umu-protonfixes: bypass launcher patriots.exe -> riseofnations.exe",
+  "source": "umu-protonfixes#287450"
+}

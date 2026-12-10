@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 729040
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "Launcher.exe",
+    "to": "BorderlandsGOTY.exe"
+  },
+  "reason": "Borderlands GOTY: umu-protonfixes: bypass launcher Launcher.exe -> BorderlandsGOTY.exe",
+  "source": "umu-protonfixes#729040"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1144400
+  },
+  "values": {
+    "wine.args": "-vomstyle=layer"
+  },
+  "reason": "Senren*Banka: umu-protonfixes: launch argument -vomstyle=layer",
+  "source": "umu-protonfixes#1144400"
+}

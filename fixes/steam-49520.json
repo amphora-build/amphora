@@ -3,8 +3,13 @@
     "steamAppId": 49520
   },
   "values": {
-    "wine.sync": "wineserver"
+    "wine.sync": "wineserver",
+    "wine.args": "-NoSplash"
   },
-  "reason": "Borderlands 2: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+  "exeRewrite": {
+    "from": "Launcher.exe",
+    "to": "Borderlands2.exe"
+  },
+  "reason": "Borderlands 2: umu-protonfixes: bypass launcher Launcher.exe -> Borderlands2.exe; umu-protonfixes: launch argument -NoSplash; umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
   "source": "umu-protonfixes#49520"
 }

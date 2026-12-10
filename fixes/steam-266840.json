@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 266840
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "Launcher.exe",
+    "to": "aomx.exe"
+  },
+  "reason": "Age of Mythology: Extended Edition: umu-protonfixes: bypass launcher Launcher.exe -> aomx.exe",
+  "source": "umu-protonfixes#266840"
+}

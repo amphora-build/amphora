@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1662840
+  },
+  "values": {
+    "wine.args": "-vomstyle=layer"
+  },
+  "reason": "Parquet: umu-protonfixes: launch argument -vomstyle=layer",
+  "source": "umu-protonfixes#1662840"
+}

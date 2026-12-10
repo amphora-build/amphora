@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 8190
+  },
+  "values": {
+    "wine.args": "-borderless"
+  },
+  "reason": "Just Cause 2: umu-protonfixes: launch argument -borderless",
+  "source": "umu-protonfixes#8190"
+}

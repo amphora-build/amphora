@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1017900
+  },
+  "values": {
+    "wine.args": "-NoStartup"
+  },
+  "reason": "Age of Empires: DE: umu-protonfixes: launch argument -NoStartup",
+  "source": "umu-protonfixes#1017900"
+}

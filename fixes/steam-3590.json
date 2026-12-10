@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3590
+  },
+  "values": {
+    "wine.args": "-changedir"
+  },
+  "reason": "Plants vs. Zombies: Game of the Year: umu-protonfixes: launch argument -changedir",
+  "source": "umu-protonfixes#3590"
+}

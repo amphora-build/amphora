@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1174180
+  },
+  "values": {
+    "wine.args": "-fullscreen -vulkan"
+  },
+  "reason": "Red Dead Redemption 2: umu-protonfixes: launch argument -fullscreen -vulkan",
+  "source": "umu-protonfixes#1174180"
+}

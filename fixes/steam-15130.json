@@ -1,0 +1,16 @@
+{
+  "match": {
+    "steamAppId": 15130
+  },
+  "values": {},
+  "registry": [
+    {
+      "hive": "HKLM",
+      "keyPath": "Software\\Wow6432Node\\Ubisoft\\Beyond Good & Evil",
+      "valueName": "InstallLanguage",
+      "dwordValue": 1
+    }
+  ],
+  "reason": "Beyond Good and Evil: umu-protonfixes: set registry HKLM\\Software\\Wow6432Node\\Ubisoft\\Beyond Good & Evil\\InstallLanguage",
+  "source": "umu-protonfixes#15130"
+}

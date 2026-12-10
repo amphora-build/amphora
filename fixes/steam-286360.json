@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 286360
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "SotV_Launcher.exe",
+    "to": "hd/SotV1.exe"
+  },
+  "reason": "Shadows on the Vatican - Act I: Greed: umu-protonfixes: bypass launcher SotV_Launcher.exe -> hd/SotV1.exe",
+  "source": "umu-protonfixes#286360"
+}

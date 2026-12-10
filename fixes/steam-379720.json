@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 379720
+  },
+  "values": {
+    "wine.args": "+r_renderAPI 1"
+  },
+  "reason": "Doom 2016: umu-protonfixes: launch argument +r_renderAPI 1",
+  "source": "umu-protonfixes#379720"
+}

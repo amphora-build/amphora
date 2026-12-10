@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 1873170
+  },
+  "values": {},
+  "exeRewrite": {
+    "from": "CTB.exe",
+    "to": "nw.exe"
+  },
+  "reason": "Cease to Breathe: umu-protonfixes: bypass launcher CTB.exe -> nw.exe",
+  "source": "umu-protonfixes#1873170"
+}

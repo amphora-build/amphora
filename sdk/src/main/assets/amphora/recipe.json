@@ -43,6 +43,16 @@
     },
     {
       "match": {
+        "steamAppId": 1017900
+      },
+      "values": {
+        "wine.args": "-NoStartup"
+      },
+      "reason": "Age of Empires: DE: umu-protonfixes: launch argument -NoStartup",
+      "source": "umu-protonfixes#1017900"
+    },
+    {
+      "match": {
         "steamAppId": 1029890
       },
       "values": {
@@ -143,6 +153,16 @@
     },
     {
       "match": {
+        "steamAppId": 110800
+      },
+      "values": {
+        "wine.args": "-dx11"
+      },
+      "reason": "L.A. Noire: umu-protonfixes: launch argument -dx11",
+      "source": "umu-protonfixes#110800"
+    },
+    {
+      "match": {
         "steamAppId": 1133320
       },
       "values": {
@@ -150,6 +170,16 @@
       },
       "reason": "Westworld Awakening: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1144400
+      },
+      "values": {
+        "wine.args": "-vomstyle=layer"
+      },
+      "reason": "Senren*Banka: umu-protonfixes: launch argument -vomstyle=layer",
+      "source": "umu-protonfixes#1144400"
     },
     {
       "match": {
@@ -173,6 +203,16 @@
     },
     {
       "match": {
+        "steamAppId": 1174180
+      },
+      "values": {
+        "wine.args": "-fullscreen -vulkan"
+      },
+      "reason": "Red Dead Redemption 2: umu-protonfixes: launch argument -fullscreen -vulkan",
+      "source": "umu-protonfixes#1174180"
+    },
+    {
+      "match": {
         "steamAppId": 1183470
       },
       "values": {
@@ -190,6 +230,18 @@
       },
       "reason": "Last Year: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1222370
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "Necromunda.exe",
+        "to": "Necromunda/Binaries/Win64/Necromunda-Win64-Shipping.exe"
+      },
+      "reason": "Necromunda: Hired Gun: umu-protonfixes: bypass launcher Necromunda.exe -> Necromunda/Binaries/Win64/Necromunda-Win64-Shipping.exe",
+      "source": "umu-protonfixes#1222370"
     },
     {
       "match": {
@@ -223,6 +275,16 @@
     },
     {
       "match": {
+        "steamAppId": 1250410
+      },
+      "values": {
+        "wine.args": "-FastLaunch"
+      },
+      "reason": "Flight Simulator 2020: umu-protonfixes: launch argument -FastLaunch",
+      "source": "umu-protonfixes#1250410"
+    },
+    {
+      "match": {
         "steamAppId": 1331440
       },
       "values": {
@@ -240,6 +302,18 @@
       },
       "reason": "SAMURAI SHODOWN: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1361210
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "launcher/Launcher.exe",
+        "to": "binaries/Darktide.exe"
+      },
+      "reason": "Warhammer 40,000: Darktide: umu-protonfixes: bypass launcher launcher/Launcher.exe -> binaries/Darktide.exe",
+      "source": "umu-protonfixes#1361210"
     },
     {
       "match": {
@@ -273,6 +347,22 @@
     },
     {
       "match": {
+        "steamAppId": 15130
+      },
+      "values": {},
+      "registry": [
+        {
+          "hive": "HKLM",
+          "keyPath": "Software\\Wow6432Node\\Ubisoft\\Beyond Good & Evil",
+          "valueName": "InstallLanguage",
+          "dwordValue": 1
+        }
+      ],
+      "reason": "Beyond Good and Evil: umu-protonfixes: set registry HKLM\\Software\\Wow6432Node\\Ubisoft\\Beyond Good & Evil\\InstallLanguage",
+      "source": "umu-protonfixes#15130"
+    },
+    {
+      "match": {
         "steamAppId": 1621680
       },
       "values": {
@@ -283,6 +373,16 @@
     },
     {
       "match": {
+        "steamAppId": 1662840
+      },
+      "values": {
+        "wine.args": "-vomstyle=layer"
+      },
+      "reason": "Parquet: umu-protonfixes: launch argument -vomstyle=layer",
+      "source": "umu-protonfixes#1662840"
+    },
+    {
+      "match": {
         "steamAppId": 16730
       },
       "values": {
@@ -290,6 +390,18 @@
       },
       "reason": "Legendary: umu-protonfixes: requires Windows version winxp",
       "source": "umu-protonfixes#16730"
+    },
+    {
+      "match": {
+        "steamAppId": 1873170
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "CTB.exe",
+        "to": "nw.exe"
+      },
+      "reason": "Cease to Breathe: umu-protonfixes: bypass launcher CTB.exe -> nw.exe",
+      "source": "umu-protonfixes#1873170"
     },
     {
       "match": {
@@ -363,6 +475,16 @@
     },
     {
       "match": {
+        "steamAppId": 206500
+      },
+      "values": {
+        "wine.args": "/dx11"
+      },
+      "reason": "AirMech Strike: umu-protonfixes: launch argument /dx11",
+      "source": "umu-protonfixes#206500"
+    },
+    {
+      "match": {
         "steamAppId": 212500
       },
       "values": {
@@ -390,6 +512,22 @@
       },
       "reason": "Elin: umu-protonfixes: DLL override winhttp=n,b",
       "source": "umu-protonfixes#2135150"
+    },
+    {
+      "match": {
+        "steamAppId": 2138710
+      },
+      "values": {},
+      "iniPatches": [
+        {
+          "path": "users:AppData/Local/Sifu/Saved/Config/WindowsClient/Engine.ini",
+          "section": "/script/engine.renderersettings",
+          "key": "r.CreateShadersOnLoad",
+          "value": "1"
+        }
+      ],
+      "reason": "Sifu: umu-protonfixes: INI patch [/script/engine.renderersettings] r.CreateShadersOnLoad=1",
+      "source": "umu-protonfixes#2138710"
     },
     {
       "match": {
@@ -486,9 +624,14 @@
         "steamAppId": 261640
       },
       "values": {
-        "wine.sync": "wineserver"
+        "wine.sync": "wineserver",
+        "wine.args": "-NoSplash"
       },
-      "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+      "exeRewrite": {
+        "from": "Launcher.exe",
+        "to": "BorderlandsPreSequel.exe"
+      },
+      "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: bypass launcher Launcher.exe -> BorderlandsPreSequel.exe; umu-protonfixes: launch argument -NoSplash; umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
       "source": "umu-protonfixes#261640"
     },
     {
@@ -520,6 +663,18 @@
       },
       "reason": "Call of Duty 2: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 266840
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "Launcher.exe",
+        "to": "aomx.exe"
+      },
+      "reason": "Age of Mythology: Extended Edition: umu-protonfixes: bypass launcher Launcher.exe -> aomx.exe",
+      "source": "umu-protonfixes#266840"
     },
     {
       "match": {
@@ -586,9 +741,10 @@
         "steamAppId": 281280
       },
       "values": {
-        "wine.windowsVersion": "winxp"
+        "wine.windowsVersion": "winxp",
+        "wine.args": "-VS0 -CS0"
       },
-      "reason": "Mashed: umu-protonfixes: requires Windows version winxp",
+      "reason": "Mashed: umu-protonfixes: requires Windows version winxp; umu-protonfixes: launch argument -VS0 -CS0",
       "source": "umu-protonfixes#281280"
     },
     {
@@ -603,6 +759,18 @@
     },
     {
       "match": {
+        "steamAppId": 286360
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "SotV_Launcher.exe",
+        "to": "hd/SotV1.exe"
+      },
+      "reason": "Shadows on the Vatican - Act I: Greed: umu-protonfixes: bypass launcher SotV_Launcher.exe -> hd/SotV1.exe",
+      "source": "umu-protonfixes#286360"
+    },
+    {
+      "match": {
         "steamAppId": 287240
       },
       "values": {
@@ -613,6 +781,18 @@
     },
     {
       "match": {
+        "steamAppId": 287450
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "patriots.exe",
+        "to": "riseofnations.exe"
+      },
+      "reason": "Rise of Nations: Extended Edition: umu-protonfixes: bypass launcher patriots.exe -> riseofnations.exe",
+      "source": "umu-protonfixes#287450"
+    },
+    {
+      "match": {
         "steamAppId": 2882920
       },
       "values": {
@@ -620,6 +800,16 @@
       },
       "reason": "SSR Wives: The Murder Of My Winter Crush Demo: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 289130
+      },
+      "values": {
+        "wine.args": "-useembedded"
+      },
+      "reason": "Endless Legend: umu-protonfixes: launch argument -useembedded",
+      "source": "umu-protonfixes#289130"
     },
     {
       "match": {
@@ -663,6 +853,20 @@
     },
     {
       "match": {
+        "steamAppId": 312670
+      },
+      "values": {
+        "wine.args": "-skipdrivercheck -noHDR"
+      },
+      "exeRewrite": {
+        "from": "StrangeBrigade.exe",
+        "to": "StrangeBrigade_Vulkan.exe"
+      },
+      "reason": "Strange Brigade: umu-protonfixes: bypass launcher StrangeBrigade.exe -> StrangeBrigade_Vulkan.exe; umu-protonfixes: launch argument -skipdrivercheck -noHDR",
+      "source": "umu-protonfixes#312670"
+    },
+    {
+      "match": {
         "steamAppId": 3328910
       },
       "values": {
@@ -690,6 +894,16 @@
       },
       "reason": "Ultimate Marvel vs Capcom 3: Proton: limit enumerated display modes to 32",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3590
+      },
+      "values": {
+        "wine.args": "-changedir"
+      },
+      "reason": "Plants vs. Zombies: Game of the Year: umu-protonfixes: launch argument -changedir",
+      "source": "umu-protonfixes#3590"
     },
     {
       "match": {
@@ -733,6 +947,28 @@
     },
     {
       "match": {
+        "steamAppId": 378630
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "SotV_Launcher.exe",
+        "to": "hd/SotV2.exe"
+      },
+      "reason": "Shadows on the Vatican - Act II: Wrath: umu-protonfixes: bypass launcher SotV_Launcher.exe -> hd/SotV2.exe",
+      "source": "umu-protonfixes#378630"
+    },
+    {
+      "match": {
+        "steamAppId": 379720
+      },
+      "values": {
+        "wine.args": "+r_renderAPI 1"
+      },
+      "reason": "Doom 2016: umu-protonfixes: launch argument +r_renderAPI 1",
+      "source": "umu-protonfixes#379720"
+    },
+    {
+      "match": {
         "steamAppId": 386360
       },
       "values": {
@@ -740,6 +976,16 @@
       },
       "reason": "SMITE: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 39190
+      },
+      "values": {
+        "wine.args": "Zonematch=true"
+      },
+      "reason": "Dungeon Siege: umu-protonfixes: launch argument Zonematch=true",
+      "source": "umu-protonfixes#39190"
     },
     {
       "match": {
@@ -853,6 +1099,16 @@
     },
     {
       "match": {
+        "steamAppId": 424840
+      },
+      "values": {
+        "wine.args": "-onethread"
+      },
+      "reason": "Little Nightmares: umu-protonfixes: launch argument -onethread",
+      "source": "umu-protonfixes#424840"
+    },
+    {
+      "match": {
         "steamAppId": 4249100
       },
       "values": {
@@ -900,6 +1156,18 @@
       },
       "reason": "Seraph: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 428660
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "MoonMan.exe",
+        "to": "MoonMan/Binaries/Win64/MoonMan-Win64-Shipping.exe"
+      },
+      "reason": "Deliver us the Moon fix: umu-protonfixes: bypass launcher MoonMan.exe -> MoonMan/Binaries/Win64/MoonMan-Win64-Shipping.exe",
+      "source": "umu-protonfixes#428660"
     },
     {
       "match": {
@@ -963,6 +1231,16 @@
     },
     {
       "match": {
+        "steamAppId": 447040
+      },
+      "values": {
+        "wine.args": "-eac_launcher -nosplash"
+      },
+      "reason": "Watch_Dogs 2: umu-protonfixes: launch argument -eac_launcher -nosplash",
+      "source": "umu-protonfixes#447040"
+    },
+    {
+      "match": {
         "steamAppId": 448230
       },
       "values": {
@@ -1013,6 +1291,16 @@
     },
     {
       "match": {
+        "steamAppId": 48190
+      },
+      "values": {
+        "wine.args": "-playoffline"
+      },
+      "reason": "Assassin's Creed: Brotherhood: umu-protonfixes: launch argument -playoffline",
+      "source": "umu-protonfixes#48190"
+    },
+    {
+      "match": {
         "steamAppId": 485030
       },
       "values": {
@@ -1046,9 +1334,14 @@
         "steamAppId": 49520
       },
       "values": {
-        "wine.sync": "wineserver"
+        "wine.sync": "wineserver",
+        "wine.args": "-NoSplash"
       },
-      "reason": "Borderlands 2: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+      "exeRewrite": {
+        "from": "Launcher.exe",
+        "to": "Borderlands2.exe"
+      },
+      "reason": "Borderlands 2: umu-protonfixes: bypass launcher Launcher.exe -> Borderlands2.exe; umu-protonfixes: launch argument -NoSplash; umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
       "source": "umu-protonfixes#49520"
     },
     {
@@ -1060,6 +1353,64 @@
       },
       "reason": "State of Decay 2: umu-protonfixes: requires Windows version win7",
       "source": "umu-protonfixes#495420"
+    },
+    {
+      "match": {
+        "steamAppId": 497360
+      },
+      "values": {},
+      "registry": [
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\App",
+          "valueName": "Run Count",
+          "dwordValue": 1
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+          "valueName": "Full Screen",
+          "dwordValue": 1
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+          "valueName": "Monitor",
+          "dwordValue": 0
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+          "valueName": "Rasterizer",
+          "stringValue": "detect"
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+          "valueName": "Rasterizer GUID",
+          "stringValue": "{00000000-0000-0000-0000-000000000000}"
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine",
+          "valueName": "Screen Height",
+          "dwordValue": 768
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware",
+          "valueName": "Gamma",
+          "stringValue": "1.5"
+        },
+        {
+          "hive": "HKCU",
+          "keyPath": "Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware",
+          "valueName": "Surface Quality",
+          "stringValue": "High"
+        }
+      ],
+      "reason": "Gabriel Knight 3: Blood of the Sacred, Blood of the Damned: umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\App\\Run Count; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Full Screen; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Monitor; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Rasterizer; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Rasterizer GUID; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Screen Height; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware\\Gamma; umu-protonfixes: set registry HKCU\\Software\\Sierra On-Line\\Gabriel Knight 3\\Engine\\Hardware\\Surface Quality",
+      "source": "umu-protonfixes#497360"
     },
     {
       "match": {
@@ -1233,6 +1584,20 @@
     },
     {
       "match": {
+        "steamAppId": 633230
+      },
+      "values": {
+        "wine.args": "-eac-nop-loaded"
+      },
+      "exeRewrite": {
+        "from": "NARUTO.exe",
+        "to": "NARUTO/Binaries/Win64/NARUTO-Win64-Shipping.exe"
+      },
+      "reason": "Naruto To Boruto: umu-protonfixes: bypass launcher NARUTO.exe -> NARUTO/Binaries/Win64/NARUTO-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+      "source": "umu-protonfixes#633230"
+    },
+    {
+      "match": {
         "steamAppId": 638970
       },
       "values": {
@@ -1283,6 +1648,20 @@
     },
     {
       "match": {
+        "steamAppId": 678950
+      },
+      "values": {
+        "wine.args": "-eac-nop-loaded"
+      },
+      "exeRewrite": {
+        "from": "DBFighterZ.exe",
+        "to": "RED/Binaries/Win64/RED-Win64-Shipping.exe"
+      },
+      "reason": "DRAGON BALL FighterZ: umu-protonfixes: bypass launcher DBFighterZ.exe -> RED/Binaries/Win64/RED-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+      "source": "umu-protonfixes#678950"
+    },
+    {
+      "match": {
         "steamAppId": 682990
       },
       "values": {
@@ -1310,6 +1689,18 @@
       },
       "reason": "Crazy Taxi: Proton heaptopdown: allocate heap top-down",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 729040
+      },
+      "values": {},
+      "exeRewrite": {
+        "from": "Launcher.exe",
+        "to": "BorderlandsGOTY.exe"
+      },
+      "reason": "Borderlands GOTY: umu-protonfixes: bypass launcher Launcher.exe -> BorderlandsGOTY.exe",
+      "source": "umu-protonfixes#729040"
     },
     {
       "match": {
@@ -1373,6 +1764,16 @@
     },
     {
       "match": {
+        "steamAppId": 782330
+      },
+      "values": {
+        "wine.args": "+com_skipSignInManager 1"
+      },
+      "reason": "DOOM Eternal: umu-protonfixes: launch argument +com_skipSignInManager 1",
+      "source": "umu-protonfixes#782330"
+    },
+    {
+      "match": {
         "steamAppId": 783170
       },
       "values": {
@@ -1410,6 +1811,30 @@
       },
       "reason": "Sekiro: Shadows Die Twice: Proton: limit enumerated display modes to 32",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 816020
+      },
+      "values": {
+        "wine.args": "-eac-nop-loaded"
+      },
+      "exeRewrite": {
+        "from": "JUMP_FORCE.exe",
+        "to": "JUMP_FORCE/Binaries/Win64/JUMP_FORCE-Win64-Shipping.exe"
+      },
+      "reason": "JUMP FORCE: umu-protonfixes: bypass launcher JUMP_FORCE.exe -> JUMP_FORCE/Binaries/Win64/JUMP_FORCE-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
+      "source": "umu-protonfixes#816020"
+    },
+    {
+      "match": {
+        "steamAppId": 8190
+      },
+      "values": {
+        "wine.args": "-borderless"
+      },
+      "reason": "Just Cause 2: umu-protonfixes: launch argument -borderless",
+      "source": "umu-protonfixes#8190"
     },
     {
       "match": {

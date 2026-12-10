@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 110800
+  },
+  "values": {
+    "wine.args": "-dx11"
+  },
+  "reason": "L.A. Noire: umu-protonfixes: launch argument -dx11",
+  "source": "umu-protonfixes#110800"
+}

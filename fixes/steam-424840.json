@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 424840
+  },
+  "values": {
+    "wine.args": "-onethread"
+  },
+  "reason": "Little Nightmares: umu-protonfixes: launch argument -onethread",
+  "source": "umu-protonfixes#424840"
+}

@@ -1,0 +1,16 @@
+{
+  "match": {
+    "steamAppId": 2138710
+  },
+  "values": {},
+  "iniPatches": [
+    {
+      "path": "users:AppData/Local/Sifu/Saved/Config/WindowsClient/Engine.ini",
+      "section": "/script/engine.renderersettings",
+      "key": "r.CreateShadersOnLoad",
+      "value": "1"
+    }
+  ],
+  "reason": "Sifu: umu-protonfixes: INI patch [/script/engine.renderersettings] r.CreateShadersOnLoad=1",
+  "source": "umu-protonfixes#2138710"
+}
