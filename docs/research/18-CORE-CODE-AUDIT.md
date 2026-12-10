@@ -158,7 +158,7 @@
 
 ---
 
-## 四、`proton-wine` 自定义补丁（C 内存安全与并发，✅ 已强推 `amphora/exp-11.0-20261123b` `7026335d367c` 并通过 `amphora-engine` CI 编译发布，待 Y700 真机回归）
+## 四、`proton-wine` 自定义补丁（C 内存安全与并发，✅ 已强推 `amphora/exp-11.0-20261123b` `7026335d367c`、CI 发布并经 Y700 `smoke.sh full` 41/41 PASS 验收）
 
 ### P0 / 高危项（经交叉核验校准）
 
@@ -211,5 +211,5 @@
 ### 3. 4 批执行状态总览
 - **第一批 + SDK-1/SDK-2（✅ 已完成并过全量门禁）**：DC-1 `HostApprovals` + UI、SDK #4 `NonCancellable` 结案、DC-2① `.part` 截断/清理、depotcore #7 `depotfromapp`、PH-1 + N1 保留 env 与语法校验、PH-2 拒重 `installId`、SDK #6 ASCII header 与熔断隔离、SDK-1 `exit()` 锁与幂等、SDK-2 单调 `stage()` 与先赋值后销毁。
 - **第二批（✅ 全部完成并通过全量门禁）**：`:sdk` #3/#5/#7/#8/#9（含 P2 #10 meta 上限，`amphora` `a10c78f`）、`:plugin-host` #3/#4/#6/#7（`amphora` `9ed6399`）、`depotcore` #4/#5/#6/#8/#9（`depotcore` `5ceeba4`）。
-- **第三批（✅ 已合入并发布 CI Runtime `amphora-wine-11.0-7026335d367c-fex-727948a-gfx-bdbb31e8`，待更新 `recipe.json` 与 Y700 `smoke.sh full` 回归）**：`amphora/exp-11.0-20261123b` 已整理为 26+2 共 28 个清晰分层 commit（旧基线留存标签 `archive/exp-11.0-20261123b-pre-reorg`），含 N2 / #5 / PW-1 / PW-2 / PW-3 / #6 / #7 / #9 / #10 / #12 全部加固并在 `amphora-engine` `f1d175c` 编译通过。
+- **第三批（✅ 已合入、CI 发布并通过 Y700 `smoke.sh full` 41/41 PASS 回归）**：`amphora/exp-11.0-20261123b` 已整理为 26+2 共 28 个清晰分层 commit（旧基线留存标签 `archive/exp-11.0-20261123b-pre-reorg`），含 N2 / #5 / PW-1 / PW-2 / PW-3 / #6 / #7 / #9 / #10 / #12 全部加固，由 `amphora-engine` `f1d175c` CI 编译发布 `amphora-wine-11.0-7026335d367c-fex-727948a-gfx-bdbb31e8` 并钉入 `recipe.json` `2026.12-m3.25`，Y700 实机 `smoke.sh full` **41/41 PASS（0 failed，185 s）**。
 - **第四批（⏳ P2 积压）**：DC-2② `doneChunks` 改 `offset` 键、DC-3 `SteamChunkCodec` 上限、plugin-host #5/#8、SDK/proton 其余 P2。
