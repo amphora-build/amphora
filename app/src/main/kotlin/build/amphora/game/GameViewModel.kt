@@ -14,6 +14,7 @@ import build.amphora.plugins.controlInstall
 import build.amphora.plugins.pluginAction
 import build.amphora.plugins.retryInstall
 import build.amphora.sdk.container.PrefixInfo
+import build.amphora.sdk.engine.RedistRecommendation
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchPreview
@@ -151,6 +152,17 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 } ?: 0
             }.distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Official Windows redistributables proactively recommended by `installscript.vdf` or maintained fixes. */
+    val recommendedRedists: StateFlow<List<RedistRecommendation>> =
+        game
+            .flatMapLatest { lookup ->
+                val found = (lookup as? GameLookup.Found)?.game ?: return@flatMapLatest flowOf(emptyList())
+                sdk.settings.fixesFor(found).mapLatest {
+                    runCatching { sdk.redist.recommendedFor(found) }.getOrDefault(emptyList())
+                }
+            }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Recomputed whenever the game, the runtime or any setting that reaches it changes. */
     val preview: StateFlow<PreviewState> =
@@ -393,6 +405,13 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 verify = verify,
                 title = title,
             )
+        }
+    }
+
+    fun selectLaunchTarget(index: Int) {
+        viewModelScope.launch {
+            graph.plugins.selectLaunchTarget(id, index)
+            refreshPreview()
         }
     }
 

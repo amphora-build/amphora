@@ -9,6 +9,7 @@ import build.amphora.sdk.engine.DeviceInfo
 import build.amphora.sdk.engine.DeviceProbe
 import build.amphora.sdk.engine.MonoManager
 import build.amphora.sdk.engine.Recipe
+import build.amphora.sdk.engine.RedistManager
 import build.amphora.sdk.engine.RuntimeManager
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
@@ -20,8 +21,6 @@ import build.amphora.sdk.internal.io.emptyTrash
 import build.amphora.sdk.internal.io.moveToTrashAndDelete
 import build.amphora.sdk.internal.session.ScreenSize
 import build.amphora.sdk.internal.session.SessionPlanner
-import build.amphora.sdk.internal.settings.FixActionStore
-import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.internal.settings.GameFixSync
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.GameLibrary
@@ -50,12 +49,8 @@ public class AmphoraSdk private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val io = Dispatchers.IO
 
-    private val bundledRecipeText: String = loadRecipeText(app)
-
     /** The single combination of runtime and fixes this build runs (12 §2.1). */
-    public val recipe: Recipe = parseRecipe(bundledRecipeText)
-
-    private val fixActions = FixActionStore(GameFixActions.parseRecipeRules(bundledRecipeText))
+    public val recipe: Recipe = parseRecipe(loadRecipeText(app))
 
     private val downloader = Downloader(userAgent(app), io)
 
@@ -86,6 +81,17 @@ public class AmphoraSdk private constructor(context: Context) {
             sessionBusy = { sessions.isBusy() },
             context = app,
             onChanged = { prefixes.syncMono() },
+        )
+
+    /** Official Microsoft Windows redistributables downloaded on demand and installed per prefix. */
+    public val redist: RedistManager =
+        RedistManager(
+            cacheDir = File(paths.root, "redist"),
+            scope = scope,
+            io = io,
+            settings = settings,
+            sessions = { sessions },
+            userAgent = userAgent(app),
         )
 
     /** Wine prefixes: inspect, reset and delete; building one is part of launching (12 §3.3). */
@@ -130,7 +136,6 @@ public class AmphoraSdk private constructor(context: Context) {
                 prefixes,
                 settings,
                 context = app,
-                fixActions = fixActions,
                 gpu = { probedGpu },
             ) { screenSize(app) },
             prefixes = prefixes,
@@ -157,17 +162,14 @@ public class AmphoraSdk private constructor(context: Context) {
             withContext(io) {
                 probedGpu
                 emptyTrash(paths.trash)
-                val cachedRules = GameFixSync.loadCachedRules(paths.fixes)
-                if (cachedRules.isNotEmpty()) {
-                    fixActions.updateExtra(cachedRules)
-                    val cachedFixes = GameFixSync.sanitizeFixes(cachedRules.map { it.toGameFix() })
-                    if (cachedFixes.isNotEmpty()) settings.updateExtraFixes(cachedFixes)
+                val cachedFixes = GameFixSync.loadCached(paths.fixes)
+                if (cachedFixes.isNotEmpty()) {
+                    settings.updateExtraFixes(cachedFixes)
                 }
             }
             sessions.housekeeping()
             withContext(io) {
                 val outcome = GameFixSync.sync(recipe.shaderCacheUrl, paths.fixes)
-                if (outcome.rules != null) fixActions.updateExtra(outcome.rules)
                 if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
                 val rtOutcome = RuntimeChannelSync.sync(recipe.shaderCacheUrl, paths.runtimeChannel)
                 val latest = rtOutcome.manifest

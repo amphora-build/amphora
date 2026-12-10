@@ -1,22 +1,22 @@
-package build.amphora.redist
+package build.amphora.sdk.engine
 
 import build.amphora.sdk.library.PeArch
 import java.io.File
 
 /** How an official redistributable installer is executed silently inside a Wine prefix. */
-sealed interface RedistInstallMode {
+public sealed interface RedistInstallMode {
     /** Run the cached installer executable directly with [args]. */
-    data class DirectExe(val args: List<String>) : RedistInstallMode
+    public data class DirectExe(val args: List<String>) : RedistInstallMode
 
     /**
      * Extract a Microsoft DirectX self-extracting archive (`directx_Jun2010_redist.exe`) into a
      * temporary prefix directory and invoke `DXSETUP.exe /silent` via a generated `.bat` wrapper.
      */
-    data object DirectXSelfExtractor : RedistInstallMode
+    public data object DirectXSelfExtractor : RedistInstallMode
 }
 
 /** One official, checksum-verified Windows redistributable fetched directly from Microsoft CDN. */
-data class RedistPackage(
+public data class RedistPackage(
     val id: String,
     val title: String,
     val shortTitle: String,
@@ -27,12 +27,24 @@ data class RedistPackage(
     val mode: RedistInstallMode,
 )
 
+/** Where a proactive redistributable recommendation for a game originated. */
+public sealed interface RedistSource {
+    /** Detected from `Run Process` inside the game's `installscript.vdf`. */
+    public data object InstallScript : RedistSource
+
+    /** Declared in a maintained per-game fix (`addons`). */
+    public data class MaintainedFix(val reason: String) : RedistSource
+}
+
+/** A redistributable proactively recommended for a game before it crashes with a missing DLL. */
+public data class RedistRecommendation(val pack: RedistPackage, val sources: List<RedistSource>)
+
 /**
  * Curated catalog of official Microsoft Windows redistributables (never redistributed by Amphora;
  * downloaded directly from Microsoft's immutable HTTPS CDN and SHA-256 verified on-device).
  */
-object RedistCatalog {
-    val VC2022_X64 = RedistPackage(
+public object RedistCatalog {
+    public val VC2022_X64: RedistPackage = RedistPackage(
         id = "vcrun2022_x64",
         title = "Visual C++ 2015–2022 (64-bit)",
         shortTitle = "VC++ 2015–2022 (64-bit)",
@@ -47,7 +59,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
-    val VC2022_X86 = RedistPackage(
+    public val VC2022_X86: RedistPackage = RedistPackage(
         id = "vcrun2022_x86",
         title = "Visual C++ 2015–2022 (32-bit)",
         shortTitle = "VC++ 2015–2022 (32-bit)",
@@ -62,7 +74,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
-    val VC2013_X64 = RedistPackage(
+    public val VC2013_X64: RedistPackage = RedistPackage(
         id = "vcrun2013_x64",
         title = "Visual C++ 2013 (64-bit)",
         shortTitle = "VC++ 2013 (64-bit)",
@@ -75,7 +87,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
-    val VC2013_X86 = RedistPackage(
+    public val VC2013_X86: RedistPackage = RedistPackage(
         id = "vcrun2013_x86",
         title = "Visual C++ 2013 (32-bit)",
         shortTitle = "VC++ 2013 (32-bit)",
@@ -88,7 +100,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
-    val VC2010_X64 = RedistPackage(
+    public val VC2010_X64: RedistPackage = RedistPackage(
         id = "vcrun2010_x64",
         title = "Visual C++ 2010 SP1 (64-bit)",
         shortTitle = "VC++ 2010 (64-bit)",
@@ -101,7 +113,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/q", "/norestart")),
     )
 
-    val VC2010_X86 = RedistPackage(
+    public val VC2010_X86: RedistPackage = RedistPackage(
         id = "vcrun2010_x86",
         title = "Visual C++ 2010 SP1 (32-bit)",
         shortTitle = "VC++ 2010 (32-bit)",
@@ -114,7 +126,7 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectExe(listOf("/q", "/norestart")),
     )
 
-    val DIRECTX_JUN2010 = RedistPackage(
+    public val DIRECTX_JUN2010: RedistPackage = RedistPackage(
         id = "directx_jun2010",
         title = "DirectX End-User Runtimes (June 2010)",
         shortTitle = "DirectX 9/10/11",
@@ -127,22 +139,22 @@ object RedistCatalog {
         mode = RedistInstallMode.DirectXSelfExtractor,
     )
 
-    val all: List<RedistPackage> =
+    public val all: List<RedistPackage> =
         listOf(VC2022_X64, VC2022_X86, VC2013_X64, VC2013_X86, VC2010_X64, VC2010_X86, DIRECTX_JUN2010)
 
     private val byId = all.associateBy { it.id }
 
-    operator fun get(id: String): RedistPackage? = byId[id]
+    public operator fun get(id: String): RedistPackage? = byId[id]
 
     /** Common redistributables offered on a game's Prefix panel, tailored to its binary arch. */
-    fun primaryForArch(arch: PeArch): List<RedistPackage> = if (arch == PeArch.X86) {
+    public fun primaryForArch(arch: PeArch): List<RedistPackage> = if (arch == PeArch.X86) {
         listOf(VC2022_X86, DIRECTX_JUN2010, VC2013_X86, VC2010_X86)
     } else {
         listOf(VC2022_X64, DIRECTX_JUN2010, VC2013_X64, VC2010_X64)
     }
 
     /** Maps a missing DLL name from Wine's loader log to the official redistributable that provides it. */
-    fun matchDll(dllName: String, arch: PeArch? = null): RedistPackage? {
+    public fun matchDll(dllName: String, arch: PeArch? = null): RedistPackage? {
         val base = dllName.trim().lowercase().removeSuffix(".dll")
         if (base.isEmpty()) return null
         val x86 = arch == PeArch.X86
@@ -182,7 +194,7 @@ object RedistCatalog {
     }
 
     /** Maps a per-game fix `addons` slug (e.g. `vcrun2022`, `d3dx9_43`) to a [RedistPackage]. */
-    fun forAddonSlug(slug: String, arch: PeArch? = null): RedistPackage? {
+    public fun forAddonSlug(slug: String, arch: PeArch? = null): RedistPackage? {
         val x86 = arch == PeArch.X86
         return when (slug.trim().lowercase()) {
             "vcrun2022", "vcrun2019", "vcrun2017", "vcrun2015", "ucrtbase2019", "mfc140" ->
@@ -196,5 +208,5 @@ object RedistCatalog {
     }
 
     /** Formats a host [File] as a Wine `Z:` path for generated `.bat` scripts. */
-    fun toDosPath(file: File): String = "Z:" + file.absolutePath.replace('/', '\\')
+    public fun toDosPath(file: File): String = "Z:" + file.absolutePath.replace('/', '\\')
 }

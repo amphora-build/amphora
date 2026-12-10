@@ -29,10 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.amphora.LocalAppGraph
 import build.amphora.R
-import build.amphora.redist.RedistCatalog
-import build.amphora.redist.RedistInstallState
-import build.amphora.redist.RedistPackage
 import build.amphora.sdk.engine.AddonState
+import build.amphora.sdk.engine.RedistCatalog
+import build.amphora.sdk.engine.RedistInstallState
+import build.amphora.sdk.engine.RedistPackage
 import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.LiveSession
@@ -185,7 +185,7 @@ fun EndedSessionBanner(
             }
     }
     val libraryGames by graph.sdk.library.games.collectAsStateWithLifecycle()
-    val redistState by graph.redist.state.collectAsStateWithLifecycle()
+    val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
     val targetGame = session.gameId?.let { gid -> libraryGames?.firstOrNull { it.id == gid } }
     val matchedRedist =
         if (problem == SessionProblem.MissingDll && missingDll != null && targetGame != null) {
@@ -262,7 +262,7 @@ fun EndedSessionBanner(
                 pack = matchedRedist,
                 gameId = targetGame.id,
                 state = redistState,
-                onInstall = { graph.redist.install(targetGame, matchedRedist) },
+                onInstall = { graph.installRedist(targetGame, matchedRedist) },
                 modifier = Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp),
             )
         }

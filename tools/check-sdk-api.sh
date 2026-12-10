@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# M4 gate G1: the :sdk public binary API is frozen at build.amphora:amphora-sdk:0.2.0.
+# :sdk public binary API drift guard (active 0.x development; not permanently frozen).
 #
-#   tools/check-sdk-api.sh              build the release classes jar, verify it matches the frozen ABI (CI)
-#   tools/check-sdk-api.sh --update     same, but regenerate tools/sdk-api-surface.sha256 after an
-#                                       intentional public API change
+#   tools/check-sdk-api.sh              build the release classes jar, verify it matches the committed API snapshot (CI)
+#   tools/check-sdk-api.sh --update     regenerate tools/sdk-api-surface.sha256 alongside an intentional public API change
 #   --no-build (or AMPHORA_SDK_API_NO_BUILD=1)
 #                                       skip Gradle and read the jar a previous build left behind
 #
@@ -176,8 +175,8 @@ members="$(grep -c '^  ' "$tmp" || true)"
 
 if [ "$mode" = update ]; then
     {
-        printf '# :sdk public binary API (javap -public -constants), frozen at 0.2.0 (M4 gate G1). Do not edit by hand.\n'
-        printf '# Regenerate after an intentional change: tools/check-sdk-api.sh --update\n'
+        printf '# :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.\n'
+        printf '# Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update\n'
         printf 'sha256:%s\n' "$hash"
         cat "$tmp"
     } >"$FROZEN"
@@ -206,11 +205,11 @@ sed '1,/^sha256:/d' "$FROZEN" >"$tmp.frozen"
 flatten "$tmp.frozen" >"$tmp.frozen.flat"
 flatten "$tmp" >"$tmp.flat"
 {
-    echo 'check-sdk-api.sh: :sdk public binary API drifted (gate G1)'
-    echo "  frozen  sha256:$frozen_hash"
-    echo "  current sha256:$hash ($classes classes, $members members)"
-    echo '  diff (- frozen / + current):'
+    echo 'check-sdk-api.sh: :sdk public binary API changed vs committed snapshot'
+    echo "  snapshot sha256:$frozen_hash"
+    echo "  current  sha256:$hash ($classes classes, $members members)"
+    echo '  diff (- snapshot / + current):'
     diff -U0 "$tmp.frozen.flat" "$tmp.flat" | grep -E '^[-+][^-+]' || true
-    echo '  If this change is intentional, run: tools/check-sdk-api.sh --update'
+    echo '  If this public API change is intentional, run: tools/check-sdk-api.sh --update'
 } >&2
 exit 1

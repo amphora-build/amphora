@@ -1,4 +1,4 @@
-package build.amphora.redist
+package build.amphora.sdk.engine
 
 import build.amphora.sdk.library.PeArch
 import org.junit.Assert.assertEquals

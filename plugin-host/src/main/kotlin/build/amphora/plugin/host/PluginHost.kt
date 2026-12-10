@@ -456,21 +456,45 @@ public class PluginHost internal constructor(
     }
 
     /**
+     * Persists the user's chosen official launch option index for [gameId] (index into
+     * [ManagedGameRecord.launchTargets]). No-op when [gameId] is not managed or [index] is out of bounds.
+     */
+    public suspend fun selectLaunchTarget(gameId: String, index: Int) {
+        ensureLoaded()
+        mutex.withLock {
+            val existing = _managedGames.value[gameId] ?: return
+            if (index !in existing.launchTargets.indices || existing.selectedLaunchIndex == index) return
+            val updated = _managedGames.value + (gameId to existing.copy(selectedLaunchIndex = index))
+            withContext(io) { store.writeGames(updated) }
+            _managedGames.value = updated
+        }
+    }
+
+    /**
      * Asks the owning plugin (if enabled and declaring [Capability.LAUNCH_PREPARE]) to prepare
      * per-launch runtime state for [game]. Returns null when [game] is not plugin-managed, its
-     * plugin is disabled or does not declare [Capability.LAUNCH_PREPARE], or the plugin requests
-     * a direct launch. Call [cleanupLaunch] once the session ends or fails to start.
+     * plugin is disabled or does not declare [Capability.LAUNCH_PREPARE] (and no secondary launch
+     * target override is active), or the plugin requests a direct launch without launch overrides.
+     * Call [cleanupLaunch] once the session ends or fails to start.
+     *
+     * [localeOverride] allows the host to pass a game-specific BCP-47 locale (e.g. derived from
+     * `wine.locale`) instead of the system locale so Steam language matches Wine's `LC_ALL`.
      *
      * Both `runtimeDir` and `sessionDir` file brokers are revoked before this method returns.
      */
-    public suspend fun prepareLaunch(game: Game): PreparedPluginLaunch? {
+    public suspend fun prepareLaunch(game: Game, localeOverride: String? = null): PreparedPluginLaunch? {
         ensureLoaded()
         val record = _managedGames.value[game.id] ?: return null
-        val session = connect(record.pluginId) ?: return null
-        if (!session.supportsLaunchPrepare) return null
+        val gameDir = File(record.gameDir)
+        val selected = record.selectedLaunchTarget
+        val selectedResolved =
+            withContext(io) { resolveSelectedTarget(gameDir, game, selected) }
+        val session = connect(record.pluginId)
+        if (session == null || !session.supportsLaunchPrepare) {
+            return selectedResolved.toDirectLaunch(record)
+        }
 
         val sessionId = UUID.randomUUID().toString()
-        val gameDir = File(record.gameDir)
         val runtimeDir = File(runtimeRoot, safeDirName(record.pluginId))
         val sessionDir = File(sessionsRoot, sessionId)
         val (exeRelPath, workingDirRel) =
@@ -481,23 +505,9 @@ public class PluginHost internal constructor(
                 if (!sessionDir.isDirectory && !sessionDir.mkdirs()) {
                     throw PluginException(pluginError(PluginError.CODE_STORAGE, "Cannot create $sessionDir"))
                 }
-                val gameSandbox = SandboxPath(gameDir)
-                val exeCanonical = File(game.exePath).canonicalFile
-                val exeRel =
-                    if (exeCanonical.toPath().startsWith(gameSandbox.root.toPath())) {
-                        gameSandbox.relative(exeCanonical)
-                    } else {
-                        exeCanonical.name
-                    }
-                val workCanonical = game.exeDirectory.canonicalFile
-                val workRel =
-                    if (workCanonical.toPath().startsWith(gameSandbox.root.toPath())) {
-                        gameSandbox.relative(workCanonical)
-                    } else {
-                        ""
-                    }
-                exeRel to workRel
+                selectedResolved.exeRelPath to selectedResolved.workingDirRel
             }
+        val effectiveLocale = localeOverride?.trim()?.takeIf { it.isNotEmpty() } ?: env.locale()
         val request =
             LaunchPrepareRequest().apply {
                 this.sessionId = sessionId
@@ -509,7 +519,7 @@ public class PluginHost internal constructor(
                 this.gameDosDir = toWineDosPath(gameDir)
                 this.runtimeDosDir = toWineDosPath(runtimeDir)
                 this.sessionDosDir = toWineDosPath(sessionDir)
-                this.locale = env.locale()
+                this.locale = effectiveLocale
             }
         val runtimeBroker = newBroker(runtimeDir, session.plugin.uid)
         val sessionBroker = newBroker(sessionDir, session.plugin.uid)
@@ -525,11 +535,14 @@ public class PluginHost internal constructor(
             }
         if (plan == null) {
             withContext(io) { runCatching { deleteTree(sessionDir) } }
-            return null
+            return selectedResolved.toDirectLaunch(record)
         }
         val extras =
             try {
-                withContext(io) { materializeLaunchPlan(plan, gameDir, runtimeDir, sessionDir) }
+                withContext(io) {
+                    val base = materializeLaunchPlan(plan, gameDir, runtimeDir, sessionDir)
+                    mergeSelectedTargetIntoPlan(base, plan, selectedResolved)
+                }
             } catch (e: Throwable) {
                 withContext(io) { runCatching { deleteTree(sessionDir) } }
                 throw e
@@ -545,6 +558,7 @@ public class PluginHost internal constructor(
 
     /** Deletes the ephemeral session scratch directory and notifies the plugin (best effort). */
     public suspend fun cleanupLaunch(prepared: PreparedPluginLaunch) {
+        if (prepared.sessionId.isEmpty()) return
         withContext(io) {
             try {
                 deleteTree(prepared.sessionDir)
@@ -557,6 +571,122 @@ public class PluginHost internal constructor(
                 ?.takeIf { it.supportsLaunchPrepare }
                 ?.notifySessionEnded(prepared.sessionId, prepared.sourceGameId)
         }.onFailure { Log.w(TAG, "notifySessionEnded(${prepared.sessionId}) not delivered", it) }
+    }
+
+    private data class ResolvedSelectedTarget(
+        val exeRelPath: String,
+        val workingDirRel: String,
+        val exeOverride: File?,
+        val workingDirOverride: File?,
+        val args: List<String>,
+    ) {
+        val hasDirectOverride: Boolean
+            get() = exeOverride != null || workingDirOverride != null || args.isNotEmpty()
+
+        fun toDirectLaunch(record: ManagedGameRecord): PreparedPluginLaunch? {
+            if (!hasDirectOverride) return null
+            return PreparedPluginLaunch(
+                sessionId = "",
+                pluginId = record.pluginId,
+                sourceGameId = record.sourceGameId,
+                extras = LaunchExtras(
+                    executableOverride = exeOverride,
+                    args = args,
+                    workingDirOverride = workingDirOverride,
+                ),
+                sessionDir = File(record.gameDir),
+            )
+        }
+    }
+
+    private fun resolveSelectedTarget(
+        gameDir: File,
+        game: Game,
+        selected: StoredLaunchTarget?,
+    ): ResolvedSelectedTarget {
+        val gameSandbox = SandboxPath(gameDir)
+        val defaultExe = File(game.exePath).canonicalFile
+        val defaultExeRel =
+            if (defaultExe.toPath().startsWith(gameSandbox.root.toPath())) {
+                gameSandbox.relative(defaultExe)
+            } else {
+                defaultExe.name
+            }
+        val defaultWork = game.exeDirectory.canonicalFile
+        val defaultWorkRel =
+            if (defaultWork.toPath().startsWith(gameSandbox.root.toPath())) {
+                gameSandbox.relative(defaultWork)
+            } else {
+                ""
+            }
+        if (selected == null) {
+            return ResolvedSelectedTarget(
+                exeRelPath = defaultExeRel,
+                workingDirRel = defaultWorkRel,
+                exeOverride = null,
+                workingDirOverride = null,
+                args = emptyList(),
+            )
+        }
+        val selectedExe =
+            runCatching {
+                gameSandbox.resolveExisting(gameSandbox.parse(selected.exeRelPath))?.takeIf { it.isFile }
+            }.getOrNull()
+        val selectedWork =
+            selected.workingDirRel?.let { rel ->
+                runCatching {
+                    gameSandbox.resolveExisting(gameSandbox.parse(rel, allowRoot = true))?.takeIf { it.isDirectory }
+                }.getOrNull()
+            }
+        val effectiveExe = selectedExe ?: defaultExe
+        val effectiveWork = selectedWork ?: selectedExe?.parentFile ?: defaultWork
+        val effectiveExeRel =
+            if (effectiveExe.toPath().startsWith(gameSandbox.root.toPath())) {
+                gameSandbox.relative(effectiveExe)
+            } else {
+                effectiveExe.name
+            }
+        val effectiveWorkRel =
+            if (effectiveWork.toPath().startsWith(gameSandbox.root.toPath())) {
+                gameSandbox.relative(effectiveWork)
+            } else {
+                ""
+            }
+        val exeOverride = selectedExe?.takeIf { it.canonicalFile != defaultExe }
+        val workOverride =
+            when {
+                selectedWork != null && selectedWork.canonicalFile != defaultWork -> selectedWork
+                exeOverride != null && effectiveWork.canonicalFile != defaultWork -> effectiveWork
+                else -> null
+            }
+        return ResolvedSelectedTarget(
+            exeRelPath = effectiveExeRel,
+            workingDirRel = effectiveWorkRel,
+            exeOverride = exeOverride,
+            workingDirOverride = workOverride,
+            args = selected.args,
+        )
+    }
+
+    private fun mergeSelectedTargetIntoPlan(
+        extras: LaunchExtras,
+        plan: LaunchPlan,
+        selected: ResolvedSelectedTarget,
+    ): LaunchExtras {
+        val exeOverride = extras.executableOverride ?: selected.exeOverride
+        val workOverride = extras.workingDirOverride ?: selected.workingDirOverride
+        val isDockhost = plan.executableRelPath?.contains("dockhost", ignoreCase = true) == true
+        val mergedArgs =
+            if (extras.args.isEmpty() && selected.args.isNotEmpty() && !isDockhost) {
+                selected.args
+            } else {
+                extras.args
+            }
+        return extras.copy(
+            executableOverride = exeOverride,
+            workingDirOverride = workOverride,
+            args = mergedArgs,
+        )
     }
 
     private fun materializeLaunchPlan(
@@ -839,15 +969,23 @@ public class PluginHost internal constructor(
         }
     }
 
+    private data class RegisteredInstall(val gameId: String, val launchTargets: List<StoredLaunchTarget>)
+
     /** `STATUS_DONE`: validate the result, add the game to the SDK library and record it in `games.json`. */
     private suspend fun complete(record: InstallRecord, task: InstallTask, result: InstallResult?) {
-        val gameId =
+        val registered =
             try {
                 register(record, result)
             } catch (e: InstallRejected) {
                 finish(record, task, InstallState.STATUS_FAILED, e.error)
                 return
             }
+        val gameId = registered.gameId
+        val previous =
+            _managedGames.value.values.firstOrNull {
+                it.pluginId == record.pluginId && it.sourceGameId == record.sourceGameId
+            }
+        val preservedIndex = resolveSelectedIndex(previous, registered.launchTargets)
         val managed =
             ManagedGameRecord(
                 pluginId = record.pluginId,
@@ -856,6 +994,8 @@ public class PluginHost internal constructor(
                 buildToken = result?.buildToken.orEmpty(),
                 installId = record.installId,
                 gameDir = record.gameDir,
+                launchTargets = registered.launchTargets,
+                selectedLaunchIndex = preservedIndex,
             )
         mutex.withLock {
             val games =
@@ -871,43 +1011,86 @@ public class PluginHost internal constructor(
         updateInstall(record.installId) { it.copy(status = InstallState.STATUS_DONE, error = null, gameId = gameId) }
     }
 
-    private suspend fun register(record: InstallRecord, result: InstallResult?): String {
+    private fun resolveSelectedIndex(previous: ManagedGameRecord?, targets: List<StoredLaunchTarget>): Int {
+        if (targets.isEmpty()) return 0
+        val prevSelected = previous?.selectedLaunchTarget
+        if (prevSelected != null) {
+            val exact =
+                targets.indexOfFirst {
+                    it.exeRelPath.equals(prevSelected.exeRelPath, ignoreCase = true) && it.args == prevSelected.args
+                }
+            if (exact >= 0) return exact
+        }
+        return targets.indexOfFirst { it.primary }.takeIf { it >= 0 } ?: 0
+    }
+
+    private suspend fun register(record: InstallRecord, result: InstallResult?): RegisteredInstall {
         if (result == null) reject("The plugin reported success without a result")
         val gameDir = File(record.gameDir)
         val targets = result.launchTargets.orEmpty().filterNotNull()
         val primary = targets.firstOrNull { it.primary } ?: targets.firstOrNull()
             ?: reject("The plugin reported no launch target")
-        val exe =
+        val (exe, storedTargets) =
             withContext(io) {
                 try {
                     val sandbox = SandboxPath(gameDir)
                     // Primary target must stay strictly inside the game directory and exist.
-                    primary.workingDirRel?.let { sandbox.resolveExisting(sandbox.parse(it, allowRoot = true)) }
+                    val primaryWork =
+                        primary.workingDirRel?.let { rel ->
+                            sandbox.resolveExisting(sandbox.parse(rel, allowRoot = true))?.takeIf { it.isDirectory }
+                                ?.let { sandbox.relative(it.canonicalFile) }
+                        }
                     val primaryExe =
                         sandbox.resolveExisting(sandbox.parse(primary.exeRelPath.orEmpty()))?.takeIf { it.isFile }
+                    val valid = ArrayList<StoredLaunchTarget>()
+                    if (primaryExe != null) {
+                        valid += StoredLaunchTarget(
+                            exeRelPath = sandbox.relative(primaryExe.canonicalFile),
+                            workingDirRel = primaryWork,
+                            args = primary.args.orEmpty().filterNotNull(),
+                            label = primary.label?.trim().orEmpty(),
+                            primary = true,
+                        )
+                    }
                     // Secondary targets with malformed or escaping paths are logged and skipped
                     // rather than discarding a finished multi-GB install.
                     for (target in targets) {
                         if (target === primary) continue
                         runCatching {
-                            sandbox.resolveExisting(sandbox.parse(target.exeRelPath.orEmpty()))
-                            target.workingDirRel?.let { sandbox.resolveExisting(sandbox.parse(it, allowRoot = true)) }
+                            val secExe =
+                                sandbox.resolveExisting(sandbox.parse(target.exeRelPath.orEmpty()))
+                                    ?.takeIf { it.isFile }
+                                    ?: return@runCatching
+                            val secWork =
+                                target.workingDirRel?.let { rel ->
+                                    sandbox.resolveExisting(sandbox.parse(rel, allowRoot = true))
+                                        ?.takeIf { it.isDirectory }
+                                        ?.let { sandbox.relative(it.canonicalFile) }
+                                }
+                            valid += StoredLaunchTarget(
+                                exeRelPath = sandbox.relative(secExe.canonicalFile),
+                                workingDirRel = secWork,
+                                args = target.args.orEmpty().filterNotNull(),
+                                label = target.label?.trim().orEmpty(),
+                                primary = false,
+                            )
                         }.onFailure { err ->
                             Log.w(TAG, "ignoring invalid secondary launch target ${target.exeRelPath}: ${err.message}")
                         }
                     }
-                    primaryExe
+                    primaryExe to valid
                 } catch (_: IllegalArgumentException) {
-                    null
+                    null to emptyList<StoredLaunchTarget>()
                 } catch (_: SecurityException) {
-                    null
+                    null to emptyList<StoredLaunchTarget>()
                 }
-            } ?: reject("Launch target ${primary.exeRelPath} is not a file inside the game directory")
+            }
+        val resolvedExe = exe ?: reject("Launch target ${primary.exeRelPath} is not a file inside the game directory")
         // Do not remove a previous library entry when an update renames the primary exe:
         // GameLibrary.remove deletes its Wine prefix and C:\users saves. Leaving the old entry
         // orphaned avoids irreversible save loss until :sdk 0.3 adds GameLibrary.retarget (17 §3.4).
         val gameId =
-            when (val added = library.add(exe, gameDir, result.steamAppId.takeIf { it > 0L })) {
+            when (val added = library.add(resolvedExe, gameDir, result.steamAppId.takeIf { it > 0L })) {
                 is AddResult.Added -> added.game.id
                 is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
                 is AddResult.Rejected -> reject(added.reason)
@@ -916,7 +1099,7 @@ public class PluginHost internal constructor(
         if (displayTitle != null) {
             library.rename(gameId, displayTitle)
         }
-        return gameId
+        return RegisteredInstall(gameId, storedTargets)
     }
 
     private suspend fun finish(record: InstallRecord, task: InstallTask?, status: Int, error: PluginError?) {

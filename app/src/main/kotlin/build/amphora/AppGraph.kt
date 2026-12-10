@@ -23,12 +23,13 @@ import build.amphora.plugin.host.PreparedPluginLaunch
 import build.amphora.plugins.DownloadSpeedTracker
 import build.amphora.plugins.DownloadTelemetry
 import build.amphora.plugins.PluginArtworkCache
-import build.amphora.redist.RedistInstaller
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.AddonResult
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.Component
+import build.amphora.sdk.engine.RedistPackage
+import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchPresentation
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
@@ -95,15 +96,16 @@ class AppGraph(val app: Application) {
 
     private var monoJob: Job? = null
 
-    /** Official Microsoft redistributables downloaded on-demand and installed silently per prefix. */
-    val redist: RedistInstaller =
-        RedistInstaller(sdk, scope) { detail, isError ->
-            if (isError) {
-                messages.show(string(R.string.redist_failed, detail), Message.Tone.Error)
+    /** Installs an official Microsoft redistributable via [AmphoraSdk.redist] and shows a snackbar notice. */
+    fun installRedist(game: Game, pack: RedistPackage) {
+        sdk.redist.install(game, pack) { _, errorMessage ->
+            if (errorMessage != null) {
+                messages.show(string(R.string.redist_failed, errorMessage), Message.Tone.Error)
             } else {
-                messages.show(string(R.string.redist_started, detail), Message.Tone.Ok)
+                messages.show(string(R.string.redist_started, pack.shortTitle), Message.Tone.Ok)
             }
         }
+    }
     private var pluginsStarted = false
     private val packageChanges = Channel<PackageChange>(Channel.UNLIMITED)
 
@@ -395,7 +397,12 @@ class Launcher(
                 if (target is LaunchTarget.Play && canFlood) {
                     _preparingPlugin.value = true
                     try {
-                        plugins().prepareLaunch(target.game)
+                        val wineLocale =
+                            runCatching { sdk.settings.resolve(target.game).value("wine.locale") }
+                                .getOrNull()
+                                ?.takeIf { it.isNotBlank() && it != "auto" }
+                                ?.replace('_', '-')
+                        plugins().prepareLaunch(target.game, localeOverride = wineLocale)
                     } catch (e: CancellationException) {
                         covered.cancel()
                         if (active != null && _transition.value === active) _transition.value = null

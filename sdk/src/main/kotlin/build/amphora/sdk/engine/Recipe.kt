@@ -2,6 +2,8 @@ package build.amphora.sdk.engine
 
 import androidx.annotation.StringRes
 import build.amphora.sdk.R
+import build.amphora.sdk.session.LaunchRegistryEntry
+import build.amphora.sdk.session.RegistryHive
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -110,17 +112,69 @@ public enum class Component(
     Media("Media", R.string.amphora_component_media, "M3"),
 }
 
-/** A per-game setting fix we maintain (13 §2, layer 3). */
+/** Declarative registry entry inside a maintained per-game fix (applied before launch). */
+@Serializable
+public data class FixRegistryAction(
+    val hive: RegistryHive,
+    val keyPath: String,
+    val valueName: String? = null,
+    val stringValue: String? = null,
+    val dwordValue: Int? = null,
+) {
+    /** Converts this fix action into a [LaunchRegistryEntry] for the pre-launch registry patcher. */
+    public fun toLaunchEntry(): LaunchRegistryEntry = LaunchRegistryEntry(
+        hive = hive,
+        keyPath = keyPath,
+        valueName = valueName,
+        stringValue = stringValue,
+        dwordValue = dwordValue,
+    )
+}
+
+/**
+ * Declarative INI patch inside a maintained per-game fix.
+ *
+ * [path] uses a sandboxed scope prefix:
+ * - `game:<rel>` relative to the game's executable directory
+ * - `prefix:<rel>` relative to `<prefix>/drive_c`
+ * - `users:<rel>` relative to `<prefix>/drive_c/users/steamuser`
+ */
+@Serializable
+public data class FixIniPatch(
+    val path: String,
+    val section: String,
+    val key: String,
+    val value: String,
+    val onlyIfMissing: Boolean = true,
+)
+
+/** Declarative launcher bypass: when launching [from], run relative [to] instead if present on disk. */
+@Serializable
+public data class FixExeRewrite(val from: String, val to: String)
+
+/** A per-game compatibility fix we maintain (13 §2, layer 3). */
 @Serializable
 public data class GameFix(
     val match: FixMatch,
-    /** Setting id → value. */
-    val values: Map<String, String>,
-    /** Shown to the user when the fix overrides their global setting. */
+    /** Setting id → value. May be empty when the fix only carries declarative actions. */
+    val values: Map<String, String> = emptyMap(),
+    /** Shown to the user when the fix overrides their global setting or applies actions. */
     val reason: String,
     /** Where the fix comes from: a Proton table, an issue, a test run. */
     val source: String,
-)
+    /** Optional registry entries written to the prefix before launch. */
+    val registry: List<FixRegistryAction> = emptyList(),
+    /** Optional INI patches applied idempotently before launch. */
+    val iniPatches: List<FixIniPatch> = emptyList(),
+    /** Optional launcher bypass rewriting the launched `.exe` inside the game directory. */
+    val exeRewrite: FixExeRewrite? = null,
+    /** Optional recommended Windows redistributable slugs (e.g. `vcrun2022`, `directx_jun2010`). */
+    val addons: List<String> = emptyList(),
+) {
+    /** True when this fix carries any declarative compatibility action beyond settings [values]. */
+    public val hasActions: Boolean
+        get() = registry.isNotEmpty() || iniPatches.isNotEmpty() || exeRewrite != null || addons.isNotEmpty()
+}
 
 /** Matches when any given field matches. */
 @Serializable

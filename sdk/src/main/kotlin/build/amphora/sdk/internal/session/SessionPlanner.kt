@@ -4,17 +4,17 @@ import android.content.Context
 import build.amphora.sdk.R
 import build.amphora.sdk.container.PrefixStore
 import build.amphora.sdk.engine.Component
+import build.amphora.sdk.engine.FixIniPatch
 import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.DriveMount
+import build.amphora.sdk.internal.container.InstallScriptParser
 import build.amphora.sdk.internal.container.PrefixDrives
 import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.engine.engineDllOverrides
 import build.amphora.sdk.internal.engine.engineEnv
 import build.amphora.sdk.internal.sdkString
-import build.amphora.sdk.internal.settings.FixActionStore
-import build.amphora.sdk.internal.settings.FixIniPatch
 import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchExtras
@@ -51,7 +51,6 @@ internal class SessionPlanner(
     private val prefixes: PrefixStore,
     private val settings: SettingsRepository,
     private val context: Context? = null,
-    private val fixActions: FixActionStore = FixActionStore(),
     private val drives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
     private val gpu: () -> Pair<String?, Int?> = { "Adreno (TM) 830" to 830 },
     private val screen: () -> ScreenSize,
@@ -88,8 +87,20 @@ internal class SessionPlanner(
 
         val warnings = ArrayList<String>()
         val appliedFixNotes = ArrayList<String>()
+        val installScript =
+            game?.let {
+                InstallScriptParser.parseGameDir(
+                    gameDir = it.directory,
+                    exeDir = it.exeDirectory,
+                    installDosDir = PrefixDrives.toDosPath(it.directory, mounts),
+                )
+            }
+        val installScriptRegistry = installScript?.registryEntries.orEmpty()
+        if (installScriptRegistry.isNotEmpty()) {
+            appliedFixNotes += "installscript(reg=${installScriptRegistry.size})"
+        }
         val matchingRules =
-            game?.let { fixActions.matching(it, config.steamAppId ?: it.detectedAppId) }.orEmpty()
+            game?.let { settings.matchingFixes(it, config.steamAppId ?: it.detectedAppId) }.orEmpty()
         val fixRegistryEntries = GameFixActions.toLaunchRegistryEntries(matchingRules)
         val fixIniPatches = matchingRules.flatMap { it.iniPatches }
         val command: List<String>
@@ -170,7 +181,7 @@ internal class SessionPlanner(
             cacheDir = cacheDir,
             drives = mounts,
             redactedEnvKeys = extras.redactedEnvKeys,
-            registryEntries = fixRegistryEntries + extras.registryEntries,
+            registryEntries = installScriptRegistry + fixRegistryEntries + extras.registryEntries,
             iniPatches = fixIniPatches,
             appliedFixNotes = appliedFixNotes,
         )

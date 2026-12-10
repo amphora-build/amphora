@@ -44,11 +44,11 @@ jobs:
       - name: Per-game fixes catalog
         run: python3 tools/sync-fixes.py --check
 
-      # M4 gate G1: the 0.2.0 public API surface is frozen; drift fails here.
+      # Guard :sdk public API surface against accidental drift (update intentionally via tools/check-sdk-api.sh --update).
       - name: SDK API surface
         run: tools/check-sdk-api.sh
 
-      # M6-Plugin P2: the v1.0 plugin contract ABI is frozen (append-only).
+      # Guard :plugin-api AIDL/Kotlin contract (append-only via --update; intentional breaks via --update --force-breaking).
       - name: Plugin API surface
         run: tools/check-plugin-api.sh
 

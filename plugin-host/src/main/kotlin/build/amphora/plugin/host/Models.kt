@@ -91,6 +91,16 @@ public data class ActiveInstall(
     public val isTerminal: Boolean get() = status in InstallState.STATUS_DONE..InstallState.STATUS_CANCELLED
 }
 
+/** One validated official launch option reported by a game-source plugin (e.g. DX11 vs Vulkan). */
+@Serializable
+public data class StoredLaunchTarget(
+    val exeRelPath: String,
+    val workingDirRel: String? = null,
+    val args: List<String> = emptyList(),
+    val label: String = "",
+    val primary: Boolean = false,
+)
+
 /** Where a plugin-installed `Game` came from; persisted in `plugin-host/games.json` keyed by `Game.id`. */
 @Serializable
 public data class ManagedGameRecord(
@@ -103,7 +113,18 @@ public data class ManagedGameRecord(
     val installId: String,
     /** Absolute path of the host-owned game directory (the game's `D:` root). */
     val gameDir: String,
-)
+    /** All validated launch options reported at install time (append-only for older `games.json`). */
+    val launchTargets: List<StoredLaunchTarget> = emptyList(),
+    /** Index into [launchTargets] currently selected by the user. */
+    val selectedLaunchIndex: Int = 0,
+) {
+    /** Currently active launch option, or null when the install predates multi-target storage. */
+    public val selectedLaunchTarget: StoredLaunchTarget?
+        get() =
+            launchTargets.getOrNull(selectedLaunchIndex)
+                ?: launchTargets.firstOrNull { it.primary }
+                ?: launchTargets.firstOrNull()
+}
 
 /** Per-launch overrides produced by [PluginHost.prepareLaunch], plus its cleanup handle. */
 public data class PreparedPluginLaunch(

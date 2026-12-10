@@ -1,10 +1,11 @@
 package build.amphora.sdk.internal.settings
 
+import build.amphora.sdk.engine.FixExeRewrite
+import build.amphora.sdk.engine.FixIniPatch
 import build.amphora.sdk.engine.FixMatch
+import build.amphora.sdk.engine.GameFix
 import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.AmphoraJson
-import build.amphora.sdk.library.Game
-import build.amphora.sdk.library.PeArch
 import build.amphora.sdk.session.RegistryHive
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -19,7 +20,7 @@ class GameFixActionsTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun `recipe parser ignores optional action fields while parseRecipeRules extracts them`() {
+    fun `recipe parser decodes declarative action fields directly on GameFix`() {
         val raw =
             """
             {
@@ -53,20 +54,17 @@ class GameFixActionsTest {
             }
             """.trimIndent()
 
-        // Public Recipe decoder stays backwards-compatible (ignoreUnknownKeys).
         val recipe = AmphoraJson.decodeFromString(Recipe.serializer(), raw)
         assertEquals(1, recipe.fixes.size)
-        assertEquals(emptyMap<String, String>(), recipe.fixes.single().values)
-
-        val rules = GameFixActions.parseRecipeRules(raw)
-        assertEquals(1, rules.size)
-        val rule = rules.single()
-        assertEquals(1, rule.registry.size)
-        assertEquals(RegistryHive.HKCU, rule.registry.single().hive)
-        assertEquals(0, rule.registry.single().dwordValue)
-        assertEquals(1, rule.iniPatches.size)
-        assertEquals(FixExeRewrite("Launcher.exe", "Binaries/Game.exe"), rule.exeRewrite)
-        assertEquals(listOf("d3dcompiler_47"), rule.addons)
+        val fix = recipe.fixes.single()
+        assertEquals(emptyMap<String, String>(), fix.values)
+        assertTrue(fix.hasActions)
+        assertEquals(1, fix.registry.size)
+        assertEquals(RegistryHive.HKCU, fix.registry.single().hive)
+        assertEquals(0, fix.registry.single().dwordValue)
+        assertEquals(1, fix.iniPatches.size)
+        assertEquals(FixExeRewrite("Launcher.exe", "Binaries/Game.exe"), fix.exeRewrite)
+        assertEquals(listOf("d3dcompiler_47"), fix.addons)
     }
 
     @Test
@@ -124,7 +122,7 @@ class GameFixActionsTest {
         val outside = File(tmp.root, "Evil.exe").apply { writeText("MZ") }
 
         val validRule =
-            GameFixRule(
+            GameFix(
                 match = FixMatch(steamAppId = 100),
                 exeRewrite = FixExeRewrite("launcher.exe", "Binaries/Win64/Game.exe"),
                 reason = "Skip broken launcher",
@@ -135,7 +133,7 @@ class GameFixActionsTest {
 
         // Missing target does not rewrite.
         val missingRule =
-            GameFixRule(
+            GameFix(
                 match = FixMatch(steamAppId = 100),
                 exeRewrite = FixExeRewrite("Launcher.exe", "Binaries/DoesNotExist.exe"),
                 reason = "Missing",
@@ -145,52 +143,12 @@ class GameFixActionsTest {
 
         // Traversal is rejected.
         val evilRule =
-            GameFixRule(
+            GameFix(
                 match = FixMatch(steamAppId = 100),
                 exeRewrite = FixExeRewrite("Launcher.exe", "../${outside.name}"),
                 reason = "Traversal",
                 source = "test",
             )
         assertNull(GameFixActions.resolveExeRewrite(launcher, listOf(evilRule)))
-    }
-
-    @Test
-    fun `FixActionStore matches bundled and OTA rules by appId and exeName`() {
-        val game =
-            Game(
-                id = "g1",
-                title = "Sample",
-                exePath = "/storage/emulated/0/Games/Sample/Launcher.exe",
-                exeSha256 = "0".repeat(64),
-                exeSize = 10,
-                arch = PeArch.X64,
-                addedAt = 0,
-                detectedAppId = 42,
-            )
-        val store =
-            FixActionStore(
-                listOf(
-                    GameFixRule(
-                        match = FixMatch(steamAppId = 42),
-                        addons = listOf("d3dcompiler_47"),
-                        reason = "Bundled",
-                        source = "recipe",
-                    ),
-                ),
-            )
-        store.updateExtra(
-            listOf(
-                GameFixRule(
-                    match = FixMatch(exeName = "launcher.exe"),
-                    exeRewrite = FixExeRewrite("Launcher.exe", "Game.exe"),
-                    reason = "OTA",
-                    source = "ota",
-                ),
-            ),
-        )
-        val matched = store.matching(game, 42)
-        assertEquals(2, matched.size)
-        assertEquals(listOf("d3dcompiler_47"), matched[0].addons)
-        assertEquals("Game.exe", matched[1].exeRewrite?.to)
     }
 }

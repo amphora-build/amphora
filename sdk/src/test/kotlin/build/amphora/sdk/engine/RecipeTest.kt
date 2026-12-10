@@ -1,8 +1,6 @@
 package build.amphora.sdk.engine
 
 import build.amphora.sdk.internal.AmphoraJson
-import build.amphora.sdk.internal.settings.GameFixActions
-import build.amphora.sdk.internal.settings.GameFixRule
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import kotlinx.serialization.SerializationException
@@ -164,10 +162,7 @@ class RecipeTest {
 
     @Test
     fun `fixes in the shipped recipe name per-game settings or valid actions`() {
-        val raw = shippedRecipeText()
-        val rules = GameFixActions.parseRecipeRules(raw)
-        assertEquals(shippedRecipe().fixes.size, rules.size)
-        for (rule in rules) {
+        for (rule in shippedRecipe().fixes) {
             val match = rule.match
             assertTrue(
                 "a fix must match something: $rule",
@@ -192,11 +187,11 @@ class RecipeTest {
             dir.listFiles { f -> f.isFile && f.extension == "json" }
                 .orEmpty()
                 .sortedBy { it.name }
-                .map { AmphoraJson.decodeFromString(GameFixRule.serializer(), it.readText()) }
+                .map { AmphoraJson.decodeFromString(GameFix.serializer(), it.readText()) }
         assertEquals(
             "Run `python3 tools/sync-fixes.py --sync` after editing fixes/*.json",
             fromDir,
-            GameFixActions.parseRecipeRules(shippedRecipeText()),
+            shippedRecipe().fixes,
         )
     }
 

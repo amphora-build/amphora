@@ -164,6 +164,10 @@
     <string name="redist_launching">正在静默安装 %1$s 到前缀…</string>
     <string name="redist_started">已开始在前缀中安装 %1$s</string>
     <string name="redist_failed">运行库安装失败：%1$s</string>
+    <string name="redist_recommended_tag">推荐</string>
+    <string name="redist_recommended_hint">建议为本游戏安装：%1$s（来源：%2$s）</string>
+    <string name="redist_source_installscript">installscript.vdf</string>
+    <string name="redist_source_fix">推荐兼容规则</string>
     <string name="msg_game_already_added">「%1$s」已经在游戏库里</string>
     <string name="msg_game_rejected">没能添加：%1$s</string>
 
@@ -609,6 +613,7 @@
     <string name="game_source_title">来源与更新</string>
     <string name="game_source_branch">分支</string>
     <string name="game_source_build">版本</string>
+    <string name="game_source_launch_option">启动项</string>
     <string name="btn_check_updates">检查更新</string>
     <string name="btn_check_again">重新检查</string>
     <string name="game_source_checking">正在从游戏来源检查更新…</string>

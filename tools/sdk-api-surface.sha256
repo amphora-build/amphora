@@ -1,6 +1,6 @@
-# :sdk public binary API (javap -public -constants), frozen at 0.2.0 (M4 gate G1). Do not edit by hand.
-# Regenerate after an intentional change: tools/check-sdk-api.sh --update
-sha256:13192ae857f55bb4261d3af438e48d386898af76e3e6f71c2ea0ef9ac6cf66ba
+# :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
+# Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
+sha256:0f7f1cdc32d22b3d0dead4f99edc54c92d2f14faae6c3054cf20f7bd9c6ef65c
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -13,6 +13,7 @@ public final class build.amphora.sdk.AmphoraSdk {
   public final build.amphora.sdk.container.PrefixStore getPrefixes();
   public final build.amphora.sdk.engine.MonoManager getMono();
   public final build.amphora.sdk.engine.Recipe getRecipe();
+  public final build.amphora.sdk.engine.RedistManager getRedist();
   public final build.amphora.sdk.engine.RuntimeManager getRuntime();
   public final build.amphora.sdk.library.GameLibrary getLibrary();
   public final build.amphora.sdk.logs.LogStore getLogs();
@@ -375,6 +376,47 @@ public final class build.amphora.sdk.engine.FexInfo$Companion {
   public build.amphora.sdk.engine.FexInfo$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.FexInfo> serializer();
 }
+public final class build.amphora.sdk.engine.FixExeRewrite {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.FixExeRewrite(java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.FixExeRewrite copy(java.lang.String, java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String getFrom();
+  public final java.lang.String getTo();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.FixExeRewrite copy$default(build.amphora.sdk.engine.FixExeRewrite, java.lang.String, java.lang.String, int, java.lang.Object);
+  public static final build.amphora.sdk.engine.FixExeRewrite$Companion Companion;
+}
+public final class build.amphora.sdk.engine.FixExeRewrite$Companion {
+  public build.amphora.sdk.engine.FixExeRewrite$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+  public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.FixExeRewrite> serializer();
+}
+public final class build.amphora.sdk.engine.FixIniPatch {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.FixIniPatch(java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
+  public build.amphora.sdk.engine.FixIniPatch(java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final boolean component5();
+  public final boolean getOnlyIfMissing();
+  public final build.amphora.sdk.engine.FixIniPatch copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String component4();
+  public final java.lang.String getKey();
+  public final java.lang.String getPath();
+  public final java.lang.String getSection();
+  public final java.lang.String getValue();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.FixIniPatch copy$default(build.amphora.sdk.engine.FixIniPatch, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
+  public static final build.amphora.sdk.engine.FixIniPatch$Companion Companion;
+}
+public final class build.amphora.sdk.engine.FixIniPatch$Companion {
+  public build.amphora.sdk.engine.FixIniPatch$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+  public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.FixIniPatch> serializer();
+}
 public final class build.amphora.sdk.engine.FixMatch {
   public boolean equals(java.lang.Object);
   public build.amphora.sdk.engine.FixMatch();
@@ -395,6 +437,31 @@ public final class build.amphora.sdk.engine.FixMatch {
 public final class build.amphora.sdk.engine.FixMatch$Companion {
   public build.amphora.sdk.engine.FixMatch$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.FixMatch> serializer();
+}
+public final class build.amphora.sdk.engine.FixRegistryAction {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.FixRegistryAction(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer);
+  public build.amphora.sdk.engine.FixRegistryAction(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.sdk.engine.FixRegistryAction copy(build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer);
+  public final build.amphora.sdk.session.LaunchRegistryEntry toLaunchEntry();
+  public final build.amphora.sdk.session.RegistryHive component1();
+  public final build.amphora.sdk.session.RegistryHive getHive();
+  public final java.lang.Integer component5();
+  public final java.lang.Integer getDwordValue();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String component4();
+  public final java.lang.String getKeyPath();
+  public final java.lang.String getStringValue();
+  public final java.lang.String getValueName();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.FixRegistryAction copy$default(build.amphora.sdk.engine.FixRegistryAction, build.amphora.sdk.session.RegistryHive, java.lang.String, java.lang.String, java.lang.String, java.lang.Integer, int, java.lang.Object);
+  public static final build.amphora.sdk.engine.FixRegistryAction$Companion Companion;
+}
+public final class build.amphora.sdk.engine.FixRegistryAction$Companion {
+  public build.amphora.sdk.engine.FixRegistryAction$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+  public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.FixRegistryAction> serializer();
 }
 public final class build.amphora.sdk.engine.FossilizeInfo {
   public boolean equals(java.lang.Object);
@@ -418,19 +485,29 @@ public final class build.amphora.sdk.engine.FossilizeInfo$Companion {
 }
 public final class build.amphora.sdk.engine.GameFix {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.engine.GameFix(build.amphora.sdk.engine.FixMatch, java.util.Map<java.lang.String, java.lang.String>, java.lang.String, java.lang.String);
+  public build.amphora.sdk.engine.GameFix(build.amphora.sdk.engine.FixMatch, java.util.Map, java.lang.String, java.lang.String, java.util.List, java.util.List, build.amphora.sdk.engine.FixExeRewrite, java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.engine.GameFix(build.amphora.sdk.engine.FixMatch, java.util.Map<java.lang.String, java.lang.String>, java.lang.String, java.lang.String, java.util.List<build.amphora.sdk.engine.FixRegistryAction>, java.util.List<build.amphora.sdk.engine.FixIniPatch>, build.amphora.sdk.engine.FixExeRewrite, java.util.List<java.lang.String>);
+  public final boolean getHasActions();
+  public final build.amphora.sdk.engine.FixExeRewrite component7();
+  public final build.amphora.sdk.engine.FixExeRewrite getExeRewrite();
   public final build.amphora.sdk.engine.FixMatch component1();
   public final build.amphora.sdk.engine.FixMatch getMatch();
-  public final build.amphora.sdk.engine.GameFix copy(build.amphora.sdk.engine.FixMatch, java.util.Map<java.lang.String, java.lang.String>, java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.GameFix copy(build.amphora.sdk.engine.FixMatch, java.util.Map<java.lang.String, java.lang.String>, java.lang.String, java.lang.String, java.util.List<build.amphora.sdk.engine.FixRegistryAction>, java.util.List<build.amphora.sdk.engine.FixIniPatch>, build.amphora.sdk.engine.FixExeRewrite, java.util.List<java.lang.String>);
   public final java.lang.String component3();
   public final java.lang.String component4();
   public final java.lang.String getReason();
   public final java.lang.String getSource();
+  public final java.util.List<build.amphora.sdk.engine.FixIniPatch> component6();
+  public final java.util.List<build.amphora.sdk.engine.FixIniPatch> getIniPatches();
+  public final java.util.List<build.amphora.sdk.engine.FixRegistryAction> component5();
+  public final java.util.List<build.amphora.sdk.engine.FixRegistryAction> getRegistry();
+  public final java.util.List<java.lang.String> component8();
+  public final java.util.List<java.lang.String> getAddons();
   public final java.util.Map<java.lang.String, java.lang.String> component2();
   public final java.util.Map<java.lang.String, java.lang.String> getValues();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.engine.GameFix copy$default(build.amphora.sdk.engine.GameFix, build.amphora.sdk.engine.FixMatch, java.util.Map, java.lang.String, java.lang.String, int, java.lang.Object);
+  public static build.amphora.sdk.engine.GameFix copy$default(build.amphora.sdk.engine.GameFix, build.amphora.sdk.engine.FixMatch, java.util.Map, java.lang.String, java.lang.String, java.util.List, java.util.List, build.amphora.sdk.engine.FixExeRewrite, java.util.List, int, java.lang.Object);
   public static final build.amphora.sdk.engine.GameFix$Companion Companion;
 }
 public final class build.amphora.sdk.engine.GameFix$Companion {
@@ -550,6 +627,181 @@ public final class build.amphora.sdk.engine.Recipe {
 public final class build.amphora.sdk.engine.Recipe$Companion {
   public build.amphora.sdk.engine.Recipe$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.Recipe> serializer();
+}
+public final class build.amphora.sdk.engine.RedistCatalog {
+  public final build.amphora.sdk.engine.RedistPackage forAddonSlug(java.lang.String, build.amphora.sdk.library.PeArch);
+  public final build.amphora.sdk.engine.RedistPackage get(java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage getDIRECTX_JUN2010();
+  public final build.amphora.sdk.engine.RedistPackage getVC2010_X64();
+  public final build.amphora.sdk.engine.RedistPackage getVC2010_X86();
+  public final build.amphora.sdk.engine.RedistPackage getVC2013_X64();
+  public final build.amphora.sdk.engine.RedistPackage getVC2013_X86();
+  public final build.amphora.sdk.engine.RedistPackage getVC2022_X64();
+  public final build.amphora.sdk.engine.RedistPackage getVC2022_X86();
+  public final build.amphora.sdk.engine.RedistPackage matchDll(java.lang.String, build.amphora.sdk.library.PeArch);
+  public final java.lang.String toDosPath(java.io.File);
+  public final java.util.List<build.amphora.sdk.engine.RedistPackage> getAll();
+  public final java.util.List<build.amphora.sdk.engine.RedistPackage> primaryForArch(build.amphora.sdk.library.PeArch);
+  public static build.amphora.sdk.engine.RedistPackage forAddonSlug$default(build.amphora.sdk.engine.RedistCatalog, java.lang.String, build.amphora.sdk.library.PeArch, int, java.lang.Object);
+  public static build.amphora.sdk.engine.RedistPackage matchDll$default(build.amphora.sdk.engine.RedistCatalog, java.lang.String, build.amphora.sdk.library.PeArch, int, java.lang.Object);
+  public static final build.amphora.sdk.engine.RedistCatalog INSTANCE;
+}
+public interface build.amphora.sdk.engine.RedistInstallMode {
+}
+public final class build.amphora.sdk.engine.RedistInstallMode$DirectExe implements build.amphora.sdk.engine.RedistInstallMode {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallMode$DirectExe(java.util.List<java.lang.String>);
+  public final build.amphora.sdk.engine.RedistInstallMode$DirectExe copy(java.util.List<java.lang.String>);
+  public final java.util.List<java.lang.String> component1();
+  public final java.util.List<java.lang.String> getArgs();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallMode$DirectExe copy$default(build.amphora.sdk.engine.RedistInstallMode$DirectExe, java.util.List, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistInstallMode$DirectXSelfExtractor implements build.amphora.sdk.engine.RedistInstallMode {
+  public boolean equals(java.lang.Object);
+  public int hashCode();
+  public java.lang.String toString();
+  public static final build.amphora.sdk.engine.RedistInstallMode$DirectXSelfExtractor INSTANCE;
+}
+public interface build.amphora.sdk.engine.RedistInstallState {
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Downloading implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallState$Downloading(build.amphora.sdk.engine.RedistPackage, java.lang.String, long, long);
+  public final build.amphora.sdk.engine.RedistInstallState$Downloading copy(build.amphora.sdk.engine.RedistPackage, java.lang.String, long, long);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final float getProgress();
+  public final java.lang.String component2();
+  public final java.lang.String getGameId();
+  public final long component3();
+  public final long component4();
+  public final long getDoneBytes();
+  public final long getTotalBytes();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallState$Downloading copy$default(build.amphora.sdk.engine.RedistInstallState$Downloading, build.amphora.sdk.engine.RedistPackage, java.lang.String, long, long, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Failed implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallState$Failed(build.amphora.sdk.engine.RedistPackage, java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.RedistInstallState$Failed copy(build.amphora.sdk.engine.RedistPackage, java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String getGameId();
+  public final java.lang.String getMessage();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallState$Failed copy$default(build.amphora.sdk.engine.RedistInstallState$Failed, build.amphora.sdk.engine.RedistPackage, java.lang.String, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Idle implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public int hashCode();
+  public java.lang.String toString();
+  public static final build.amphora.sdk.engine.RedistInstallState$Idle INSTANCE;
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Launching implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallState$Launching(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistInstallState$Launching copy(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final java.lang.String component2();
+  public final java.lang.String getGameId();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallState$Launching copy$default(build.amphora.sdk.engine.RedistInstallState$Launching, build.amphora.sdk.engine.RedistPackage, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Started implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallState$Started(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistInstallState$Started copy(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final java.lang.String component2();
+  public final java.lang.String getGameId();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallState$Started copy$default(build.amphora.sdk.engine.RedistInstallState$Started, build.amphora.sdk.engine.RedistPackage, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistInstallState$Verifying implements build.amphora.sdk.engine.RedistInstallState {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallState$Verifying(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistInstallState$Verifying copy(build.amphora.sdk.engine.RedistPackage, java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final java.lang.String component2();
+  public final java.lang.String getGameId();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallState$Verifying copy$default(build.amphora.sdk.engine.RedistInstallState$Verifying, build.amphora.sdk.engine.RedistPackage, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistManager {
+  public build.amphora.sdk.engine.RedistManager(java.io.File, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.settings.SettingsRepository, kotlin.jvm.functions.Function0<build.amphora.sdk.session.SessionController>, java.lang.String);
+  public final boolean isBusy();
+  public final java.lang.Object recommendedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.engine.RedistRecommendation>>);
+  public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RedistInstallState> getState();
+  public final void install(build.amphora.sdk.library.Game, build.amphora.sdk.engine.RedistPackage, kotlin.jvm.functions.Function2<? super build.amphora.sdk.session.LaunchResult, ? super java.lang.String, kotlin.Unit>);
+  public static final int CONNECT_TIMEOUT_MS = 10000;
+  public static final int READ_TIMEOUT_MS = 30000;
+  public static void install$default(build.amphora.sdk.engine.RedistManager, build.amphora.sdk.library.Game, build.amphora.sdk.engine.RedistPackage, kotlin.jvm.functions.Function2, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistPackage {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistPackage(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, build.amphora.sdk.engine.RedistInstallMode);
+  public final build.amphora.sdk.engine.RedistInstallMode component8();
+  public final build.amphora.sdk.engine.RedistInstallMode getMode();
+  public final build.amphora.sdk.engine.RedistPackage copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, build.amphora.sdk.engine.RedistInstallMode);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String component4();
+  public final java.lang.String component5();
+  public final java.lang.String component7();
+  public final java.lang.String getFileName();
+  public final java.lang.String getId();
+  public final java.lang.String getSha256();
+  public final java.lang.String getShortTitle();
+  public final java.lang.String getTitle();
+  public final java.lang.String getUrl();
+  public final long component6();
+  public final long getSize();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistPackage copy$default(build.amphora.sdk.engine.RedistPackage, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, build.amphora.sdk.engine.RedistInstallMode, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistRecommendation {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistRecommendation(build.amphora.sdk.engine.RedistPackage, java.util.List<? extends build.amphora.sdk.engine.RedistSource>);
+  public final build.amphora.sdk.engine.RedistPackage component1();
+  public final build.amphora.sdk.engine.RedistPackage getPack();
+  public final build.amphora.sdk.engine.RedistRecommendation copy(build.amphora.sdk.engine.RedistPackage, java.util.List<? extends build.amphora.sdk.engine.RedistSource>);
+  public final java.util.List<build.amphora.sdk.engine.RedistSource> component2();
+  public final java.util.List<build.amphora.sdk.engine.RedistSource> getSources();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistRecommendation copy$default(build.amphora.sdk.engine.RedistRecommendation, build.amphora.sdk.engine.RedistPackage, java.util.List, int, java.lang.Object);
+}
+public interface build.amphora.sdk.engine.RedistSource {
+}
+public final class build.amphora.sdk.engine.RedistSource$InstallScript implements build.amphora.sdk.engine.RedistSource {
+  public boolean equals(java.lang.Object);
+  public int hashCode();
+  public java.lang.String toString();
+  public static final build.amphora.sdk.engine.RedistSource$InstallScript INSTANCE;
+}
+public final class build.amphora.sdk.engine.RedistSource$MaintainedFix implements build.amphora.sdk.engine.RedistSource {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistSource$MaintainedFix(java.lang.String);
+  public final build.amphora.sdk.engine.RedistSource$MaintainedFix copy(java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String getReason();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistSource$MaintainedFix copy$default(build.amphora.sdk.engine.RedistSource$MaintainedFix, java.lang.String, int, java.lang.Object);
 }
 public final class build.amphora.sdk.engine.RuntimeArtifact {
   public boolean equals(java.lang.Object);
@@ -1795,12 +2047,15 @@ public final class build.amphora.sdk.settings.SettingsRepository {
   public final java.lang.Object resolve(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super build.amphora.sdk.settings.ResolvedSettings>);
   public final java.lang.Object setGame(build.amphora.sdk.library.Game, java.lang.String, java.lang.String, kotlin.coroutines.Continuation<? super java.lang.String>);
   public final java.lang.Object setGlobal(java.lang.String, java.lang.String, kotlin.coroutines.Continuation<? super java.lang.String>);
+  public final java.util.List<build.amphora.sdk.engine.GameFix> matchingFixes(build.amphora.sdk.library.Game, java.lang.Long);
   public final java.util.List<build.amphora.sdk.settings.SettingSpec> getSpecs();
   public final kotlinx.coroutines.flow.Flow<build.amphora.sdk.settings.ResolvedSettings> game(build.amphora.sdk.library.Game);
   public final kotlinx.coroutines.flow.Flow<build.amphora.sdk.settings.ResolvedSettings> global();
+  public final kotlinx.coroutines.flow.Flow<java.util.List<build.amphora.sdk.engine.GameFix>> fixesFor(build.amphora.sdk.library.Game);
   public static final build.amphora.sdk.settings.SettingsRepository$Companion Companion;
   public static java.lang.Object resetGame$default(build.amphora.sdk.settings.SettingsRepository, build.amphora.sdk.library.Game, java.util.Collection, kotlin.coroutines.Continuation, int, java.lang.Object);
   public static java.lang.Object resetGlobal$default(build.amphora.sdk.settings.SettingsRepository, java.util.Collection, kotlin.coroutines.Continuation, int, java.lang.Object);
+  public static java.util.List matchingFixes$default(build.amphora.sdk.settings.SettingsRepository, build.amphora.sdk.library.Game, java.lang.Long, int, java.lang.Object);
 }
 public final class build.amphora.sdk.settings.SettingsRepository$Companion {
   public build.amphora.sdk.settings.SettingsRepository$Companion(kotlin.jvm.internal.DefaultConstructorMarker);

@@ -182,7 +182,16 @@ class PluginHostOrchestrationTest {
         assertEquals(f.gameDir, add.rootDir)
         assertEquals(480L, add.detectedAppId)
 
-        val record = ManagedGameRecord(PLUGIN_ID, "game-1", "windows", "build-7", id, f.gameDir.path)
+        val record =
+            ManagedGameRecord(
+                PLUGIN_ID,
+                "game-1",
+                "windows",
+                "build-7",
+                id,
+                f.gameDir.path,
+                launchTargets = listOf(StoredLaunchTarget("Game/Bin/Game.exe", label = "Play", primary = true)),
+            )
         assertEquals(mapOf(gameId to record), f.host.managedGames.value)
         assertEquals(mapOf(gameId to record), f.store.readGames())
         assertTrue(f.store.readInstalls().isEmpty())
@@ -468,4 +477,73 @@ class PluginHostOrchestrationTest {
         assertEquals("game-1", active.sourceGameId)
         assertFalse(active.isTerminal)
     }
+
+    @Test
+    fun `persists multiple launch targets, applies selected option and localeOverride on prepareLaunch`() =
+        runBlocking<Unit> {
+            val plugin = FakePlugin().apply {
+                capabilities = Capability.CATALOG or Capability.INSTALL or Capability.LAUNCH_PREPARE
+            }
+            val library = FakeLibrary()
+            val f = enabledFixture(plugin, library)
+            val id = f.host.install(PLUGIN_ID, "game-1", "windows", title = "MultiLaunch").installId
+            // Create a secondary binary inside the game directory alongside the primary exe.
+            plugin.brokers.getValue(id).open("Game/Bin/GameVulkan.exe", WRITE_CREATE)
+            plugin.finish(
+                installId = id,
+                exeRel = "Game/Bin/Game.exe",
+                writeRel = "Game/Bin/Game.exe",
+                secondaryTargets = listOf(
+                    LaunchTargetSpec().apply {
+                        exeRelPath = "Game/Bin/GameVulkan.exe"
+                        label = "Play (Vulkan)"
+                        args = arrayOf("-vulkan", "-fullscreen")
+                        primary = false
+                    },
+                    LaunchTargetSpec().apply {
+                        exeRelPath = "../escape.exe"
+                        label = "Bad"
+                        primary = false
+                    },
+                ),
+            )
+            val gameId = f.awaitStatus(id, InstallState.STATUS_DONE).gameId!!
+            val record = f.host.managedGames.value.getValue(gameId)
+            assertEquals(2, record.launchTargets.size)
+            assertEquals("Game/Bin/Game.exe", record.launchTargets[0].exeRelPath)
+            assertEquals("Game/Bin/GameVulkan.exe", record.launchTargets[1].exeRelPath)
+            assertEquals(listOf("-vulkan", "-fullscreen"), record.launchTargets[1].args)
+            assertEquals(0, record.selectedLaunchIndex)
+
+            f.host.selectLaunchTarget(gameId, 1)
+            assertEquals(1, f.host.managedGames.value.getValue(gameId).selectedLaunchIndex)
+
+            val added = library.added.single()
+            val game = build.amphora.sdk.library.Game(
+                id = gameId,
+                title = "MultiLaunch",
+                exePath = added.exe.path,
+                exeSha256 = "",
+                exeSize = added.exe.length(),
+                arch = build.amphora.sdk.library.PeArch.X64,
+                addedAt = 0,
+                rootPath = added.rootDir.path,
+            )
+
+            // Direct launch (plugin returns null): selected secondary exe + args still apply.
+            var seenReq: build.amphora.plugin.LaunchPrepareRequest? = null
+            plugin.onPrepareLaunch = { req, _, _ ->
+                seenReq = req
+                null
+            }
+            val direct = f.host.prepareLaunch(game, localeOverride = "ja-JP")!!
+            assertEquals("Game/Bin/GameVulkan.exe", seenReq?.exeRelPath)
+            assertEquals("ja-JP", seenReq?.locale)
+            assertEquals(
+                File(f.gameDir, "Game/Bin/GameVulkan.exe").canonicalFile,
+                direct.extras.executableOverride?.canonicalFile,
+            )
+            assertEquals(listOf("-vulkan", "-fullscreen"), direct.extras.args)
+            f.host.cleanupLaunch(direct)
+        }
 }

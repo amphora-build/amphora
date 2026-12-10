@@ -174,6 +174,10 @@
     <string name="redist_launching">Installing %1$s into prefix…</string>
     <string name="redist_started">Started installing %1$s into prefix</string>
     <string name="redist_failed">Runtime install failed: %1$s</string>
+    <string name="redist_recommended_tag">Recommended</string>
+    <string name="redist_recommended_hint">Recommended for this game: %1$s (from %2$s)</string>
+    <string name="redist_source_installscript">installscript.vdf</string>
+    <string name="redist_source_fix">compatibility rules</string>
     <string name="msg_game_already_added">\"%1$s\" is already in the library</string>
     <string name="msg_game_rejected">Could not add: %1$s</string>
 
@@ -641,6 +645,7 @@
     <string name="game_source_title">Source &amp; Updates</string>
     <string name="game_source_branch">Branch</string>
     <string name="game_source_build">Build</string>
+    <string name="game_source_launch_option">Launch Option</string>
     <string name="btn_check_updates">Check Updates</string>
     <string name="btn_check_again">Check Again</string>
     <string name="game_source_checking">Checking game source for updates…</string>

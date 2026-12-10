@@ -25,7 +25,7 @@
 | **Fixes** | `GameFixSync` | `files/amphora/fixes/v1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 启动时立即可读本地已验签缓存，后台非阻塞拉取更新并响应式推送到 `SettingsRepository` |
 | **Shader** | `ShaderCacheSync` | `cache/amphora/games/<id>/fossilize/pool/cloud.{foz,sha256,...}` | 命中 6h；未命中 10m；503: 6h | 验签 + SHA-256 + `\x81FOSSILIZEDB` 魔数校验；计量网络限制 ≤ 4 MiB；不阻塞启动 |
 
-> 说明：APK 内的 `sdk/src/main/assets/amphora/recipe.json` 字段 `shaderCacheUrl` 目前仍指向 `https://cache.amphora.build`（为保 `:sdk` 0.2.0 冻结 ABI 不改公开字段名，待 0.3 时再规划更名）。
+> 说明：APK 内的 `sdk/src/main/assets/amphora/recipe.json` 字段 `shaderCacheUrl` 目前指向 `https://cache.amphora.build`（三个频道复用同一个动态内容基地址，后续可在 `:sdk` `0.3.x` 演进时按需整理为更语义化的字段名）。
 
 ---
 

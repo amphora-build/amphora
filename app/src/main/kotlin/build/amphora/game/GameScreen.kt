@@ -82,14 +82,17 @@ import build.amphora.library.HeroSpecColumn
 import build.amphora.library.rememberGameArtwork
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.ManagedGameRecord
+import build.amphora.plugin.host.StoredLaunchTarget
 import build.amphora.plugins.InstallRow
 import build.amphora.plugins.VariantAction
 import build.amphora.plugins.preferredVariant
 import build.amphora.plugins.variantAction
-import build.amphora.redist.RedistCatalog
-import build.amphora.redist.RedistInstallState
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.Component
+import build.amphora.sdk.engine.RedistCatalog
+import build.amphora.sdk.engine.RedistInstallState
+import build.amphora.sdk.engine.RedistRecommendation
+import build.amphora.sdk.engine.RedistSource
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
@@ -186,6 +189,7 @@ private fun GameContent(
     val resolvedSettings by model.resolvedSettings.collectAsStateWithLifecycle()
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
     val recommendedFixCount by model.recommendedFixCount.collectAsStateWithLifecycle()
+    val recommendedRedists by model.recommendedRedists.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
@@ -312,6 +316,7 @@ private fun GameContent(
                             session is SessionState.Launching,
                         onCheckUpdates = model::checkForUpdates,
                         onStartAction = model::startSourceAction,
+                        onSelectLaunchTarget = model::selectLaunchTarget,
                         onControlInstall = model::controlInstall,
                         onRetryInstall = model::retryInstall,
                     )
@@ -329,6 +334,7 @@ private fun GameContent(
                         PrefixPanel(
                             game = game,
                             info = prefix,
+                            recommendedRedists = recommendedRedists,
                             idle = session is SessionState.Idle && !backupBusy,
                             onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
                             onImportSaves = { confirmImport = true },
@@ -344,6 +350,7 @@ private fun GameContent(
                     PrefixPanel(
                         game = game,
                         info = prefix,
+                        recommendedRedists = recommendedRedists,
                         idle = session is SessionState.Idle && !backupBusy,
                         onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
                         onImportSaves = { confirmImport = true },
@@ -776,6 +783,7 @@ private fun SourcePanel(
     running: Boolean,
     onCheckUpdates: () -> Unit,
     onStartAction: (variantId: String, verify: Boolean) -> Unit,
+    onSelectLaunchTarget: (Int) -> Unit,
     onControlInstall: (ActiveInstall, Int) -> Unit,
     onRetryInstall: (ActiveInstall) -> Unit,
 ) {
@@ -794,6 +802,27 @@ private fun SourcePanel(
         KeyValueRow(stringResource(R.string.game_source_branch), record.variantId, mono = true)
         if (buildLabel != null) {
             KeyValueRow(stringResource(R.string.game_source_build), buildLabel, mono = true)
+        }
+        if (record.launchTargets.size > 1) {
+            val activeIdx =
+                record.selectedLaunchIndex.takeIf { it in record.launchTargets.indices }
+                    ?: record.launchTargets.indexOfFirst { it.primary }.takeIf { it >= 0 }
+                    ?: 0
+            val chipLabels = remember(record.launchTargets) { formatLaunchTargetLabels(record.launchTargets) }
+            Spacer(Modifier.height(4.dp))
+            SectionLabel(stringResource(R.string.game_source_launch_option))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                record.launchTargets.forEachIndexed { idx, _ ->
+                    Chip(
+                        label = chipLabels[idx],
+                        selected = idx == activeIdx,
+                        onClick = { if (!running) onSelectLaunchTarget(idx) },
+                    )
+                }
+            }
         }
 
         if (activeInstall != null) {
@@ -923,6 +952,24 @@ private fun SourcePanel(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun formatLaunchTargetLabels(targets: List<StoredLaunchTarget>): List<String> {
+    val rawLabels =
+        targets.map { t ->
+            t.label.trim().ifEmpty { t.exeRelPath.substringAfterLast('/') }
+        }
+    val counts = rawLabels.groupingBy { it }.eachCount()
+    return targets.mapIndexed { idx, t ->
+        val base = rawLabels[idx]
+        if ((counts[base] ?: 0) <= 1) {
+            base
+        } else {
+            val detail =
+                t.args.joinToString(" ").trim().ifEmpty { t.exeRelPath.substringAfterLast('/') }
+            "$base ($detail)"
         }
     }
 }
@@ -1129,6 +1176,7 @@ private fun FilePanel(game: Game, onRefresh: () -> Unit, modifier: Modifier = Mo
 private fun PrefixPanel(
     game: Game,
     info: PrefixInfo?,
+    recommendedRedists: List<RedistRecommendation>,
     idle: Boolean,
     onExportSaves: () -> Unit,
     onImportSaves: () -> Unit,
@@ -1150,6 +1198,9 @@ private fun PrefixPanel(
         summary = summary,
         modifier = modifier,
         headerTrailing = {
+            if (recommendedRedists.isNotEmpty()) {
+                Tag(stringResource(R.string.redist_recommended_tag), tone = Tone.Ok)
+            }
             when {
                 info == null -> Unit
                 info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Warn)
@@ -1194,7 +1245,7 @@ private fun PrefixPanel(
             KeyValueRow(stringResource(R.string.kv_created), date.format(Date(record.createdAt)), mono = false)
         }
         Spacer(Modifier.height(14.dp))
-        CommonRedistSection(game = game, idle = idle)
+        CommonRedistSection(game = game, recommended = recommendedRedists, idle = idle)
         Spacer(Modifier.height(14.dp))
         Hairline()
         Spacer(Modifier.height(14.dp))
@@ -1232,11 +1283,17 @@ private fun PrefixPanel(
 }
 
 @Composable
-private fun CommonRedistSection(game: Game, idle: Boolean) {
+private fun CommonRedistSection(game: Game, recommended: List<RedistRecommendation>, idle: Boolean) {
     val graph = LocalAppGraph.current
     val colors = Amphora.colors
-    val redistState by graph.redist.state.collectAsStateWithLifecycle()
-    val packs = remember(game.arch) { RedistCatalog.primaryForArch(game.arch) }
+    val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
+    val recommendedIds = remember(recommended) { recommended.map { it.pack.id }.toSet() }
+    val packs = remember(game.arch, recommended) {
+        val ordered = LinkedHashMap<String, build.amphora.sdk.engine.RedistPackage>()
+        recommended.forEach { ordered[it.pack.id] = it.pack }
+        RedistCatalog.primaryForArch(game.arch).forEach { ordered.putIfAbsent(it.id, it) }
+        ordered.values.toList()
+    }
     val activeHere =
         when (val s = redistState) {
             is RedistInstallState.Downloading -> s.gameId == game.id
@@ -1250,12 +1307,35 @@ private fun CommonRedistSection(game: Game, idle: Boolean) {
             redistState is RedistInstallState.Launching
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.redist_section_label))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionLabel(stringResource(R.string.redist_section_label))
+            if (recommended.isNotEmpty()) {
+                Tag(stringResource(R.string.redist_recommended_tag), tone = Tone.Ok)
+            }
+        }
         Text(
             stringResource(R.string.redist_section_desc),
             style = MaterialTheme.typography.bodySmall,
             color = colors.textMuted,
         )
+        if (recommended.isNotEmpty()) {
+            val names = recommended.joinToString(", ") { it.pack.shortTitle }
+            val hasScript = recommended.any { r -> r.sources.any { it is RedistSource.InstallScript } }
+            val hasFix = recommended.any { r -> r.sources.any { it is RedistSource.MaintainedFix } }
+            val sourceLabel =
+                buildList {
+                    if (hasScript) add(stringResource(R.string.redist_source_installscript))
+                    if (hasFix) add(stringResource(R.string.redist_source_fix))
+                }.joinToString(" · ")
+            Text(
+                stringResource(R.string.redist_recommended_hint, names, sourceLabel),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.ok,
+            )
+        }
         if (activeHere) {
             when (val s = redistState) {
                 is RedistInstallState.Downloading -> {
@@ -1290,10 +1370,11 @@ private fun CommonRedistSection(game: Game, idle: Boolean) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             packs.forEach { pack ->
+                val isRec = pack.id in recommendedIds
                 AmphoraButton(
                     "${pack.shortTitle} · ${Formats.bytes(pack.size)}",
-                    { graph.redist.install(game, pack) },
-                    kind = ButtonKind.Secondary,
+                    { graph.installRedist(game, pack) },
+                    kind = if (isRec) ButtonKind.Primary else ButtonKind.Secondary,
                     size = ButtonSize.Compact,
                     icon = Icons.Outlined.Download,
                     enabled = idle && !busy,

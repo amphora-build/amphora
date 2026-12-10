@@ -7,6 +7,7 @@ import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.LocaleWrap
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.library.Game
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,10 +23,11 @@ public class SettingsRepository internal constructor(
     private val recipe: Recipe,
     private val context: Context? = null,
 ) {
-    private val extraFixes = MutableStateFlow<List<GameFix>>(emptyList())
+    private val fixIndex = MutableStateFlow(buildFixIndex(recipe.fixes))
 
     internal fun updateExtraFixes(fixes: List<GameFix>) {
-        extraFixes.value = fixes
+        val all = if (fixes.isEmpty()) recipe.fixes else recipe.fixes + fixes
+        fixIndex.value = buildFixIndex(all)
     }
 
     /** The whole catalog, in display order. */
@@ -37,15 +39,25 @@ public class SettingsRepository internal constructor(
 
     /** One game: all four layers. */
     public fun game(game: Game): Flow<ResolvedSettings> =
-        combine(store.global(), store.game(game.id), extraFixes) { global, values, remote ->
-            SettingsResolver.resolve(specs, recipe.components, global, layer(game, values, remote))
+        combine(store.global(), store.game(game.id), fixIndex) { global, values, index ->
+            SettingsResolver.resolve(specs, recipe.components, global, layer(game, values, index))
         }
 
     /** One-shot resolution, for launching. */
     public suspend fun resolve(game: Game?): ResolvedSettings {
         val global = store.globalNow()
-        val layer = game?.let { layer(it, store.gameNow(it.id), extraFixes.value) }
+        val layer = game?.let { layer(it, store.gameNow(it.id), fixIndex.value) }
         return SettingsResolver.resolve(specs, recipe.components, global, layer)
+    }
+
+    /** All bundled and OTA [GameFix] entries currently matching [game] (O(1) hash lookup). */
+    public fun matchingFixes(game: Game, resolvedAppId: Long? = game.detectedAppId): List<GameFix> =
+        fixIndex.value.matching(game, resolvedAppId)
+
+    /** Live flow of all bundled and OTA [GameFix] entries matching [game]. */
+    public fun fixesFor(game: Game): Flow<List<GameFix>> = combine(store.game(game.id), fixIndex) { values, index ->
+        val appId = effectiveAppId(values[SettingsCatalog.STEAM_APP_ID].orEmpty(), game.detectedAppId)
+        index.matching(game, appId)
     }
 
     /**
@@ -90,7 +102,7 @@ public class SettingsRepository internal constructor(
         val others = store.gameNow(game.id) - id
         val inherited =
             SettingsResolver
-                .resolve(listOf(spec), recipe.components, store.globalNow(), layer(game, others, extraFixes.value))
+                .resolve(listOf(spec), recipe.components, store.globalNow(), layer(game, others, fixIndex.value))
                 .value(id)
         store.updateGame(game.id) { values ->
             if (value == null || value == inherited) values - id else values + (id to value)
@@ -115,17 +127,62 @@ public class SettingsRepository internal constructor(
     private fun validate(spec: SettingSpec, value: String): String? =
         context?.let { spec.type.validate(LocaleWrap.wrap(it), value) } ?: spec.type.validate(value)
 
-    private fun layer(game: Game, values: Map<String, String>, remoteFixes: List<GameFix>): GameLayer {
+    private fun layer(game: Game, values: Map<String, String>, index: FixIndex): GameLayer {
         val appId = effectiveAppId(values[SettingsCatalog.STEAM_APP_ID].orEmpty(), game.detectedAppId)
-        val allFixes = if (remoteFixes.isEmpty()) recipe.fixes else recipe.fixes + remoteFixes
-        val fixes =
-            allFixes.filter { fix ->
-                val m = fix.match
-                (m.exeSha256 != null && m.exeSha256.equals(game.exeSha256, ignoreCase = true)) ||
-                    (m.exeName != null && m.exeName.equals(game.exeName, ignoreCase = true)) ||
-                    (m.steamAppId != null && m.steamAppId == appId)
+        return GameLayer(game.id, values, index.matching(game, appId))
+    }
+
+    /**
+     * Immutable in-memory O(1) hash index over bundled + OTA [GameFix] entries, preserving original
+     * declaration order (`bundled < extra`) when multiple buckets match the same game.
+     */
+    private class FixIndex(
+        private val ordered: List<GameFix>,
+        private val bySteamAppId: Map<Long, List<Int>>,
+        private val byExeName: Map<String, List<Int>>,
+        private val byExeSha256: Map<String, List<Int>>,
+    ) {
+        fun matching(game: Game, appId: Long?): List<GameFix> {
+            if (ordered.isEmpty()) return emptyList()
+            val shaHits = game.exeSha256.takeIf { it.isNotEmpty() }?.let { byExeSha256[it.lowercase(Locale.ROOT)] }
+            val nameHits = game.exeName.takeIf { it.isNotEmpty() }?.let { byExeName[it.lowercase(Locale.ROOT)] }
+            val appHits = appId?.takeIf { it > 0L }?.let { bySteamAppId[it] }
+            if (shaHits == null && nameHits == null && appHits == null) return emptyList()
+            // Fast path: only one bucket matched (common case for steamAppId-keyed fixes).
+            val nonNullCount =
+                (if (shaHits != null) 1 else 0) + (if (nameHits != null) 1 else 0) + (if (appHits != null) 1 else 0)
+            if (nonNullCount == 1) {
+                val single = shaHits ?: nameHits ?: appHits!!
+                return single.map { ordered[it] }
             }
-        return GameLayer(game.id, values, fixes)
+            val merged = LinkedHashSet<Int>()
+            shaHits?.let { merged.addAll(it) }
+            nameHits?.let { merged.addAll(it) }
+            appHits?.let { merged.addAll(it) }
+            return merged.sorted().map { ordered[it] }
+        }
+    }
+
+    private fun buildFixIndex(fixes: List<GameFix>): FixIndex {
+        if (fixes.isEmpty()) {
+            return FixIndex(emptyList(), emptyMap(), emptyMap(), emptyMap())
+        }
+        val byApp = HashMap<Long, MutableList<Int>>()
+        val byName = HashMap<String, MutableList<Int>>()
+        val bySha = HashMap<String, MutableList<Int>>()
+        fixes.forEachIndexed { idx, fix ->
+            val m = fix.match
+            m.steamAppId?.takeIf { it > 0L }?.let { id ->
+                byApp.getOrPut(id) { ArrayList(2) } += idx
+            }
+            m.exeName?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)?.let { name ->
+                byName.getOrPut(name) { ArrayList(2) } += idx
+            }
+            m.exeSha256?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)?.let { sha ->
+                bySha.getOrPut(sha) { ArrayList(2) } += idx
+            }
+        }
+        return FixIndex(fixes, byApp, byName, bySha)
     }
 
     internal companion object {
