@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2012840
+  },
+  "values": {
+    "wine.env": "WINE_DISABLE_HARDWARE_SCHEDULING=1"
+  },
+  "reason": "Portal with RTX: Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

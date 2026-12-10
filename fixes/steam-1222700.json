@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1222700
+  },
+  "values": {
+    "wine.env": "OPENSSL_ia32cap=:~0x20000000"
+  },
+  "reason": "A Way Out: umu-protonfixes: disable OpenSSL SHA-NI crash workaround",
+  "source": "umu-protonfixes#1222700"
+}

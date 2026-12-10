@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2135150
+  },
+  "values": {
+    "wine.dllOverrides": "winhttp=n,b"
+  },
+  "reason": "Elin: umu-protonfixes: DLL override winhttp=n,b",
+  "source": "umu-protonfixes#2135150"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 297860
+  },
+  "values": {
+    "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
+  },
+  "reason": "Split/Second: Proton: spoof Steam Input VID/PID for controller detection",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

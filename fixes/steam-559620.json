@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 559620
+  },
+  "values": {
+    "wine.dllOverrides": "ddraw=n,b;winmm=n,b"
+  },
+  "reason": "Outlaws + A Handful of Missions: umu-protonfixes: DLL override ddraw=n,b; umu-protonfixes: DLL override winmm=n,b",
+  "source": "umu-protonfixes#559620"
+}

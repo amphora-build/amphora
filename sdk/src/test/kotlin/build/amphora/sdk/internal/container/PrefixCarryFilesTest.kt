@@ -102,6 +102,35 @@ class PrefixCarryFilesTest {
     }
 
     @Test
+    fun `each new prefix gets a unique MachineGuid that survives prefix rebuilds`() = runTest {
+        val store1 = store(recipe("r1", runtimeV1.manifest.name))
+        val dir1 = store1.prepare("g1", runtimeV1, defaultMounts)
+        val dir2 = store1.prepare("g2", runtimeV1, defaultMounts)
+
+        val guid1 = WineRegistry.readStringValue(
+            WineRegistry.parse(File(dir1, WineRegistry.REG_SYSTEM).readText()),
+            "Software\\Microsoft\\Cryptography",
+            "MachineGuid",
+        )
+        val guid2 = WineRegistry.readStringValue(
+            WineRegistry.parse(File(dir2, WineRegistry.REG_SYSTEM).readText()),
+            "Software\\Microsoft\\Cryptography",
+            "MachineGuid",
+        )
+        assertTrue("g1 should receive a non-blank UUID", !guid1.isNullOrBlank())
+        assertTrue("g2 should receive a non-blank UUID", !guid2.isNullOrBlank())
+        assertFalse("distinct prefixes must not share MachineGuid", guid1 == guid2)
+
+        store(recipe("r2", runtimeV2.manifest.name)).prepare("g1", runtimeV2, defaultMounts)
+        val guid1After = WineRegistry.readStringValue(
+            WineRegistry.parse(File(dir1, WineRegistry.REG_SYSTEM).readText()),
+            "Software\\Microsoft\\Cryptography",
+            "MachineGuid",
+        )
+        assertEquals("rebuild must preserve the game's MachineGuid", guid1, guid1After)
+    }
+
+    @Test
     fun `graphics DLLs and non-builtin runtime symlinks always follow the new template`() = runTest {
         val store1 = store(recipe("r1", runtimeV1.manifest.name))
         val dir = store1.prepare("g1", runtimeV1, defaultMounts)

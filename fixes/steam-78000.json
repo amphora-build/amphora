@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 78000
+  },
+  "values": {
+    "wine.hideD3d10": "on"
+  },
+  "reason": "Bejeweled 3: umu-protonfixes: PROTON_NO_D3D10=1",
+  "source": "umu-protonfixes#78000"
+}

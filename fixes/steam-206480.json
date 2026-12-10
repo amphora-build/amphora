@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 206480
+  },
+  "values": {
+    "wine.dllOverrides": "libglesv2="
+  },
+  "reason": "Game fix Dungeons & Dragons Online: umu-protonfixes: DLL override libglesv2=disabled",
+  "source": "umu-protonfixes#206480"
+}

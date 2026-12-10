@@ -388,7 +388,7 @@
 
     <string name="amphora_set_laa_title">大地址感知</string>
     <string name="amphora_set_laa_summary">让 32 位程序使用 4 GB 地址空间。</string>
-    <string name="amphora_set_laa_rationale">只给 32 位、内存吃紧会崩的游戏强制开（Proton 的 forcelgadd）。</string>
+    <string name="amphora_set_laa_rationale">对齐 Valve Proton 默认值（forcelgadd），避免 32 位游戏撞 2 GB 地址上限闪退；仅对极少数不兼容的旧游戏选关。</string>
 
     <string name="amphora_set_heap_delay_title">堆：延迟释放</string>
     <string name="amphora_set_heap_zero_title">堆：清零分配</string>

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 49520
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Borderlands 2: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#49520"
+}

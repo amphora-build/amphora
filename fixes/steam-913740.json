@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 913740
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "WORLD OF HORROR: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#913740"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 228260
+  },
+  "values": {
+    "wine.dllOverrides": "SDNXLFonts="
+  },
+  "reason": "Fallen Enchantress: Legendary Heroes: umu-protonfixes: DLL override SDNXLFonts=disabled",
+  "source": "umu-protonfixes#228260"
+}

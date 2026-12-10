@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 250900
+  },
+  "values": {
+    "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
+  },
+  "reason": "The Binding of Isaac: Rebirth: Proton: spoof Steam Input VID/PID for controller detection",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

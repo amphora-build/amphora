@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 4249130
+  },
+  "values": {
+    "wine.dllOverrides": "ddraw=n,b"
+  },
+  "reason": "Dino Crisis: Proton: DLL override ddraw=n,b",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 730830
+  },
+  "values": {
+    "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+  },
+  "reason": "Escape from Monkey Island: Proton: limit enumerated display modes to 32",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

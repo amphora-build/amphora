@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 409710
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "BioShock 2 Remastered: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#409710 (->409720)"
+}

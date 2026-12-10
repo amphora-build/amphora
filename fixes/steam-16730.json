@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 16730
+  },
+  "values": {
+    "wine.windowsVersion": "winxp"
+  },
+  "reason": "Legendary: umu-protonfixes: requires Windows version winxp",
+  "source": "umu-protonfixes#16730"
+}

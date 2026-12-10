@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 524220
+  },
+  "values": {
+    "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+  },
+  "reason": "NieR: Automata: Proton: limit enumerated display modes to 32",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

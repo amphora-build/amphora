@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 212910
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "Call of Duty: Black Ops II - Zombies: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

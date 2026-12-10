@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 465280
+  },
+  "values": {
+    "wine.windowsVersion": "win7"
+  },
+  "reason": "Yesterday Origins: umu-protonfixes: requires Windows version win7",
+  "source": "umu-protonfixes#465280"
+}

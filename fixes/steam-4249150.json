@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 4249150
+  },
+  "values": {
+    "wine.dllOverrides": "ddraw=n,b"
+  },
+  "reason": "Breath of Fire IV: Proton: DLL override ddraw=n,b",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

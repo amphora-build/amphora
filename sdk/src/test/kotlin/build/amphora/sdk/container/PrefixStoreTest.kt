@@ -159,7 +159,7 @@ class PrefixStoreTest {
             assertEquals(path, File(runtime.dir, source).canonicalFile, file.canonicalFile)
             assertFalse("$path is a relative link", Files.readSymbolicLink(file.toPath()).isAbsolute)
         }
-        assertEquals(systemReg(1), File(dir, "system.reg").readText())
+        assertSystemRegMatchesTemplate(systemReg(1), File(dir, "system.reg"))
         assertEquals("[windows]", File(dir, "drive_c/windows/win.ini").readText())
         assertEquals(
             "C: is this prefix's",
@@ -245,7 +245,7 @@ class PrefixStoreTest {
         assertEquals("level 7", File(paths.userdata("g1"), "steamuser/Documents/save.dat").readText())
 
         store.prepare("g1", runtime, defaultMounts)
-        assertEquals(systemReg(1), File(dir, "system.reg").readText())
+        assertSystemRegMatchesTemplate(systemReg(1), File(dir, "system.reg"))
         assertEquals("level 7", File(dir, "drive_c/users/steamuser/Documents/save.dat").readText())
         assertTrue("the runtime is untouched", File(runtime.dir, "lib/wine/aarch64-windows/kernel32.dll").isFile)
     }
@@ -282,7 +282,7 @@ class PrefixStoreTest {
         assertEquals(listOf(PrepareStep.Template, PrepareStep.Prefix), steps)
         assertEquals(2, wine.runs)
         assertEquals("the old template is gone", listOf("test-2"), paths.templates.list()!!.toList())
-        assertEquals(systemReg(1), File(dir, "system.reg").readText())
+        assertSystemRegMatchesTemplate(systemReg(1), File(dir, "system.reg"))
         assertEquals(
             File(next.dir, "lib/wine/aarch64-windows/kernel32.dll").canonicalFile,
             File(dir, "drive_c/windows/system32/kernel32.dll").canonicalFile,
@@ -301,7 +301,7 @@ class PrefixStoreTest {
         store.prepare("g1", runtime, defaultMounts)
 
         assertEquals(2, wine.runs)
-        assertEquals(systemReg(1), File(dir, "system.reg").readText())
+        assertSystemRegMatchesTemplate(systemReg(1), File(dir, "system.reg"))
     }
 
     @Test
@@ -493,17 +493,26 @@ class PrefixStoreTest {
         File(runtime.dir, "share/wine/wine.inf").setLastModified(1_800_000_000_000)
         store.prepare("g1", runtime, defaultMounts)
 
-        assertEquals(
-            "the template's clean copy wins over a corrupt file",
-            systemReg(2),
-            File(dir, "system.reg").readText(),
-        )
+        assertSystemRegMatchesTemplate(systemReg(2), File(dir, "system.reg"))
         val user = WineRegistry.parse(File(dir, "user.reg").readText())
         assertEquals(
             "a corrupt baseline still falls back",
             "high",
             szOf(regSection(user, "Software\\Unigine\\Heaven"), "preset"),
         )
+    }
+
+    private fun assertSystemRegMatchesTemplate(templateText: String, file: File) {
+        val expected = WineRegistry.parse(templateText)
+        val parsed = WineRegistry.parse(file.readText())
+        val actualByKey = parsed.sections.associateBy { it.key }
+        for (section in expected.sections) {
+            val got = actualByKey[section.key]
+            assertTrue("missing template section ${section.key}", got != null)
+            assertEquals("section ${section.key} values", section.values, got!!.values)
+        }
+        val guid = WineRegistry.readStringValue(parsed, "Software\\Microsoft\\Cryptography", "MachineGuid")
+        assertTrue("system.reg should contain a minted MachineGuid", !guid.isNullOrBlank())
     }
 
     private fun regSection(file: WineRegistry.RegistryFile, path: String): WineRegistry.RegistrySection? =

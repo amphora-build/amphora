@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1167630
+  },
+  "values": {
+    "wine.env": "MIMALLOC_DISABLE_REDIRECT=1"
+  },
+  "reason": "Teardown: Proton (ARM64/FEX): disable mimalloc redirect (mimalloc#958)",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

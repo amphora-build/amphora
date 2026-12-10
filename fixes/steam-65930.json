@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 65930
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "The Bureau: XCOM Declassified: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#65930"
+}

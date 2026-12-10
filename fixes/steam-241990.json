@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 241990
+  },
+  "values": {
+    "wine.dllOverrides": "SDNXLFonts="
+  },
+  "reason": "Sorcerer King: umu-protonfixes: DLL override SDNXLFonts=disabled",
+  "source": "umu-protonfixes#241990"
+}

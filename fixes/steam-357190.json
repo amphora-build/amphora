@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 357190
+  },
+  "values": {
+    "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+  },
+  "reason": "Ultimate Marvel vs Capcom 3: Proton: limit enumerated display modes to 32",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

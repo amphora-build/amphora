@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1331440
+  },
+  "values": {
+    "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+  },
+  "reason": "FUSER: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

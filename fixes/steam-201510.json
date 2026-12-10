@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 201510
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Flatout 3: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

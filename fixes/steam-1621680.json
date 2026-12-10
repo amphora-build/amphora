@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1621680
+  },
+  "values": {
+    "wine.largeAddressAware": "off"
+  },
+  "reason": "Sword and Fairy 4: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

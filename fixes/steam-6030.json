@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 6030
+  },
+  "values": {
+    "gl.oldExtensions": "on"
+  },
+  "reason": "Star Wars Jedi Knight II: Jedi Outcast: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+  "source": "umu-protonfixes#6030"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 414740
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "RAID: World War II: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

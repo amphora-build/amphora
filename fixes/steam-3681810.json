@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3681810
+  },
+  "values": {
+    "wine.windowsVersion": "win7"
+  },
+  "reason": "Blue Protocol: Star Resonance: umu-protonfixes: requires Windows version win7",
+  "source": "umu-protonfixes#3681810"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 4249100
+  },
+  "values": {
+    "wine.dllOverrides": "ddraw=n,b"
+  },
+  "reason": "Resident Evil: Proton: DLL override ddraw=n,b",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

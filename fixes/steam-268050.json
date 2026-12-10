@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 268050
+  },
+  "values": {
+    "wine.windowsVersion": "win7"
+  },
+  "reason": "The Evil Within: umu-protonfixes: requires Windows version win7",
+  "source": "umu-protonfixes#268050"
+}

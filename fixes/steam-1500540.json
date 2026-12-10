@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1500540
+  },
+  "values": {
+    "wine.dllOverrides": "dinput=n,b;winmm=n,b"
+  },
+  "reason": "Hardwar: umu-protonfixes: DLL override dinput=n,b; umu-protonfixes: DLL override winmm=n,b",
+  "source": "umu-protonfixes#1500540"
+}

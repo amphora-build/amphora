@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 506510
+  },
+  "values": {
+    "wine.dllOverrides": "dcomp="
+  },
+  "reason": "Shadows of Adam: umu-protonfixes: DLL override dcomp=disabled",
+  "source": "umu-protonfixes#506510"
+}

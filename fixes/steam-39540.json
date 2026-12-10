@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 39540
+  },
+  "values": {
+    "wine.env": "PROTON_LIMIT_RESOLUTIONS=16"
+  },
+  "reason": "SpellForce: Platinum Edition: Proton: limit enumerated display modes to 16",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

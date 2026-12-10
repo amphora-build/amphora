@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3328910
+  },
+  "values": {
+    "wine.heapTopDown": "on"
+  },
+  "reason": "MySims Kingdom: Proton heaptopdown: allocate heap top-down",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

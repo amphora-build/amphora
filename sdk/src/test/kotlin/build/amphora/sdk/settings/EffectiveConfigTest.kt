@@ -460,6 +460,13 @@ class EffectiveConfigTest {
         assertTrue("# DXVK_CONFIG" in customized.describe().lines())
     }
 
+    @Test
+    fun `largeAddressAware defaults to Proton force on and supports auto and off`() {
+        assertEquals("1", build().envMap()["WINE_LARGE_ADDRESS_AWARE"])
+        assertNull(build(game = mapOf("wine.largeAddressAware" to "auto")).envMap()["WINE_LARGE_ADDRESS_AWARE"])
+        assertEquals("0", build(game = mapOf("wine.largeAddressAware" to "off")).envMap()["WINE_LARGE_ADDRESS_AWARE"])
+    }
+
     private fun build(
         global: Map<String, String> = emptyMap(),
         game: Map<String, String> = emptyMap(),

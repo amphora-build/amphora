@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 495420
+  },
+  "values": {
+    "wine.windowsVersion": "win7"
+  },
+  "reason": "State of Decay 2: umu-protonfixes: requires Windows version win7",
+  "source": "umu-protonfixes#495420"
+}

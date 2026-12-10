@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 789910
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "Planet of the Apes: Last Frontier: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

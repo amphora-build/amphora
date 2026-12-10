@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 311730
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "DEAD OR ALIVE 5 Last Round: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#311730"
+}

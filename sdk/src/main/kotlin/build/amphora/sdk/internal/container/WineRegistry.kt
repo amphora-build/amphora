@@ -387,6 +387,24 @@ internal object WineRegistry {
     /** Creates a `REG_SZ` registry value (NUL-terminated UTF-16LE). */
     internal fun stringValue(text: String): RegistryValue = RegistryValue(REG_SZ, utf16le(text + '\u0000'))
 
+    /** Reads a `REG_SZ` string value at [keyPath]\\[valueName] (case-insensitive), or null if absent. */
+    internal fun readStringValue(file: RegistryFile, keyPath: String, valueName: String): String? {
+        val normKey = normalize(keyPath.trim('\\').split('\\').filter { it.isNotEmpty() })
+        val section = file.sections.firstOrNull { it.key == normKey } ?: return null
+        val regVal = section.values[valueName.lowercase()]?.value ?: return null
+        if (regVal.type != REG_SZ) return null
+        val data = regVal.data
+        if (data.size < 2 || data.size % 2 != 0) return null
+        val len = if (data[data.size - 1] == 0.toByte() &&
+            data[data.size - 2] == 0.toByte()
+        ) {
+            data.size - 2
+        } else {
+            data.size
+        }
+        return utf16leDecode(data, len)
+    }
+
     /** Creates a 4-byte little-endian `REG_DWORD` registry value. */
     internal fun dwordValue(value: Int): RegistryValue {
         val u = value.toUInt()

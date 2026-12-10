@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 374320
+  },
+  "values": {
+    "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+  },
+  "reason": "DARK SOULS III: Proton: limit enumerated display modes to 32",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

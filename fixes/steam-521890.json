@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 521890
+  },
+  "values": {
+    "wine.env": "OPENSSL_ia32cap=~0x20000000"
+  },
+  "reason": "Hello Neighbor: Proton: disable OpenSSL SHA-NI crash workaround",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

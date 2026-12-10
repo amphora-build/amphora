@@ -266,11 +266,12 @@ internal fun MutableList<SettingSpec>.addWindowsSettings() {
             type =
             SettingType.Choice(
                 listOf(
-                    ChoiceOption("auto", "Auto", R.string.amphora_opt_auto),
                     ChoiceOption("force", "Force on", R.string.amphora_opt_force_on),
+                    ChoiceOption("auto", "Auto", R.string.amphora_opt_auto),
+                    ChoiceOption("off", "Off", R.string.amphora_opt_off),
                 ),
             ),
-            default = "auto",
+            default = "force",
             scope = SettingScope.Game,
             doc =
             SettingDoc(
@@ -279,12 +280,18 @@ internal fun MutableList<SettingSpec>.addWindowsSettings() {
                 summary = "Allow 32-bit executables to access a 4 GB address space.",
                 summaryRes = R.string.amphora_set_laa_summary,
                 rationale =
-                "Force on only for 32-bit games that crash from running out of address space " +
-                    "(Proton's forcelgadd).",
+                "Matches Valve Proton's default (forcelgadd) to prevent 2 GB address-space crashes " +
+                    "in 32-bit games. Switch to Off only for legacy titles incompatible with >2 GB " +
+                    "pointers (Proton's noforcelgadd).",
                 rationaleRes = R.string.amphora_set_laa_rationale,
             ),
             targets = listOf("WINE_LARGE_ADDRESS_AWARE"),
-            effect = { if (it == "force") env("WINE_LARGE_ADDRESS_AWARE", "1") },
+            effect = {
+                when (it) {
+                    "force" -> env("WINE_LARGE_ADDRESS_AWARE", "1")
+                    "off" -> env("WINE_LARGE_ADDRESS_AWARE", "0")
+                }
+            },
         ),
     )
     for (heap in listOf(

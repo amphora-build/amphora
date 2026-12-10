@@ -19,6 +19,7 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
+import java.util.UUID
 
 /** The slow parts of getting a prefix ready, for whoever shows progress. */
 internal enum class PrepareStep { Template, Prefix, Mono }
@@ -372,15 +373,37 @@ internal class PrefixBuilder(
         val baseline = readBaseline(dir, id)
         var values = 0
         var sections = 0
+        var updatedSystem = templates[WineRegistry.REG_SYSTEM]
+        var oldSystem: WineRegistry.RegistryFile? = null
         for ((name, template) in templates) {
             template ?: continue
-            val old = readRegistry(File(dir, name), id) ?: continue
+            val old = readRegistry(File(dir, name), id)
+            if (name == WineRegistry.REG_SYSTEM) oldSystem = old
+            if (old == null) continue
             val scope = baseline?.scope(name)
             val patch = if (scope != null) WineRegistry.diff(scope, old) else WineRegistry.diffFallback(template, old)
             if (patch.empty) continue
-            writeTextAtomically(File(staging, name), WineRegistry.emit(WineRegistry.applyPatch(template, patch)))
+            val applied = WineRegistry.applyPatch(template, patch)
+            if (name == WineRegistry.REG_SYSTEM) {
+                updatedSystem = applied
+            } else {
+                writeTextAtomically(File(staging, name), WineRegistry.emit(applied))
+            }
             values += patch.valueCount
             sections += patch.sections.size
+        }
+        updatedSystem?.let { system ->
+            // Match Valve Proton: preserve the prefix's MachineGuid across rebuilds, or mint a
+            // fresh UUID for a new prefix so games do not share the template's MachineGuid.
+            val guid = oldSystem
+                ?.let { WineRegistry.readStringValue(it, CRYPTOGRAPHY_KEY, MACHINE_GUID) }
+                ?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString()
+            val guidSection = WineRegistry.RegistrySection(CRYPTOGRAPHY_KEY.split('\\')).apply {
+                put(MACHINE_GUID, WineRegistry.stringValue(guid))
+            }
+            val withGuid = WineRegistry.applyPatch(system, WineRegistry.RegistryPatch(listOf(guidSection)))
+            writeTextAtomically(File(staging, WineRegistry.REG_SYSTEM), WineRegistry.emit(withGuid))
         }
         if (sections > 0) AmphoraLog.i("prefix $id: replayed $values registry values in $sections keys")
         if (templates.values.any { it != null }) {
@@ -511,6 +534,8 @@ internal class PrefixBuilder(
 
         /** The `.reg` files a rebuild replays (`userdef.reg` holds nothing a game writes). */
         val REG_FILES = listOf(WineRegistry.REG_USER, WineRegistry.REG_SYSTEM)
+        private const val CRYPTOGRAPHY_KEY = "Software\\Microsoft\\Cryptography"
+        private const val MACHINE_GUID = "MachineGuid"
 
         /**
          * Subtrees under `drive_c/` that never carry across a rebuild: managed

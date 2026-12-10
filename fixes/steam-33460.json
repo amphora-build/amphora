@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 33460
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "From Dust: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#33460"
+}

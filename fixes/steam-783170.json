@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 783170
+  },
+  "values": {
+    "wine.env": "OPENSSL_ia32cap=~0x20000000"
+  },
+  "reason": "INSOMNIA: The Ark: Proton: disable OpenSSL SHA-NI crash workaround",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

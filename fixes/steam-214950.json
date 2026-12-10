@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 214950
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Total War: Rome II: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#214950"
+}

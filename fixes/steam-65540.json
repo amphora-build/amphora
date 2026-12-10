@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 65540
+  },
+  "values": {
+    "wine.dllOverrides": "*dsound=b"
+  },
+  "reason": "Gothic 1 Classic: umu-protonfixes: DLL override *dsound=b",
+  "source": "umu-protonfixes#65540"
+}

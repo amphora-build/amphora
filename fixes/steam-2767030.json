@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2767030
+  },
+  "values": {
+    "wine.dllOverrides": "atiadlxx=b"
+  },
+  "reason": "Proton: DLL override atiadlxx=b",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

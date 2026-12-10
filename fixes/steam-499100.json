@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 499100
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "Dark Parables: The Exiled Prince Collector's Edition: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

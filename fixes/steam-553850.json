@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 553850
+  },
+  "values": {
+    "wine.heapZeroMemory": "on"
+  },
+  "reason": "Helldivers 2: Proton heapzeromemory: zero freed heap memory",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

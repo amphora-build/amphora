@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2399420
+  },
+  "values": {
+    "wine.dllOverrides": "d3dx11_43=b"
+  },
+  "reason": "Le Mans Ultimate: umu-protonfixes: DLL override d3dx11_43=b",
+  "source": "umu-protonfixes#2399420"
+}

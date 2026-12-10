@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 71230
+  },
+  "values": {
+    "wine.heapTopDown": "on"
+  },
+  "reason": "Crazy Taxi: Proton heaptopdown: allocate heap top-down",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

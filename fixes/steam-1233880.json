@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1233880
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Disgaea 4 Complete+: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

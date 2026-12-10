@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 512490
+  },
+  "values": {
+    "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+  },
+  "reason": "Zombie Estate 2: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

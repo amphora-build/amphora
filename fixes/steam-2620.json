@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2620
+  },
+  "values": {
+    "gl.oldExtensions": "on"
+  },
+  "reason": "Call of Duty: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+  "source": "umu-protonfixes#2620"
+}

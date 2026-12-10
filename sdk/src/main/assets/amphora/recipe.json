@@ -40,6 +40,1546 @@
       },
       "reason": "GravityMark 1.89 D3D12 fails adapter creation under vkd3d-proton auto feature level; forcing 12_2 resolves it.",
       "source": "Y700 verified (2026.11-m3.4)"
+    },
+    {
+      "match": {
+        "steamAppId": 1029890
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Layers of Fear 2: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1051200
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Trover Saves the Universe: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1052070
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Burning Daylight: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 105450
+      },
+      "values": {
+        "wine.windowsVersion": "winxp"
+      },
+      "reason": "Age Of Empire 3: Complete Collection: umu-protonfixes: requires Windows version winxp",
+      "source": "umu-protonfixes#105450"
+    },
+    {
+      "match": {
+        "steamAppId": 1055610
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Deep Space Battle Simulator: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1058450
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "MY HERO ONE'S JUSTICE 2: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1060210
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Disaster Report 4: Summer Memories: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1072860
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Real Scary: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1092660
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Blair Witch: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1096570
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "SONG OF HORROR COMPLETE EDITION: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1133320
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Westworld Awakening: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1150080
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Azur Lane: Crosswave: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1167630
+      },
+      "values": {
+        "wine.env": "MIMALLOC_DISABLE_REDIRECT=1"
+      },
+      "reason": "Teardown: Proton (ARM64/FEX): disable mimalloc redirect (mimalloc#958)",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1183470
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Imperiums: Greek Wars: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1195460
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Last Year: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1222700
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=:~0x20000000"
+      },
+      "reason": "A Way Out: umu-protonfixes: disable OpenSSL SHA-NI crash workaround",
+      "source": "umu-protonfixes#1222700"
+    },
+    {
+      "match": {
+        "steamAppId": 1233880
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Disgaea 4 Complete+: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1237970
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Titanfall® 2: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1331440
+      },
+      "values": {
+        "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+      },
+      "reason": "FUSER: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1342260
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "SAMURAI SHODOWN: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1404090
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Trivia Tricks: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1467450
+      },
+      "values": {
+        "wine.dllOverrides": "*dsound=b"
+      },
+      "reason": "Gothic 1 Classic: umu-protonfixes: DLL override *dsound=b",
+      "source": "umu-protonfixes#1467450 (->65540)"
+    },
+    {
+      "match": {
+        "steamAppId": 1500540
+      },
+      "values": {
+        "wine.dllOverrides": "dinput=n,b;winmm=n,b"
+      },
+      "reason": "Hardwar: umu-protonfixes: DLL override dinput=n,b; umu-protonfixes: DLL override winmm=n,b",
+      "source": "umu-protonfixes#1500540"
+    },
+    {
+      "match": {
+        "steamAppId": 1621680
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Sword and Fairy 4: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 16730
+      },
+      "values": {
+        "wine.windowsVersion": "winxp"
+      },
+      "reason": "Legendary: umu-protonfixes: requires Windows version winxp",
+      "source": "umu-protonfixes#16730"
+    },
+    {
+      "match": {
+        "steamAppId": 1928420
+      },
+      "values": {
+        "wine.dllOverrides": "gameinput="
+      },
+      "reason": "Proton: DLL override gameinput=d",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2012840
+      },
+      "values": {
+        "wine.env": "WINE_DISABLE_HARDWARE_SCHEDULING=1"
+      },
+      "reason": "Portal with RTX: Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 201510
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Flatout 3: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 202990
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Call of Duty: Black Ops II - Multiplayer: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2052410
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "WITCH ON THE HOLY NIGHT: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2055290
+      },
+      "values": {
+        "wine.heapZeroMemory": "on"
+      },
+      "reason": "Sonic Colors: Ultimate: Proton heapzeromemory: zero freed heap memory",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 206480
+      },
+      "values": {
+        "wine.dllOverrides": "libglesv2="
+      },
+      "reason": "Game fix Dungeons & Dragons Online: umu-protonfixes: DLL override libglesv2=disabled",
+      "source": "umu-protonfixes#206480"
+    },
+    {
+      "match": {
+        "steamAppId": 212500
+      },
+      "values": {
+        "wine.dllOverrides": "libglesv2="
+      },
+      "reason": "Game fix The Lord of the Rings Online: umu-protonfixes: DLL override libglesv2=disabled",
+      "source": "umu-protonfixes#212500"
+    },
+    {
+      "match": {
+        "steamAppId": 212910
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Call of Duty: Black Ops II - Zombies: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2135150
+      },
+      "values": {
+        "wine.dllOverrides": "winhttp=n,b"
+      },
+      "reason": "Elin: umu-protonfixes: DLL override winhttp=n,b",
+      "source": "umu-protonfixes#2135150"
+    },
+    {
+      "match": {
+        "steamAppId": 214950
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Total War: Rome II: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#214950"
+    },
+    {
+      "match": {
+        "steamAppId": 21980
+      },
+      "values": {
+        "wine.heapZeroMemory": "on"
+      },
+      "reason": "Call of Juarez: Bound in Blood: Proton heapzeromemory: zero freed heap memory",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 228260
+      },
+      "values": {
+        "wine.dllOverrides": "SDNXLFonts="
+      },
+      "reason": "Fallen Enchantress: Legendary Heroes: umu-protonfixes: DLL override SDNXLFonts=disabled",
+      "source": "umu-protonfixes#228260"
+    },
+    {
+      "match": {
+        "steamAppId": 229480
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "Dungeons & Dragons: Chronicles of Mystara: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2399420
+      },
+      "values": {
+        "wine.dllOverrides": "d3dx11_43=b"
+      },
+      "reason": "Le Mans Ultimate: umu-protonfixes: DLL override d3dx11_43=b",
+      "source": "umu-protonfixes#2399420"
+    },
+    {
+      "match": {
+        "steamAppId": 241990
+      },
+      "values": {
+        "wine.dllOverrides": "SDNXLFonts="
+      },
+      "reason": "Sorcerer King: umu-protonfixes: DLL override SDNXLFonts=disabled",
+      "source": "umu-protonfixes#241990"
+    },
+    {
+      "match": {
+        "steamAppId": 2471120
+      },
+      "values": {
+        "wine.dllOverrides": "winmm=n,b"
+      },
+      "reason": "Proton: DLL override winmm=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 249610
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Galactic Arms Race: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 250900
+      },
+      "values": {
+        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
+      },
+      "reason": "The Binding of Isaac: Rebirth: Proton: spoof Steam Input VID/PID for controller detection",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 261640
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#261640"
+    },
+    {
+      "match": {
+        "steamAppId": 2620
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "Call of Duty: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+      "source": "umu-protonfixes#2620"
+    },
+    {
+      "match": {
+        "steamAppId": 2620730
+      },
+      "values": {
+        "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+      },
+      "reason": "DEVIATOR: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2630
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Call of Duty 2: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 268050
+      },
+      "values": {
+        "wine.windowsVersion": "win7"
+      },
+      "reason": "The Evil Within: umu-protonfixes: requires Windows version win7",
+      "source": "umu-protonfixes#268050"
+    },
+    {
+      "match": {
+        "steamAppId": 2710
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Act of War: Direct Action: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2712910
+      },
+      "values": {
+        "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+      },
+      "reason": "Spark & Kling: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 275850
+      },
+      "values": {
+        "wine.env": "WINE_DISABLE_HARDWARE_SCHEDULING=1"
+      },
+      "reason": "No Man's Sky: Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2767030
+      },
+      "values": {
+        "wine.dllOverrides": "atiadlxx=b"
+      },
+      "reason": "Proton: DLL override atiadlxx=b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 280200
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Eterium: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 281280
+      },
+      "values": {
+        "wine.windowsVersion": "winxp"
+      },
+      "reason": "Mashed: umu-protonfixes: requires Windows version winxp",
+      "source": "umu-protonfixes#281280"
+    },
+    {
+      "match": {
+        "steamAppId": 285190
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Warhammer 40,000: Dawn of War III: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 287240
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Eterium Demo: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 2882920
+      },
+      "values": {
+        "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+      },
+      "reason": "SSR Wives: The Murder Of My Winter Crush Demo: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 297860
+      },
+      "values": {
+        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
+      },
+      "reason": "Split/Second: Proton: spoof Steam Input VID/PID for controller detection",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 311240
+      },
+      "values": {
+        "wine.dllOverrides": "libglesv2="
+      },
+      "reason": "Zero Escape: Zero Time Dilemma: umu-protonfixes: DLL override libglesv2=disabled",
+      "source": "umu-protonfixes#311240"
+    },
+    {
+      "match": {
+        "steamAppId": 311730
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "DEAD OR ALIVE 5 Last Round: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#311730"
+    },
+    {
+      "match": {
+        "steamAppId": 312530
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Duck Game: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3328910
+      },
+      "values": {
+        "wine.heapTopDown": "on"
+      },
+      "reason": "MySims Kingdom: Proton heaptopdown: allocate heap top-down",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 33460
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "From Dust: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#33460"
+    },
+    {
+      "match": {
+        "steamAppId": 357190
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "Ultimate Marvel vs Capcom 3: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 366870
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Narcosis: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3681810
+      },
+      "values": {
+        "wine.windowsVersion": "win7"
+      },
+      "reason": "Blue Protocol: Star Resonance: umu-protonfixes: requires Windows version win7",
+      "source": "umu-protonfixes#3681810"
+    },
+    {
+      "match": {
+        "steamAppId": 374320
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "DARK SOULS III: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3780660
+      },
+      "values": {
+        "wine.dllOverrides": "dinput=n,b"
+      },
+      "reason": "Proton: DLL override dinput=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 386360
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "SMITE: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 392110
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "ENDLESS Space 2: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3950020
+      },
+      "values": {
+        "wine.dllOverrides": "dcomp="
+      },
+      "reason": "Duet Night Abyss: umu-protonfixes: DLL override dcomp=disabled",
+      "source": "umu-protonfixes#3950020"
+    },
+    {
+      "match": {
+        "steamAppId": 39510
+      },
+      "values": {
+        "wine.dllOverrides": "*dsound=b"
+      },
+      "reason": "Gothic 1 Classic: umu-protonfixes: DLL override *dsound=b",
+      "source": "umu-protonfixes#39510 (->65540)"
+    },
+    {
+      "match": {
+        "steamAppId": 39540
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=16"
+      },
+      "reason": "SpellForce: Platinum Edition: Proton: limit enumerated display modes to 16",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 399810
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Call of Cthulhu: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 406970
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "The Uncertain: Last Quiet Day: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 409710
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "BioShock 2 Remastered: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#409710 (->409720)"
+    },
+    {
+      "match": {
+        "steamAppId": 409720
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "BioShock 2 Remastered: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#409720"
+    },
+    {
+      "match": {
+        "steamAppId": 414740
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "RAID: World War II: Proton nofsync: fall back to wineserver synchronization; Proton noesync: fall back to wineserver synchronization",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 415200
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Motorsport Manager: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 420290
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Blackwake: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 4249100
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b"
+      },
+      "reason": "Resident Evil: Proton: DLL override ddraw=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 4249110
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b"
+      },
+      "reason": "Resident Evil 2: Proton: DLL override ddraw=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 4249130
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b"
+      },
+      "reason": "Dino Crisis: Proton: DLL override ddraw=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 4249150
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b"
+      },
+      "reason": "Breath of Fire IV: Proton: DLL override ddraw=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 425670
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Seraph: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 431930
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=:~0x20000000"
+      },
+      "reason": "Kabounce: umu-protonfixes: disable OpenSSL SHA-NI crash workaround",
+      "source": "umu-protonfixes#431930"
+    },
+    {
+      "match": {
+        "steamAppId": 433100
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "The Town of Light: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 433530
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Heliborne - Enhanced Edition: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 437630
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "State of Mind: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 442780
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "STRAFE: Gold Edition: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 447020
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Farming Simulator 17: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 448230
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "AsteroidsHD: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 451520
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "theBlu: Season 1: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 463150
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "BARRIER X: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 465280
+      },
+      "values": {
+        "wine.windowsVersion": "win7"
+      },
+      "reason": "Yesterday Origins: umu-protonfixes: requires Windows version win7",
+      "source": "umu-protonfixes#465280"
+    },
+    {
+      "match": {
+        "steamAppId": 469610
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Rick and Morty: Virtual Rick-ality: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 485030
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "PLANET ALPHA: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 487720
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Agony: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 492230
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Space Hulk: Tactics: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 49520
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Borderlands 2: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#49520"
+    },
+    {
+      "match": {
+        "steamAppId": 495420
+      },
+      "values": {
+        "wine.windowsVersion": "win7"
+      },
+      "reason": "State of Decay 2: umu-protonfixes: requires Windows version win7",
+      "source": "umu-protonfixes#495420"
+    },
+    {
+      "match": {
+        "steamAppId": 499100
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Dark Parables: The Exiled Prince Collector's Edition: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 500810
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b"
+      },
+      "reason": "Arcanum: Proton: DLL override ddraw=n,b",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 506510
+      },
+      "values": {
+        "wine.dllOverrides": "dcomp="
+      },
+      "reason": "Shadows of Adam: umu-protonfixes: DLL override dcomp=disabled",
+      "source": "umu-protonfixes#506510"
+    },
+    {
+      "match": {
+        "steamAppId": 512490
+      },
+      "values": {
+        "wine.env": "FNA3D_FORCE_DRIVER=D3D11"
+      },
+      "reason": "Zombie Estate 2: Proton fnad3d11: force FNA3D to use the D3D11 backend",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 521890
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Hello Neighbor: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 522020
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Blue Effect VR: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 524220
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "NieR: Automata: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 535850
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Micro Machines World Series: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 544920
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Darwin Project: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 551770
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "ECHO: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 553850
+      },
+      "values": {
+        "wine.heapZeroMemory": "on"
+      },
+      "reason": "Helldivers 2: Proton heapzeromemory: zero freed heap memory",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 556180
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Mysterium: A Psychic Clue Game: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 558260
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Gravel: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 559620
+      },
+      "values": {
+        "wine.dllOverrides": "ddraw=n,b;winmm=n,b"
+      },
+      "reason": "Outlaws + A Handful of Missions: umu-protonfixes: DLL override ddraw=n,b; umu-protonfixes: DLL override winmm=n,b",
+      "source": "umu-protonfixes#559620"
+    },
+    {
+      "match": {
+        "steamAppId": 561600
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "MXGP3 - The Official Motocross Videogame: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 6020
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "Star Wars Jedi Knight: Jedi Academy: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+      "source": "umu-protonfixes#6020"
+    },
+    {
+      "match": {
+        "steamAppId": 6030
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "Star Wars Jedi Knight II: Jedi Outcast: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+      "source": "umu-protonfixes#6030"
+    },
+    {
+      "match": {
+        "steamAppId": 638970
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Yakuza 0: umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#638970"
+    },
+    {
+      "match": {
+        "steamAppId": 649950
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Ashen: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 65540
+      },
+      "values": {
+        "wine.dllOverrides": "*dsound=b"
+      },
+      "reason": "Gothic 1 Classic: umu-protonfixes: DLL override *dsound=b",
+      "source": "umu-protonfixes#65540"
+    },
+    {
+      "match": {
+        "steamAppId": 65930
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "The Bureau: XCOM Declassified: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#65930"
+    },
+    {
+      "match": {
+        "steamAppId": 661920
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Claybook: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 682990
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Drug Dealer Simulator: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 711750
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Monster Energy Supercross - The Official Videogame: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 71230
+      },
+      "values": {
+        "wine.heapTopDown": "on"
+      },
+      "reason": "Crazy Taxi: Proton heaptopdown: allocate heap top-down",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 730830
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "Escape from Monkey Island: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 748360
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "MY HERO ONE'S JUSTICE: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 759740
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "RIDE 3: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 7670
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "BioShock 2 Remastered: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#7670 (->409720)"
+    },
+    {
+      "match": {
+        "steamAppId": 775900
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "MotoGP18: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 78000
+      },
+      "values": {
+        "wine.hideD3d10": "on"
+      },
+      "reason": "Bejeweled 3: umu-protonfixes: PROTON_NO_D3D10=1",
+      "source": "umu-protonfixes#78000"
+    },
+    {
+      "match": {
+        "steamAppId": 783170
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "INSOMNIA: The Ark: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 789910
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Planet of the Apes: Last Frontier: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 798290
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "MXGP PRO: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 814380
+      },
+      "values": {
+        "wine.env": "PROTON_LIMIT_RESOLUTIONS=32"
+      },
+      "reason": "Sekiro: Shadows Die Twice: Proton: limit enumerated display modes to 32",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 824280
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Monster Jam Steel Titans: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 834280
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Fishing Sim World: Pro Tour: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 834530
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Yakuza Kiwami: umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#834530"
+    },
+    {
+      "match": {
+        "steamAppId": 876340
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "VR Slots 3D: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 879420
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Agony UNRATED: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 882020
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Monster Energy Supercross - The Official Videogame 2: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 8850
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "BioShock 2 Remastered: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#8850 (->409720)"
+    },
+    {
+      "match": {
+        "steamAppId": 888040
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Metal Fatigue: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 890880
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "FROSTBITE: Deadly Climate: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 9010
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "Return to Castle Wolfenstein: umu-protonfixes: PROTON_OLD_GL_STRING=1",
+      "source": "umu-protonfixes#9010"
+    },
+    {
+      "match": {
+        "steamAppId": 913740
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "WORLD OF HORROR: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#913740"
+    },
+    {
+      "match": {
+        "steamAppId": 9350
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Supreme Commander: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#9350"
+    },
+    {
+      "match": {
+        "steamAppId": 939960
+      },
+      "values": {
+        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
+      },
+      "reason": "Far Cry New Dawn: Proton: spoof Steam Input VID/PID for controller detection",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 9420
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Supreme Commander: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+      "source": "umu-protonfixes#9420 (->9350)"
+    },
+    {
+      "match": {
+        "steamAppId": 967390
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Chronos: Before the Ashes: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 968870
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Close to the Sun: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 996580
+      },
+      "values": {
+        "wine.env": "OPENSSL_ia32cap=~0x20000000"
+      },
+      "reason": "Spyro Reignited Trilogy: Proton: disable OpenSSL SHA-NI crash workaround",
+      "source": "ValveSoftware/Proton (proton_11.0)"
     }
   ]
 }

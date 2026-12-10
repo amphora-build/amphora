@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3950020
+  },
+  "values": {
+    "wine.dllOverrides": "dcomp="
+  },
+  "reason": "Duet Night Abyss: umu-protonfixes: DLL override dcomp=disabled",
+  "source": "umu-protonfixes#3950020"
+}

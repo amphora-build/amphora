@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 500810
+  },
+  "values": {
+    "wine.dllOverrides": "ddraw=n,b"
+  },
+  "reason": "Arcanum: Proton: DLL override ddraw=n,b",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

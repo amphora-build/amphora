@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 212500
+  },
+  "values": {
+    "wine.dllOverrides": "libglesv2="
+  },
+  "reason": "Game fix The Lord of the Rings Online: umu-protonfixes: DLL override libglesv2=disabled",
+  "source": "umu-protonfixes#212500"
+}

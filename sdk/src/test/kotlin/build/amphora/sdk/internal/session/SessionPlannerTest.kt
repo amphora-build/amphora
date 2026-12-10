@@ -284,7 +284,7 @@ class SessionPlannerTest {
         assertEquals("1", env["MESA_DISK_CACHE_DATABASE"])
         assertEquals(expectedDosCache, env["VKD3D_SHADER_CACHE_PATH"])
         assertEquals(expectedDosCache, env["DXVK_SHADER_CACHE_PATH"])
-        assertEquals("d3d11=n;dxgi=n;d3d12=n", env["WINEDLLOVERRIDES"])
+        assertEquals("d3d11=n;dxgi=n;d3d12=n;$PROTON_DEFENSIVE_OVERRIDES", env["WINEDLLOVERRIDES"])
         assertTrue(
             plan.config.env.filter {
                 it.name in setOf(
@@ -307,7 +307,7 @@ class SessionPlannerTest {
         assertNull(plain["MESA_DISK_CACHE_DATABASE"])
         assertNull(plain["VKD3D_SHADER_CACHE_PATH"])
         assertNull(plain["DXVK_SHADER_CACHE_PATH"])
-        assertNull(plain["WINEDLLOVERRIDES"])
+        assertEquals(PROTON_DEFENSIVE_OVERRIDES, plain["WINEDLLOVERRIDES"])
     }
 
     @Test
@@ -375,11 +375,11 @@ class SessionPlannerTest {
 
         val plainPlan = mesaPlanner.plan(LaunchTarget.Play(game()), withoutWgl, NOW)
         assertNull(plainPlan.spec.env["GALLIUM_DRIVER"])
-        assertNull(plainPlan.spec.env["WINEDLLOVERRIDES"])
+        assertEquals(PROTON_DEFENSIVE_OVERRIDES, plainPlan.spec.env["WINEDLLOVERRIDES"])
 
         val wglPlan = mesaPlanner.plan(LaunchTarget.Play(game()), withWgl, NOW)
         assertEquals("zink", wglPlan.spec.env["GALLIUM_DRIVER"])
-        assertEquals("opengl32=n", wglPlan.spec.env["WINEDLLOVERRIDES"])
+        assertEquals("opengl32=n;$PROTON_DEFENSIVE_OVERRIDES", wglPlan.spec.env["WINEDLLOVERRIDES"])
     }
 
     @Test
@@ -414,11 +414,11 @@ class SessionPlannerTest {
         File(win64, "icu.dll").writeText("MZ")
 
         val disabled = planner().plan(LaunchTarget.Play(game()), runtime, NOW)
-        assertEquals("icu=", disabled.spec.env["WINEDLLOVERRIDES"])
+        assertEquals("$PROTON_DEFENSIVE_OVERRIDES;icu=", disabled.spec.env["WINEDLLOVERRIDES"])
 
         File(win64, "icuuc68.dll").writeText("MZ")
         val enabled = planner().plan(LaunchTarget.Play(game()), runtime, NOW)
-        assertNull(enabled.spec.env["WINEDLLOVERRIDES"])
+        assertEquals(PROTON_DEFENSIVE_OVERRIDES, enabled.spec.env["WINEDLLOVERRIDES"])
     }
 
     /** A planner over the same stored settings as [settings], for [recipe]. */
@@ -472,6 +472,8 @@ class SessionPlannerTest {
 
     private companion object {
         const val RUNTIME = "amphora-wine-11.0-test"
+        const val PROTON_DEFENSIVE_OVERRIDES =
+            "winebth.sys=;opencl=n;dotnetfx35.exe=b;dotnetfx35setup.exe=b"
         const val NOW = 1_762_655_400_000L
         val SCREEN = ScreenSize(1904, 3040)
     }

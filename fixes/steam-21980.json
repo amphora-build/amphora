@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 21980
+  },
+  "values": {
+    "wine.heapZeroMemory": "on"
+  },
+  "reason": "Call of Juarez: Bound in Blood: Proton heapzeromemory: zero freed heap memory",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

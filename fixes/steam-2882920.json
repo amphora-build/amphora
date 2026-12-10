@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2882920
+  },
+  "values": {
+    "wine.env": "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1"
+  },
+  "reason": "SSR Wives: The Murder Of My Winter Crush Demo: Proton nomfdxgiman: disable Media Foundation DXGI device manager",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

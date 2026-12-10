@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1928420
+  },
+  "values": {
+    "wine.dllOverrides": "gameinput="
+  },
+  "reason": "Proton: DLL override gameinput=d",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

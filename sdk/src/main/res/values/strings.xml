@@ -397,7 +397,7 @@
 
     <string name="amphora_set_laa_title">Large Address Aware</string>
     <string name="amphora_set_laa_summary">Allow 32-bit executables to access a 4 GB address space.</string>
-    <string name="amphora_set_laa_rationale">Force on only for 32-bit games that crash from running out of address space (Proton\'s forcelgadd).</string>
+    <string name="amphora_set_laa_rationale">Matches Valve Proton\'s default (forcelgadd) to prevent 2 GB address-space crashes in 32-bit games. Switch to Off only for legacy titles incompatible with >2 GB pointers (Proton\'s noforcelgadd).</string>
 
     <string name="amphora_set_heap_delay_title">Heap: Delay Free</string>
     <string name="amphora_set_heap_zero_title">Heap: Zero Memory</string>

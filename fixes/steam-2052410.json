@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2052410
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "WITCH ON THE HOLY NIGHT: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

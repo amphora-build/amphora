@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1183470
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "Imperiums: Greek Wars: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "ValveSoftware/Proton (proton_11.0)"
+}

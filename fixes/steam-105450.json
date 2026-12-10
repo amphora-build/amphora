@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 105450
+  },
+  "values": {
+    "wine.windowsVersion": "winxp"
+  },
+  "reason": "Age Of Empire 3: Complete Collection: umu-protonfixes: requires Windows version winxp",
+  "source": "umu-protonfixes#105450"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 261640
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Borderlands: The Pre-Sequel: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#261640"
+}

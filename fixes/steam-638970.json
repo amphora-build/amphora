@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 638970
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "Yakuza 0: umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
+  "source": "umu-protonfixes#638970"
+}
