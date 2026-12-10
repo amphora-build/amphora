@@ -117,6 +117,14 @@ public data class ManagedGameRecord(
     val launchTargets: List<StoredLaunchTarget> = emptyList(),
     /** Index into [launchTargets] currently selected by the user. */
     val selectedLaunchIndex: Int = 0,
+    /** Optional ARM64 / mobile compatibility tier (`CompatTier.*`, 0 = unknown). */
+    val compatTier: Int = 0,
+    /** Optional short compatibility note reported by the source. */
+    val compatNote: String? = null,
+    /** Optional controller support level (`ControllerSupport.*`, 0 = unknown). */
+    val controllerSupport: Int = 0,
+    /** True when the source recommends direct/absolute pointer touch input. */
+    val preferDirectTouch: Boolean = false,
 ) {
     /** Currently active launch option, or null when the install predates multi-target storage. */
     public val selectedLaunchTarget: StoredLaunchTarget?

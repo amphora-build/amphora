@@ -615,6 +615,16 @@
     <string name="game_source_branch">分支</string>
     <string name="game_source_build">版本</string>
     <string name="game_source_launch_option">启动项</string>
+    <string name="compat_tier_verified">ARM64 认证</string>
+    <string name="compat_tier_playable">ARM64 可玩</string>
+    <string name="compat_tier_unsupported">ARM64 不支持</string>
+    <string name="compat_tier_verified_short">ARM64 ✓</string>
+    <string name="compat_tier_playable_short">可玩</string>
+    <string name="compat_tier_unsupported_short">ARM64 !</string>
+    <string name="controller_support_full">完整手柄</string>
+    <string name="controller_support_partial">部分手柄</string>
+    <string name="controller_support_none">键鼠操作</string>
+    <string name="input_hint_direct_touch">触屏直点</string>
     <string name="btn_check_updates">检查更新</string>
     <string name="btn_check_again">重新检查</string>
     <string name="game_source_checking">正在从游戏来源检查更新…</string>

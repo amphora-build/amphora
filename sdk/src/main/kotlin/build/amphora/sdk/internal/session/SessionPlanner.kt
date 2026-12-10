@@ -179,6 +179,7 @@ internal class SessionPlanner(
                 frameRate = config.frameRate,
                 hud = config.hud,
                 touchMode = config.touchMode,
+                preferVirtualGamepad = extras.preferVirtualGamepad,
                 backgroundPause = config.backgroundPause,
                 iconPath = game?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
                 exePath = game?.exePath,

@@ -228,6 +228,7 @@ internal object SessionHost : WindowTree.Events {
     private var endVeil: CompletableDeferred<Unit>? = null
     private var exitStopped: CompletableDeferred<Unit>? = null
     private var activityStarted = false
+    private var autoVirtualGamepad = false
     private var backgroundPauseJob: Job? = null
     private var suspendedPids: Set<Int> = emptySet()
     private val presentDrainBuf = LongArray(128)
@@ -423,6 +424,7 @@ internal object SessionHost : WindowTree.Events {
         appContentReady = false
         hasClientSurface = false
         contentFrameSeen = false
+        autoVirtualGamepad = false
         bootRevealJob?.cancel()
         bootRevealJob = null
         contentSettleJob?.cancel()
@@ -535,9 +537,28 @@ internal object SessionHost : WindowTree.Events {
                 SessionGamepad(
                     context = app,
                     log = log::line,
-                    onPhysicalCountChanged = { count -> _ui.update { it?.copy(physicalGamepads = count) } },
+                    onPhysicalCountChanged = { count ->
+                        _ui.update { it?.copy(physicalGamepads = count) }
+                        if (count > 0 && autoVirtualGamepad) {
+                            scope.launch {
+                                if (autoVirtualGamepad) {
+                                    autoVirtualGamepad = false
+                                    disconnectVirtualGamepad(OVERLAY_GAMEPAD_ID)
+                                    _ui.update { it?.copy(virtualGamepad = false) }
+                                    log.line("input: hid auto virtual gamepad (physical gamepad connected)")
+                                }
+                            }
+                        }
+                    },
                     onMenuChord = ::toggleMenu,
                 ).also { it.start() }
+            if (spec.preferVirtualGamepad && (_ui.value?.physicalGamepads ?: 0) == 0) {
+                if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
+                    autoVirtualGamepad = true
+                    _ui.update { it?.copy(virtualGamepad = true) }
+                    log.line("input: auto-enabled virtual gamepad (full controller support, no physical gamepad)")
+                }
+            }
             if (exiting || _ui.value?.stage == Stage.Ending || _ui.value?.stage == Stage.Failed) return@launch
             stage(Stage.Launch)
 
@@ -839,6 +860,7 @@ internal object SessionHost : WindowTree.Events {
 
     @MainThread
     fun setVirtualGamepad(enabled: Boolean) {
+        autoVirtualGamepad = false
         val current = _ui.value?.virtualGamepad ?: false
         if (enabled == current) return
         if (enabled) {

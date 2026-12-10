@@ -50,6 +50,24 @@ class PluginContractTest {
         assertEquals(-1, InstallProgress().etaSeconds)
         assertEquals(1, HostInfo().hostApiVersion)
         assertEquals(1, HostInfo().hostMinApiVersion)
+        assertEquals(
+            listOf(0, 1, 2, 3),
+            listOf(CompatTier.UNKNOWN, CompatTier.UNSUPPORTED, CompatTier.PLAYABLE, CompatTier.VERIFIED),
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3),
+            listOf(
+                ControllerSupport.UNKNOWN,
+                ControllerSupport.NONE,
+                ControllerSupport.PARTIAL,
+                ControllerSupport.FULL,
+            ),
+        )
+        val game = SourceGame()
+        assertEquals(CompatTier.UNKNOWN, game.compatTier)
+        assertEquals(null, game.compatNote)
+        assertEquals(ControllerSupport.UNKNOWN, game.controllerSupport)
+        assertEquals(false, game.preferDirectTouch)
     }
 
     @Test

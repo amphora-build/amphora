@@ -647,6 +647,16 @@
     <string name="game_source_branch">Branch</string>
     <string name="game_source_build">Build</string>
     <string name="game_source_launch_option">Launch Option</string>
+    <string name="compat_tier_verified">ARM64 Verified</string>
+    <string name="compat_tier_playable">ARM64 Playable</string>
+    <string name="compat_tier_unsupported">ARM64 Unsupported</string>
+    <string name="compat_tier_verified_short">ARM64 ✓</string>
+    <string name="compat_tier_playable_short">Playable</string>
+    <string name="compat_tier_unsupported_short">ARM64 !</string>
+    <string name="controller_support_full">Full controller</string>
+    <string name="controller_support_partial">Partial controller</string>
+    <string name="controller_support_none">Mouse &amp; keyboard</string>
+    <string name="input_hint_direct_touch">Direct touch</string>
     <string name="btn_check_updates">Check Updates</string>
     <string name="btn_check_again">Check Again</string>
     <string name="game_source_checking">Checking game source for updates…</string>

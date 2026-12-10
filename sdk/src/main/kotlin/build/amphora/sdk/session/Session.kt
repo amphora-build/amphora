@@ -240,6 +240,8 @@ public data class LaunchExtras(
     val redactedEnvKeys: Set<String> = emptySet(),
     /** Scoped registry entries applied to the prefix before Wine starts. */
     val registryEntries: List<LaunchRegistryEntry> = emptyList(),
+    /** When true, auto-enables the on-screen virtual gamepad at startup if no physical gamepad is connected. */
+    val preferVirtualGamepad: Boolean = false,
 ) {
     /** Defaults for [LaunchExtras]. */
     public companion object {

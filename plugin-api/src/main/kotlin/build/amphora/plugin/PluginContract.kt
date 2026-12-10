@@ -77,3 +77,33 @@ public object InstallAction {
     /** Drop the plugin's record of the task after the host deleted the game directory. */
     public const val FORGET: Int = 4
 }
+
+/** `compatTier` values on [SourceGame] (aligned with ARM64 / Steam Frame compatibility categories). */
+public object CompatTier {
+    /** Not rated or not reported by the source. */
+    public const val UNKNOWN: Int = 0
+
+    /** Explicitly unsupported on this platform (e.g. incompatible anti-cheat or DRM). */
+    public const val UNSUPPORTED: Int = 1
+
+    /** Playable with minor caveats or extra configuration. */
+    public const val PLAYABLE: Int = 2
+
+    /** Verified to work well out of the box on ARM64 / Proton. */
+    public const val VERIFIED: Int = 3
+}
+
+/** `controllerSupport` values on [SourceGame]. */
+public object ControllerSupport {
+    /** Not declared by the source. */
+    public const val UNKNOWN: Int = 0
+
+    /** Mouse / keyboard only (no native gamepad support declared). */
+    public const val NONE: Int = 1
+
+    /** Partial gamepad support (menus or launchers may need pointer or keyboard input). */
+    public const val PARTIAL: Int = 2
+
+    /** Full gamepad support out of the box. */
+    public const val FULL: Int = 3
+}

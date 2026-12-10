@@ -553,7 +553,7 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
             }
         }
         graph.pluginAction(graph.string(R.string.msg_install_started, title ?: game.sourceGameId)) {
-            host.install(pluginId, game.sourceGameId, variantId, verify = verify, title = title)
+            host.install(pluginId, game.sourceGameId, variantId, verify = verify, title = title, sourceGame = game)
         }
     }
 

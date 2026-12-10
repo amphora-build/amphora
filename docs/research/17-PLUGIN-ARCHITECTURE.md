@@ -455,6 +455,7 @@ v1.0 的 7 个方法全部由 **in-tree `:plugin-fixture`** 与 **独立仓库 `
   配合 `:sdk 0.3.0` 的 `launch(target, presentation, extras: LaunchExtras = LaunchExtras())`。
 - **`CLOUD_SYNC`（`capabilities |= 16`）**：`SyncResult syncSaves(in SyncRequest req, IFileBroker saves)`（同步或短任务）。**无状态冲突处理**（参考 Heroic `CloudSyncResult` 与 Playnite `OnGameStopped` 结束触发）：冲突时直接返回 `STATUS_CONFLICT` + 文件摘要，由宿主弹二选一后带 `resolution = KEEP_LOCAL | KEEP_REMOTE` 重调一次 `syncSaves()`，消灭有状态回调！限定根严格映射到 `PrefixInfo.userdata` 的标准子目录（`WinMyDocuments`/`WinAppData*`/`WinSavedGames`）与本游戏目录。
 - **`REDIST_HINTS`（`capabilities |= 64`）**：`List<RedistHint> getRedistHints(String sourceGameId)`，待 G4 `AddonManager` 落地时接入（宿主侧维护共享池，参考 Heroic `gog-redist`）。
+- **`SourceGame` 元数据只追加演进（2026-12-11）**：在 `SourceGame.aidl` 末尾只追加 `compatTier`（`CompatTier.UNKNOWN..VERIFIED`，对齐 ARM64 / Steam Frame 评级）、`compatNote`（可选简短说明/反作弊原因）、`controllerSupport`（`ControllerSupport.UNKNOWN..FULL`）与 `preferDirectTouch`（绝对指针/触屏直点提示，如 `extended.absolutemousecoordinates`），默认值分别为 `0`/`null`/`0`/`false`，与既有 1.0/1.1 插件双向兼容；`:plugin-host` 将其随安装持久化至 `ManagedGameRecord` 并在检查更新时刷新。
 
 ### 6.4 延后项与触发条件（不进 1.0，撞上真实痛点再做）
 

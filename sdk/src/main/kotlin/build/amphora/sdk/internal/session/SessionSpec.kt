@@ -36,6 +36,8 @@ internal data class SessionSpec(
     val hud: String = "off",
     /** Touch input mode: `direct` or `trackpad`. */
     val touchMode: String = "direct",
+    /** Auto-enable the on-screen virtual gamepad when starting with no physical gamepad connected. */
+    val preferVirtualGamepad: Boolean = false,
     /** Whether to SIGSTOP Wine game processes when the session goes to background. */
     val backgroundPause: Boolean = true,
     /** Cached PE icon PNG path for the game-first boot screen, if available. */

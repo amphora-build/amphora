@@ -1,6 +1,6 @@
 # :plugin-api public binary API (javap -public -constants), frozen for Protocol v1.0 (M6-Plugin P2). Do not edit by hand.
 # Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
-sha256:27ac530244c06d9c9905e986cb42ea69fcb8eb97efedbf77d190d43352fc6f2c
+sha256:5e621724456d9420b54ac35eed39019a8119c80b4bbf8da6a4491c08b171ed73
 public final class build.amphora.plugin.ArtworkKind {
   public static final build.amphora.plugin.ArtworkKind INSTANCE;
   public static final java.lang.String COVER = "cover";
@@ -32,6 +32,20 @@ public class build.amphora.plugin.CatalogPage implements android.os.Parcelable {
   public java.lang.String nextPageToken;
   public java.util.List<build.amphora.plugin.SourceGame> games;
   public static final android.os.Parcelable$Creator<build.amphora.plugin.CatalogPage> CREATOR;
+}
+public final class build.amphora.plugin.CompatTier {
+  public static final build.amphora.plugin.CompatTier INSTANCE;
+  public static final int PLAYABLE = 2;
+  public static final int UNKNOWN = 0;
+  public static final int UNSUPPORTED = 1;
+  public static final int VERIFIED = 3;
+}
+public final class build.amphora.plugin.ControllerSupport {
+  public static final build.amphora.plugin.ControllerSupport INSTANCE;
+  public static final int FULL = 3;
+  public static final int NONE = 1;
+  public static final int PARTIAL = 2;
+  public static final int UNKNOWN = 0;
 }
 public final class build.amphora.plugin.FileBroker {
   public build.amphora.plugin.FileBroker(build.amphora.plugin.IFileBroker);
@@ -429,10 +443,14 @@ public class build.amphora.plugin.PluginInfo implements android.os.Parcelable {
 }
 public class build.amphora.plugin.SourceGame implements android.os.Parcelable {
   public boolean owned;
+  public boolean preferDirectTouch;
   public build.amphora.plugin.SourceGame();
   public final void readFromParcel(android.os.Parcel);
   public final void writeToParcel(android.os.Parcel, int);
+  public int compatTier;
+  public int controllerSupport;
   public int describeContents();
+  public java.lang.String compatNote;
   public java.lang.String developer;
   public java.lang.String priceLabel;
   public java.lang.String sourceGameId;

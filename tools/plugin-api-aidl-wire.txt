@@ -1,7 +1,7 @@
 # :plugin-api ordered AIDL wire layout & base-class abstract methods, frozen for Protocol v1.0.
 # Transaction codes and structured Parcelable fields are strictly append-only (order matters).
 # Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
-sha256:f4d8f1c5e513b52a8e91a45ee5fe9621ba3cf3e7d2d82e60ff5e336ea70943ee
+sha256:6d173a80b5c11d0814a65da677a347bdd530f986269661352843ec8ce7dc9814
 parcelable CatalogFeed {
   #1 String id;
   #2 String label;
@@ -191,6 +191,10 @@ parcelable SourceGame {
   #10 @nullable String storeUrl;
   #11 boolean owned = true;
   #12 @nullable String priceLabel;
+  #13 int compatTier = 0;
+  #14 @nullable String compatNote;
+  #15 int controllerSupport = 0;
+  #16 boolean preferDirectTouch = false;
 }
 abstract-methods build.amphora.plugin.GameSourcePluginService {
   protected abstract build.amphora.plugin.PluginInfo onHandshake(int, build.amphora.plugin.HostInfo);

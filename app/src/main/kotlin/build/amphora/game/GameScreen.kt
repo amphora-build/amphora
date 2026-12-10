@@ -81,10 +81,13 @@ import build.amphora.R
 import build.amphora.library.GameArtwork
 import build.amphora.library.HeroSpecColumn
 import build.amphora.library.rememberGameArtwork
+import build.amphora.plugin.CompatTier
+import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugin.host.StoredLaunchTarget
 import build.amphora.plugins.InstallRow
+import build.amphora.plugins.SourceMetadataBadges
 import build.amphora.plugins.VariantAction
 import build.amphora.plugins.preferredVariant
 import build.amphora.plugins.variantAction
@@ -807,6 +810,18 @@ private fun SourcePanel(
         if (buildLabel != null) {
             KeyValueRow(stringResource(R.string.game_source_build), buildLabel, mono = true)
         }
+        val shownCompatTier =
+            remote?.compatTier?.takeIf { it != CompatTier.UNKNOWN } ?: record.compatTier
+        val shownCompatNote = remote?.compatNote ?: record.compatNote
+        val shownController =
+            remote?.controllerSupport?.takeIf { it != ControllerSupport.UNKNOWN } ?: record.controllerSupport
+        val shownDirectTouch = (remote?.preferDirectTouch == true) || record.preferDirectTouch
+        SourceMetadataBadges(
+            compatTier = shownCompatTier,
+            compatNote = shownCompatNote,
+            controllerSupport = shownController,
+            preferDirectTouch = shownDirectTouch,
+        )
         if (record.launchTargets.size > 1) {
             val activeIdx =
                 record.selectedLaunchIndex.takeIf { it in record.launchTargets.indices }

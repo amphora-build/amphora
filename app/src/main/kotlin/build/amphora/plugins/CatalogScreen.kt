@@ -75,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.plugin.CompatTier
 import build.amphora.plugin.SourceGame
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.HandshakeResult
@@ -800,6 +801,12 @@ private fun StoreGameCard(
                         .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
                 )
             }
+            if (!unsupported && game.compatTier != CompatTier.UNKNOWN) {
+                CompatCardBadge(
+                    compatTier = game.compatTier,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
+            }
             if (activeInstall != null) {
                 ProgressTrack(
                     activeInstall.fraction,
@@ -949,6 +956,16 @@ private fun GameDetailSheetContent(
                         Readout("Steam AppID", shown!!.steamAppId.toString())
                     }
                 }
+            }
+
+            shown?.let { s ->
+                SourceMetadataBadges(
+                    compatTier = s.compatTier,
+                    compatNote = s.compatNote,
+                    controllerSupport = s.controllerSupport,
+                    preferDirectTouch = s.preferDirectTouch,
+                    showNote = s.unsupportedReason == null,
+                )
             }
 
             shown?.summary?.takeIf { it.isNotBlank() }?.let { summary ->

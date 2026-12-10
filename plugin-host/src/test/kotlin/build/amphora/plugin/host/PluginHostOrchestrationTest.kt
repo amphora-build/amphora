@@ -2,6 +2,8 @@ package build.amphora.plugin.host
 
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogPage
+import build.amphora.plugin.CompatTier
+import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallProgress
 import build.amphora.plugin.InstallState
@@ -718,4 +720,45 @@ class PluginHostOrchestrationTest {
             f.connector.binds.count { it == pkgB },
         )
     }
+
+    @Test
+    fun `install persists source compat and controller metadata and updateGameMetadata refreshes it`() =
+        runBlocking<Unit> {
+            val f = enabledFixture()
+            val source =
+                SourceGame().apply {
+                    sourceGameId = "game-meta"
+                    title = "Strategy Game"
+                    compatTier = CompatTier.VERIFIED
+                    compatNote = "ARM64 Verified"
+                    controllerSupport = ControllerSupport.NONE
+                    preferDirectTouch = true
+                }
+            val active = f.host.install(PLUGIN_ID, "game-meta", "win", sourceGame = source)
+            File(active.gameDir, "game.exe").writeText("mz")
+            f.plugin.finish(active.installId, exeRel = "game.exe")
+            val gameId = f.awaitStatus(active.installId, InstallState.STATUS_DONE).gameId!!
+
+            val managed = f.host.managedGames.value[gameId]!!
+            assertEquals(CompatTier.VERIFIED, managed.compatTier)
+            assertEquals("ARM64 Verified", managed.compatNote)
+            assertEquals(ControllerSupport.NONE, managed.controllerSupport)
+            assertTrue(managed.preferDirectTouch)
+
+            f.host.updateGameMetadata(
+                gameId,
+                SourceGame().apply {
+                    sourceGameId = "game-meta"
+                    compatTier = CompatTier.PLAYABLE
+                    compatNote = "Needs touch menu"
+                    controllerSupport = ControllerSupport.PARTIAL
+                    preferDirectTouch = true
+                },
+            )
+            val refreshed = f.store.readGames()[gameId]!!
+            assertEquals(CompatTier.PLAYABLE, refreshed.compatTier)
+            assertEquals("Needs touch menu", refreshed.compatNote)
+            assertEquals(ControllerSupport.PARTIAL, refreshed.controllerSupport)
+            assertTrue(refreshed.preferDirectTouch)
+        }
 }

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
 import build.amphora.plugin.Capability
+import build.amphora.plugin.CompatTier
+import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.HostInfo
 import build.amphora.plugin.IGameSourcePlugin
 import build.amphora.plugin.InstallAction
@@ -17,6 +19,7 @@ import build.amphora.plugin.PluginContract
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
 import build.amphora.plugin.PluginInfo
+import build.amphora.plugin.SourceGame
 import build.amphora.plugin.host.internal.AndroidPluginConnector
 import build.amphora.plugin.host.internal.AndroidPluginPackages
 import build.amphora.plugin.host.internal.HostEnvironment
@@ -303,6 +306,7 @@ public class PluginHost internal constructor(
         allowMetered: Boolean = false,
         gamesRoot: File? = null,
         title: String? = null,
+        sourceGame: SourceGame? = null,
     ): ActiveInstall = installLock(pluginId, sourceGameId).withLock {
         ensureLoaded()
         _installs.value.firstOrNull { it.pluginId == pluginId && it.sourceGameId == sourceGameId && !it.isTerminal }
@@ -343,16 +347,24 @@ public class PluginHost internal constructor(
                 callback.close()
                 throw e
             }
+        val effectiveTitle = (title ?: sourceGame?.title)?.trim()?.ifEmpty { null }
         val record =
             InstallRecord(
-                installId,
-                pluginId,
-                sourceGameId,
-                variantId,
-                managed?.buildToken,
-                gameDir.path,
-                env.clock(),
-                title?.trim()?.ifEmpty { null },
+                installId = installId,
+                pluginId = pluginId,
+                sourceGameId = sourceGameId,
+                variantId = variantId,
+                installedToken = managed?.buildToken,
+                gameDir = gameDir.path,
+                startedAt = env.clock(),
+                title = effectiveTitle,
+                compatTier = sanitizeCompatTier(sourceGame?.compatTier ?: managed?.compatTier ?: CompatTier.UNKNOWN),
+                compatNote = sanitizeCompatNote(sourceGame?.compatNote ?: managed?.compatNote),
+                controllerSupport =
+                sanitizeControllerSupport(
+                    sourceGame?.controllerSupport ?: managed?.controllerSupport ?: ControllerSupport.UNKNOWN,
+                ),
+                preferDirectTouch = sourceGame?.preferDirectTouch ?: managed?.preferDirectTouch ?: false,
             )
         val duplicate =
             mutex.withLock {
@@ -496,6 +508,34 @@ public class PluginHost internal constructor(
             val existing = _managedGames.value[gameId] ?: return
             if (index !in existing.launchTargets.indices || existing.selectedLaunchIndex == index) return
             val updated = _managedGames.value + (gameId to existing.copy(selectedLaunchIndex = index))
+            withContext(io) { store.writeGames(updated) }
+            _managedGames.value = updated
+        }
+    }
+
+    /**
+     * Refreshes cached compatibility and input hints for [gameId] from a fresh [SourceGame]
+     * (e.g. after checking for updates in the game details screen). No-op if [gameId] is not
+     * managed or nothing changed.
+     */
+    public suspend fun updateGameMetadata(gameId: String, sourceGame: SourceGame) {
+        ensureLoaded()
+        val tier = sanitizeCompatTier(sourceGame.compatTier)
+        val note = sanitizeCompatNote(sourceGame.compatNote)
+        val controller = sanitizeControllerSupport(sourceGame.controllerSupport)
+        val directTouch = sourceGame.preferDirectTouch
+        mutex.withLock {
+            val existing = _managedGames.value[gameId] ?: return
+            val next =
+                existing.copy(
+                    compatTier = if (tier != CompatTier.UNKNOWN) tier else existing.compatTier,
+                    compatNote = note ?: existing.compatNote,
+                    controllerSupport =
+                    if (controller != ControllerSupport.UNKNOWN) controller else existing.controllerSupport,
+                    preferDirectTouch = directTouch || existing.preferDirectTouch,
+                )
+            if (next == existing) return
+            val updated = _managedGames.value + (gameId to next)
             withContext(io) { store.writeGames(updated) }
             _managedGames.value = updated
         }
@@ -1063,6 +1103,16 @@ public class PluginHost internal constructor(
                 gameDir = record.gameDir,
                 launchTargets = registered.launchTargets,
                 selectedLaunchIndex = preservedIndex,
+                compatTier =
+                record.compatTier.takeIf { it != CompatTier.UNKNOWN }
+                    ?: previous?.compatTier
+                    ?: CompatTier.UNKNOWN,
+                compatNote = record.compatNote ?: previous?.compatNote,
+                controllerSupport =
+                record.controllerSupport.takeIf { it != ControllerSupport.UNKNOWN }
+                    ?: previous?.controllerSupport
+                    ?: ControllerSupport.UNKNOWN,
+                preferDirectTouch = record.preferDirectTouch || (previous?.preferDirectTouch == true),
             )
         val committed =
             mutex.withLock {
@@ -1259,8 +1309,18 @@ public class PluginHost internal constructor(
         private val VALID_LAUNCH_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         private const val MAX_LAUNCH_ENV_ENTRIES = 64
         private const val MAX_LAUNCH_ENV_VALUE_CHARS = 32 * 1024
+        private const val MAX_COMPAT_NOTE_CHARS = 240
         private const val CASEFOLD_TIMEOUT_MS = 2_000L
         private val CHATTR_BIN = File("/system/bin/chattr")
+
+        private fun sanitizeCompatTier(raw: Int): Int =
+            if (raw in CompatTier.UNKNOWN..CompatTier.VERIFIED) raw else CompatTier.UNKNOWN
+
+        private fun sanitizeControllerSupport(raw: Int): Int =
+            if (raw in ControllerSupport.UNKNOWN..ControllerSupport.FULL) raw else ControllerSupport.UNKNOWN
+
+        private fun sanitizeCompatNote(raw: String?): String? =
+            raw?.trim()?.replace('\u0000', ' ')?.take(MAX_COMPAT_NOTE_CHARS)?.ifEmpty { null }
 
         private fun tryEnableCasefoldDir(dir: File) {
             if (!dir.isDirectory || !CHATTR_BIN.canExecute()) return

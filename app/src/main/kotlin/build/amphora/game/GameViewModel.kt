@@ -387,6 +387,9 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             try {
                 val pluginSession = graph.plugins.connect(record.pluginId)
                 val remote = pluginSession?.getGame(record.sourceGameId)
+                if (remote != null) {
+                    graph.plugins.updateGameMetadata(id, remote)
+                }
                 _sourceUpdate.value =
                     when {
                         pluginSession == null ->
@@ -410,6 +413,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             graph.messages.show(graph.string(R.string.msg_update_blocked_running, title), Message.Tone.Warn)
             return
         }
+        val remote = (_sourceUpdate.value as? SourceUpdateState.Loaded)?.remote
         graph.pluginAction(graph.string(R.string.msg_install_started, title)) {
             graph.plugins.install(
                 pluginId = record.pluginId,
@@ -417,6 +421,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 variantId = variantId,
                 verify = verify,
                 title = title,
+                sourceGame = remote,
             )
         }
     }

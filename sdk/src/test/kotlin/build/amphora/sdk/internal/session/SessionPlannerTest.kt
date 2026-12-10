@@ -543,6 +543,20 @@ class SessionPlannerTest {
         }) { SCREEN }
     }
 
+    @Test
+    fun `preferVirtualGamepad propagates from LaunchExtras to SessionSpec`() = runTest {
+        val g = game()
+        val plan = planner().plan(
+            LaunchTarget.Play(g),
+            runtime,
+            now = NOW,
+            extras = LaunchExtras(preferVirtualGamepad = true),
+        )
+        assertTrue(plan.spec.preferVirtualGamepad)
+        val defaultPlan = planner().plan(LaunchTarget.Play(g), runtime, now = NOW)
+        assertFalse(defaultPlan.spec.preferVirtualGamepad)
+    }
+
     private fun game(
         title: String = "Hollow Knight",
         exe: File = File(gameDir, "Game.exe").apply { if (!exists()) writeText("MZ") },

@@ -1,6 +1,6 @@
 # 13 · 设置目录（图形与兼容）
 
-> 状态：已按 `SettingsCatalog.kt` 落地并随里程碑同步（2026-12-01）。落实 [`12`](12-REWRITE-DESIGN.md) 的 D6：App 里要有详细的图形与兼容设置，每项有分组、说明、默认值和理由；默认配置保证开箱体验。
+> 状态：已按 `SettingsCatalog.kt` 落地并随里程碑同步（2026-12-11）。落实 [`12`](12-REWRITE-DESIGN.md) 的 D6：App 里要有详细的图形与兼容设置，每项有分组、说明、默认值和理由；默认配置保证开箱体验。
 > 默认值以 12 的 D12（Proton Experimental tag）、D13（薄前缀）、D14（出画）、D16（Android fsync）为前提；覆盖层级已定（D15）。标"待验证"的默认值要在对应里程碑用数据定。
 
 ## 1. 原则
@@ -58,10 +58,10 @@ data class SettingSpec<T>(
 
 | 设置 | 选项 | 默认 | 默认值理由 | 范围 | 落到 |
 |---|---|---|---|---|---|
-| 帧率 | 跟随屏幕 / 跟随游戏 / 不限 / 30、45、60、90、120 | 跟随屏幕 | SurfaceFlinger 只锁存整帧，开不开垂直同步都不撕裂；跟随屏幕不会渲染看不到的帧，省电、少发热、节奏稳。"不限"只用于跑分，多出的帧会被丢掉 | 全 / 游 | `WINE_ANDROID_FRAME_RATE`（`screen` / `game` / `unlimited` / 数字），驱动的交换链据此决定每帧都显示还是只显示最新一帧，数字再把 present 间隔拉到 1/N 秒（12 §3.1）；数字时另设 `DXVK_FRAME_RATE`（DXVK 与 vkd3d-proton 的限帧器）；宿主按层 `setFrameRate`：数字时投这个数，否则投屏幕最高刷新率（系统的"最高刷新率"设置会再压一道） |
-| 游戏看到的分辨率 | 1280×720 / 1600×900 / 1920×1080 / 1920×1200 / 按屏幕比例 / 自定义 | 1280×720 | 旧仓库的默认，7xx 到 8xx 性能跨度大，720p 是稳妥的起点；放大由 HWC 做，不花 GPU；性能有余的机器按游戏调高（含 16:10 平板常用 1920×1200）。M3 用实测帧率复核 | 全 / 游 | Wine 显示模式列表 |
+| 帧率 | 跟随屏幕 / 跟随游戏 / 不限 / 30、45、60、90、120 | 跟随屏幕（系统 `GAME_MODE_BATTERY` 下 Layer-1 默认软化至 60） | SurfaceFlinger 只锁存整帧，开不开垂直同步都不撕裂；跟随屏幕不会渲染看不到的帧，省电、少发热、节奏稳。"不限"只用于跑分，多出的帧会被丢掉；Android 13+ 系统切换至省电游戏模式时仅在未显式覆写（`ValueSource.Default`）时自动收敛到 60 档与 2 编译线程，严格遵守 D15 不覆盖用户设置 | 全 / 游 | `WINE_ANDROID_FRAME_RATE`（`screen` / `game` / `unlimited` / 数字）、`WINE_ANDROID_DISPLAY_HZ`（向游戏报告真实或目标刷新率）、`DXVK_FRAME_RATE` 与 `VKD3D_FRAME_RATE`（数字时同步下发 DXVK 与 vkd3d-proton 限帧器）；宿主按层 `setFrameRate`：数字时投这个数，否则投屏幕最高刷新率（且保持 ≥59 Hz 避开 LTPO 误降频） |
+| 游戏看到的分辨率 | 1280×720 / 1600×900 / 1920×1080 / 1920×1200 / 按屏幕比例 / 自定义 | 1280×720 | 旧仓库的默认，7xx 到 8xx 性能跨度大，720p 是稳妥的起点；放大由 HWC 做，不花 GPU；性能有余的机器按游戏调高（含 16:10 平板常用 1920×1200）。M3 用实测帧率复核 | 全 / 游 | Wine 显示模式列表（`wineandroid.drv` 与虚拟桌面暴露标准分辨率列表与实时刷新率） |
 | 缩放 | 等比（留黑边）/ 拉伸 / 整数倍 | 等比 | 不变形；缩放走层几何，HWC 完成 | 全 / 游 | 宿主层几何 |
-| 性能浮层 | 关 / 帧率 / 详细 | 关 | 默认不遮挡画面。"帧率"由宿主按真实上屏帧计数（12 §3.1 的事务统计），所有 API 都有；"详细"再加 CPU、GPU 负载、内存、温度（旧仓库宿主浮层的内容），D3D9–11 另开 DXVK HUD | 全 / 游 | 宿主浮层；`DXVK_HUD` |
+| 性能浮层 | 关 / 迷你 / 帧率 / 详细 | 关 | 默认不遮挡画面。"迷你"/"帧率"由宿主按真实上屏帧计数（12 §3.1 的事务统计），所有 API 都有；"详细"再加帧时间曲线、内存与温度，D3D9–11 另开 DXVK HUD；仅当系统热状态进入 `MODERATE` / `SEVERE+` 时在条/图浮层额外显示 `WARM` / `THROTTLE` 预警 | 全 / 游 | 宿主浮层（`SessionHudOverlay` + `SessionPerformance`）；`DXVK_HUD` |
 | Windows 缩放（DPI） | 100% / 125% / 150%（高级） | 100%（96 DPI） | 游戏基本不看 DPI；非 96 时不少老程序界面错位。放大交给宿主缩放 | 全 / 游 | 注册表 `LogPixels` |
 
 ### 3.2 Direct3D（DXVK / vkd3d-proton）
@@ -72,7 +72,7 @@ data class SettingSpec<T>(
 | D3D8 实现 | DXVK / WineD3D | DXVK | Proton 默认把 D3D8 交给 WineD3D（`dxvkd3d8` 修正才用 DXVK）；我们这里 WineD3D 要多走一层 Zink，Y700 Turnip 上 64/32 位 DX8 经 DXVK 已全部验证通过 | 全 / 游 | DLL 覆盖 `d3d8` |
 | 着色器编译线程数（高级） | 4（均衡）/ 2（低温）/ 6 / 自动（DXVK 默认） | 4（均衡） | 在 8 核移动 SoC 上，DXVK 默认会开 9 个编译线程打满全部核心（FFXIV 冷缓存实测 696% CPU），引发温控降频并饿死渲染与音频线程；默认限 4 线程通过 `DXVK_CONFIG` 注入（不屏蔽游戏目录自带 `dxvk.conf`），显著降低 CPU 争抢与温升 | 全 / 游 | `DXVK_CONFIG`: `dxvk.numCompilerThreads` |
 | 各向异性过滤 | 游戏决定 / 2× / 4× / 8× / 16× | 游戏决定 | 强制高倍数在移动 GPU 上吃带宽；需要时按游戏开 | 全 / 游 | `d3d9.samplerAnisotropy`、`d3d11.samplerAnisotropy` |
-| 最大帧延迟（高级） | 自动 / 1 / 2 / 3 | 自动 | 由 DXVK 按交换链决定；1 降低输入延迟但可能掉帧 | 游 | `dxgi.maxFrameLatency`、`d3d9.maxFrameLatency` |
+| 最大帧延迟（高级） | 自动 / 1 / 2 / 3 | 自动 | 由 DXVK / vkd3d-proton 按交换链与 `VK_KHR_present_wait` 决定；1 降低输入延迟但可能掉帧 | 游 | `dxgi.maxFrameLatency`、`d3d9.maxFrameLatency`、`VKD3D_SWAPCHAIN_LATENCY_FRAMES` |
 | 向游戏报告的显卡（高级） | 真实（Qualcomm Adreno）/ AMD / NVIDIA | 真实 | 伪装成 NVIDIA 会让游戏走 NVAPI / DLSS 路径，伪装成 AMD 会走厂商专用路径；只给拒绝未知厂商的游戏按游戏伪装 | 游 | `dxgi.customVendorId` / `customDeviceId` |
 | 报告的显存（高级） | 自动 / 2 / 4 / 6 / 8 GB | 自动 | Y700（14.80 GB RAM）实测 Turnip 26.3.1 上报 `Heap 0: 11.9 GiB`（GravityMark 读到 `11.10 GB`）并启用 `VK_EXT_memory_budget`，FFXIV 运行时 DXVK 动态追踪 Android 实时预算（约 5.0–5.4 GB）；默认「自动」安全可用，个别过度分配的游戏按游戏下调上限 | 游 | `dxgi.maxDeviceMemory`、`dxgi.maxSharedMemory` |
 | D3D12 特性级别（高级） | 自动 / 11_0 / 12_0 / 12_1 / 12_2 | 自动（真的不设） | vkd3d-proton 按设备能力报告；个别游戏在高级别下出错时按游戏降（Proton 也这样做）。旧仓库的"自动"其实固定成 12_1（§6.2） | 游 | `VKD3D_FEATURE_LEVEL` |
@@ -110,11 +110,15 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 | Windows 版本 | Windows 10 / 7 / XP | Windows 10 | 和 Proton 一致；老游戏个别需要 XP / 7。会话准备前缀时对比 `<prefix>/.amphora/winver` 标记，仅在版本变化或重建后无界面执行 `winecfg.exe /v <ver>` + `wineserver -w`，默认不变时零开销 | 游 | 前缀注册表（`winecfg /v` + `.amphora/winver`） |
 | Windows 语言（区域） | 自动 / 日语 / 简体中文 / 繁体中文 / 英语 | 自动：跟随系统语言，不在列表里的用英语 | 决定老游戏 ANSI 文本的代码页和字体替换，日文、中文老游戏乱码多半是它。Android 上 Wine 的 `ntdll/unix/env.c` 直接读 `LC_ALL` / `LANG`（绕过 Bionic `setlocale` 恒返 `C.UTF-8`），Wine 启动时自动据此更新 PEB 代码页、注册表和字体链接，SDK 不写注册表 | 全 / 游 | `LC_ALL`、`LANG` |
 | 同步方式（高级） | 自动 / wineserver | 自动 | 自动开启原生 Proton 11 Android fsync（`memfd_create` + 净室无锁位图多路等待表，D16）：绕过被 Android app seccomp 杀掉的 `futex_waitv`，零跨进程互斥锁、零 `eventfd` 消耗、无竞争 0 系统调用；FFXIV 实测 `wineserver` CPU 从 42.8% 降至 0–3.8%、120 秒分数翻倍。选 wineserver 可强制退回服务端同步排错 | 全 / 游 | `WINEFSYNC`、`PROTON_NO_FSYNC` |
-| 大地址感知（高级） | 自动 / 强制开 | 自动 | 只给 32 位、内存吃紧会崩的游戏强制开（Proton 的 `forcelgadd`） | 游 | `WINE_LARGE_ADDRESS_AWARE` |
+| 大地址感知（高级） | 强制开 / 自动 / 关 | 强制开 | 对齐 Valve Proton 默认（`forcelgadd`），防止 32 位游戏 2 GB 地址空间耗尽崩溃；仅对不兼容 >2 GB 指针的老游戏切关（`noforcelgadd`） | 游 | `WINE_LARGE_ADDRESS_AWARE` |
 | 堆调试开关（高级） | 延迟释放、清零分配、自顶向下 | 全关 | 只给有内存使用错误的游戏开（Proton 的 `heapdelayfree` / `heapzeromemory` / `heaptopdown`） | 游 | `WINE_HEAP_DELAY_FREE` 等 |
 | 隐藏 D3D11 / D3D10（高级） | 开 / 关 | 关 | 让游戏退回 D3D9 路径（Proton 的 `nod3d11` / `nod3d10`） | 游 | DLL 覆盖 |
 | DLL 覆盖（高级） | 列表 | 由 Recipe 生成 | 逃生口；改了会在生效配置页标出 | 游 | `WINEDLLOVERRIDES` |
 | 启动参数 / 环境变量（高级） | 文本 | 空 | 逃生口 | 游 | 命令行 / 环境 |
+| 后台暂停（`wine.backgroundPause`） | 开 / 关 | 开 | 切后台或息屏 1.5 秒后向 Wine 游戏进程树发 `SIGSTOP` 冻结、返回前台立即 `SIGCONT` 恢复，待机功耗近零；需后台挂机/联网保活的游戏可关 | 全 / 游 | 宿主会话（`SessionHost` 进程树暂停控制） |
+| CPU 核心拓扑（`wine.cpuTopology`）（高级） | 自动 / 性能核（`p`）/ 4 / 6 / 8 | 自动 | 限制暴露给游戏的逻辑核数（优先大核/超大核），兼容在 8+ 异构移动核上卡顿或崩溃的老游戏 | 游 | `WINE_CPU_TOPOLOGY` |
+
+注：以下底座能力默认无感生效、不设开关——Android `TZ` 绕过 `/usr/share/zoneinfo` 直查注册表时区、Wine `inotify` 文件变更监听、Android↔Windows 双向 UTF-16 `memfd` 剪贴板、新建前缀 `drive_c`/`userdata` 与插件游戏目录内核 `FS_CASEFOLD_FL`、以及按需官方运行库安装器 `sdk.redist`（含微软官方 `d3dcompiler_47` CAB、VC++、DirectX 等）。
 
 ### 3.6 音频与输入
 
@@ -150,13 +154,14 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 
 | 不给选的 | 原因 |
 |---|---|
-| DXVK async / gplasync | Turnip 支持 GPL（`graphicsPipelineLibrary` + `IndependentInterpolationDecoration`），DXVK 用快速链接编译管线，本来就不卡；gplasync 会在 GPL 之前截走新管线，在 Turnip 上反而用不上 GPL，还会跳过绘制造成画面错误（Cursor 对话结论） |
+| DXVK async / gplasync | Y700 Turnip 26.3.1 实机日志已证实完整支持 GPL（`VK_EXT_graphics_pipeline_library=1`、`VK_KHR_pipeline_library=1`、`VK_KHR_present_wait=1`、`Graphics pipeline libraries supported`），官方 DXVK 3.1.1 在加载期异步编译、绘制期微秒级 fast-link；`gplasync` 会在 GPL 之前截走管线并跳过 draw call 造成画面残缺且偏离 Proton tag；非 Adreno 驱动缺 GPL 时由 Fossilize 云着色器池（`-wrapper` 桶）+ 持久化 `VkPipelineCache` 无损兜底 |
 | DXVK 版本 / Wine 版本 / 驱动版本切换 | 一套配方一套组合（D1）。换版本是换 Recipe，不是设置项 |
-| GPU 驱动（Turnip / 高通系统驱动） | 只用 Turnip（D4），runtime 里自带，引擎每次启动都让 Wine 打开它（`WINE_ANDROID_VULKAN_HAL`）。原来留过一个开发者对比开关，2026-11-22 去掉：32 位程序在系统驱动上映射不了 Vulkan 内存，DXVK 的 D3D8 / D3D9 在它上面画不出固定功能管线，留着也只有一半能比；M3 前半段在系统驱动上测到的数字记在 TRACKING 里 |
+| GPU 驱动（Turnip / 高通系统驱动 / Wrapper） | 保持“零手动驱动下拉框”的 Prettier 哲学（D4）：Adreno 7xx/8xx 由 `VulkanDriverRouter` 自动走内置 Turnip，非高通 GPU 自动走内置 `wrapper-bionic` 并隔离 `-wrapper` 云端池；高通系统驱动早已移除（32 位内存映射与 DX8/9 固定功能管线不可用） |
 | Box64 / 其他翻译器 | D5：只做 FEX，不留接口。Box64 的 32 位 `wowbox64.dll` 也不做（12 §3.5） |
 | DirectDraw / D3D1–7 替代转译器（d7vk / DxWrapper / cnc-ddraw） | WineD3D → Zink 已覆盖 DX1–7（Y700 Turnip 实测 64/32 位 DX7 达 5,483 / 4,762 fps），与 Proton 同为 Wine 内置路径，不额外打包 32 位 wrapper；`d3d.ddraw` 已于 2026-12-05 删除 |
 | 音频后端（PulseAudio / ALSA 切换） | 只用 Wine 原生 `wineaaudio.drv`（AAudio 回调模式），不跑常驻 daemon、不带第三方音频 `.so`，符合 D1 |
-| Mali / Xclipse 相关选项 | D4 只支持 Adreno 7xx/8xx |
+| 手动 ADPF / 频率锁开关 | AOSP `PerformanceHintManager` 强制校验同 TGID，`:wine` 宿主进程无法将子进程 `game.exe` 线程纳入 HintSession，上报含 VSync 休眠的帧间隔反而诱发错误拉频；改为进程无感 `GameManager.setGameState`（加载/游玩/暂停）+ `PowerManager` 热状态/裕度监测与 `GAME_MODE_BATTERY` 联动 |
+| NPU 超分 / 自研 DLSS / FSR 4 / 大画质滤镜菜单 | 游戏原生 FSR 2/3 直接可用；NPU / ANF / FSR 4 存在拷贝开销、格式与维护成本，等待上游 Turnip `VK_KHR_cooperative_matrix` + Proton 直接承接，不自研截胡 |
 | `DXVK_STATE_CACHE_PATH` | DXVK 3.x 已没有这个状态缓存，设置了也不生效 |
 
 ## 5. 待定

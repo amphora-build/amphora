@@ -35,6 +35,10 @@ internal data class InstallRecord(
     val gameDir: String,
     val startedAt: Long,
     val title: String? = null,
+    val compatTier: Int = 0,
+    val compatNote: String? = null,
+    val controllerSupport: Int = 0,
+    val preferDirectTouch: Boolean = false,
 )
 
 @Serializable

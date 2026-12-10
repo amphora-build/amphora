@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.host.PluginHost
 import build.amphora.plugin.host.PreparedPluginLaunch
@@ -30,6 +31,7 @@ import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.engine.RedistPackage
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchPresentation
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
@@ -423,10 +425,25 @@ class Launcher(
                 } else {
                     null
                 }
+            val preferVirtualGamepad =
+                (target as? LaunchTarget.Play)?.let { play ->
+                    val record = plugins().managedGames.value[play.game.id]
+                    record != null &&
+                        record.controllerSupport == ControllerSupport.FULL &&
+                        !record.preferDirectTouch
+                } ?: false
+            val launchExtras =
+                when {
+                    prepared != null -> prepared.extras.copy(
+                        preferVirtualGamepad = prepared.extras.preferVirtualGamepad || preferVirtualGamepad,
+                    )
+                    preferVirtualGamepad -> LaunchExtras(preferVirtualGamepad = true)
+                    else -> null
+                }
             val result =
                 try {
-                    if (prepared != null) {
-                        sdk.sessions.launch(target, presentation, prepared.extras)
+                    if (launchExtras != null) {
+                        sdk.sessions.launch(target, presentation, launchExtras)
                     } else {
                         sdk.sessions.launch(target, presentation)
                     }

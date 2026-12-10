@@ -23,4 +23,12 @@ parcelable SourceGame {
     boolean owned = true;
     /** Optional localized store price label (e.g. "USD 19.99") shown on browse/search cards. */
     @nullable String priceLabel;
+    /** Optional ARM64 / mobile compatibility tier (`CompatTier.*`); 0 = unknown. */
+    int compatTier = 0;
+    /** Optional short human-readable compatibility note (e.g. Steam Frame rating detail or caveat). */
+    @nullable String compatNote;
+    /** Optional controller support level (`ControllerSupport.*`); 0 = unknown. */
+    int controllerSupport = 0;
+    /** True when the game expects direct/absolute pointer input (e.g. card, strategy, mouse-driven). */
+    boolean preferDirectTouch = false;
 }
