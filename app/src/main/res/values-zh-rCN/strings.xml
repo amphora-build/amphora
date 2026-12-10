@@ -94,6 +94,7 @@
     <string name="library_tools_ready">不用添加，直接运行</string>
     <string name="library_tools_need_runtime">装好运行时后可用</string>
     <string name="library_never_played">还没玩过</string>
+    <string name="library_source_local">本地</string>
     <string name="library_open_game">打开 %1$s</string>
     <string name="pill_running">运行中</string>
     <string name="pill_live">实时</string>

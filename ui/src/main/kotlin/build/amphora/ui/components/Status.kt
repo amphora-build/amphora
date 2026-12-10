@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
@@ -112,6 +113,7 @@ public fun Tag(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.Ne
         style = Amphora.type.monoSmall,
         color = if (filled) colors.onAccent else fg,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier =
         modifier
             .clip(shape)

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -148,9 +149,24 @@ fun LibraryScreen(
     val ui by model.state.collectAsStateWithLifecycle()
     val mono by model.mono.collectAsStateWithLifecycle()
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
+    val managedGames by graph.plugins.managedGames.collectAsStateWithLifecycle()
     val activeInstalls by graph.plugins.installs.collectAsStateWithLifecycle()
     val enabledPlugins = remember(plugins) { plugins.filter { it.trust == TrustStatus.Enabled } }
     val pluginNames = remember(plugins) { plugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } } }
+    val localSourceLabel = stringResource(R.string.library_source_local)
+    val sourceOf: (String) -> GameSourceBadge = remember(managedGames, pluginNames, localSourceLabel) {
+        { gameId ->
+            val record = managedGames[gameId]
+            if (record != null) {
+                GameSourceBadge(
+                    label = pluginNames[record.pluginId] ?: record.pluginId,
+                    fromPlugin = true,
+                )
+            } else {
+                GameSourceBadge(label = localSourceLabel, fromPlugin = false)
+            }
+        }
+    }
     val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
@@ -421,6 +437,7 @@ fun LibraryScreen(
                     item(key = "hero:${spotlight.id}", contentType = "hero") {
                         HeroGameCard(
                             game = spotlight,
+                            source = sourceOf(spotlight.id),
                             artwork = heroArtwork ?: GameArtwork(),
                             resolved = ui.heroSettings,
                             prefix = ui.heroPrefix,
@@ -464,6 +481,7 @@ fun LibraryScreen(
                         }, contentType = "games", spacing = 16.dp) { game ->
                             GameCard(
                                 game = game,
+                                source = sourceOf(game.id),
                                 running = ui.liveGameId == game.id,
                                 onOpen = { onOpenGame(game.id) },
                             )
@@ -743,9 +761,12 @@ private fun playTotal(games: List<Game>): String {
     }
 }
 
+private data class GameSourceBadge(val label: String, val fromPlugin: Boolean)
+
 @Composable
 private fun HeroGameCard(
     game: Game,
+    source: GameSourceBadge,
     artwork: GameArtwork,
     resolved: ResolvedSettings?,
     prefix: PrefixInfo?,
@@ -821,6 +842,10 @@ private fun HeroGameCard(
                         ).uppercase(),
                         style = Amphora.type.overline,
                         color = if (running) colors.ok else colors.textMuted,
+                    )
+                    Tag(
+                        text = source.label,
+                        tone = if (source.fromPlugin) Tone.Accent else Tone.Neutral,
                     )
                 }
                 Spacer(Modifier.height(if (wide) 10.dp else 6.dp))
@@ -1118,7 +1143,7 @@ private fun formatHeroPlaytime(seconds: Long): String {
 }
 
 @Composable
-private fun GameCard(game: Game, running: Boolean, onOpen: () -> Unit) {
+private fun GameCard(game: Game, source: GameSourceBadge, running: Boolean, onOpen: () -> Unit) {
     val colors = Amphora.colors
     val now by rememberNow(periodMillis = 60_000)
     val openLabel = stringResource(R.string.library_open_game, game.title)
@@ -1164,6 +1189,17 @@ private fun GameCard(game: Game, running: Boolean, onOpen: () -> Unit) {
                         .background(colors.canvas.copy(alpha = 0.65f), CircleShape),
                 )
             }
+            val sourceTagShape = RoundedCornerShape(5.dp)
+            Tag(
+                text = source.label,
+                tone = if (source.fromPlugin) Tone.Accent else Tone.Neutral,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .widthIn(max = 136.dp)
+                    .background(colors.canvas.copy(alpha = 0.76f), sourceTagShape)
+                    .border(1.dp, colors.hairline, sourceTagShape),
+            )
         }
         Column(
             modifier = Modifier

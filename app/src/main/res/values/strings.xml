@@ -100,6 +100,7 @@
     <string name="library_tools_ready">Ready to launch directly</string>
     <string name="library_tools_need_runtime">Available after runtime install</string>
     <string name="library_never_played">Never played</string>
+    <string name="library_source_local">Local</string>
     <string name="library_open_game">Open %1$s</string>
     <string name="pill_running">Running</string>
     <string name="pill_live">Live</string>
