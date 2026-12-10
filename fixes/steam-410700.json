@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 410700
+  },
+  "values": {
+    "wine.largeAddressAware": "off",
+    "wine.sync": "wineserver"
+  },
+  "reason": "System Shock: Classic: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility; Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

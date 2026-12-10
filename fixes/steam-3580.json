@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3580
+  },
+  "values": {
+    "wine.args": "-changedir"
+  },
+  "reason": "The Wizard's Pen™: SteamPlay 891390: launch argument -changedir",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

@@ -195,7 +195,15 @@ PROTON_COMPAT_FLAG_MAP: dict[str, tuple[str, str, str, str]] = {
         "FNA3D_FORCE_DRIVER=D3D11",
         "Proton fnad3d11: force FNA3D to use the D3D11 backend",
     ),
+    "nowritewatch": (
+        "valve-env",
+        "wine.env",
+        "WINE_DISABLE_WRITE_WATCH=1",
+        "Proton nowritewatch: disable Wine write watches",
+    ),
 }
+
+PORTABLE_STEAMPLAY_ENV_PREFIXES = ("DXVK_", "VKD3D_", "PROTON_", "WINE_", "FNA3D_")
 
 
 @dataclass
@@ -1135,11 +1143,160 @@ def write_fixes(merged: dict[int, MergedFix], out_dir: Path, overwrite: bool) ->
     return written, skipped
 
 
+def _parse_vdf_text(text: str) -> dict[str, Any]:
+    """Minimal Valve KeyValues text parser for Steam PICS VDF dumps (e.g. 891390.vdf)."""
+    tokens: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+            nl = text.find("\n", i + 2)
+            i = n if nl < 0 else nl + 1
+        elif ch in "{}":
+            tokens.append(ch)
+            i += 1
+        elif ch == '"':
+            i += 1
+            buf: list[str] = []
+            while i < n and text[i] != '"':
+                if text[i] == "\\" and i + 1 < n and text[i + 1] in ('"', "\\"):
+                    buf.append(text[i + 1])
+                    i += 2
+                else:
+                    buf.append(text[i])
+                    i += 1
+            i += 1
+            tokens.append("".join(buf))
+        else:
+            start = i
+            while i < n and not text[i].isspace() and text[i] not in '{}"':
+                i += 1
+            tokens.append(text[start:i])
+
+    pos = 0
+
+    def parse_block() -> dict[str, Any]:
+        nonlocal pos
+        out: dict[str, Any] = {}
+        while pos < len(tokens):
+            tok = tokens[pos]
+            if tok == "}":
+                pos += 1
+                return out
+            if tok == "{":
+                pos += 1
+                parse_block()
+                continue
+            pos += 1
+            if pos >= len(tokens):
+                break
+            nxt = tokens[pos]
+            if nxt == "{":
+                pos += 1
+                out[tok] = parse_block()
+            elif nxt == "}":
+                continue
+            else:
+                pos += 1
+                out[tok] = nxt
+        return out
+
+    return parse_block()
+
+
+def extract_from_steamplay_vdf(vdf_path: Path) -> list[ExtractedEntry]:
+    """Extract portable per-game compat rules from Valve's SteamPlay 2.0 Manifests (891390.vdf)."""
+    text = vdf_path.read_text(encoding="utf-8", errors="replace")
+    parsed = _parse_vdf_text(text)
+    root = parsed.get("appinfo") if isinstance(parsed.get("appinfo"), dict) else parsed
+    extended = root.get("extended") if isinstance(root.get("extended"), dict) else {}
+    configs = extended.get("app_compat_configs")
+    if not isinstance(configs, dict):
+        configs = root.get("app_compat_configs")
+    if not isinstance(configs, dict):
+        return []
+
+    source_tag = "Valve SteamPlay 2.0 Manifests (891390)"
+    entries: list[ExtractedEntry] = []
+    for key, block in configs.items():
+        if not isinstance(block, dict):
+            continue
+        raw_id = str(block.get("appid") or key).strip()
+        if not raw_id.isdigit():
+            continue
+        appid = int(raw_id)
+        comment = str(block.get("comment") or "").strip() or None
+        cfg_raw = str(block.get("config") or "").strip()
+        if cfg_raw and cfg_raw.lower() != "none":
+            for token in re.split(r"[,;]", cfg_raw):
+                t = token.strip()
+                if not t:
+                    continue
+                tl = t.lower()
+                if tl.startswith("cmdlineappend:"):
+                    arg = t[len("cmdlineappend:") :].strip()
+                    if arg and "\n" not in arg and "\r" not in arg:
+                        entries.append(
+                            ExtractedEntry(
+                                appid,
+                                "args",
+                                "wine.args",
+                                arg,
+                                f"SteamPlay 891390: launch argument {arg}",
+                                source_tag,
+                                comment,
+                            )
+                        )
+                    continue
+                mapped = PROTON_COMPAT_FLAG_MAP.get(tl)
+                if mapped:
+                    cat, sid, sval, reason = mapped
+                    entries.append(ExtractedEntry(appid, cat, sid, sval, reason, source_tag, comment))
+
+        env_raw = str(block.get("environment") or "").strip()
+        if env_raw:
+            for part in env_raw.split(":"):
+                part = part.strip()
+                if "=" not in part:
+                    continue
+                ek, ev = part.split("=", 1)
+                ek, ev = ek.strip(), ev.strip()
+                if (
+                    not ek
+                    or not ev
+                    or not ENV_NAME_RE.match(ek)
+                    or "$" in ev
+                    or "\n" in ev
+                    or "\r" in ev
+                    or not ek.startswith(PORTABLE_STEAMPLAY_ENV_PREFIXES)
+                ):
+                    continue
+                entries.append(
+                    ExtractedEntry(
+                        appid,
+                        "valve-env",
+                        "wine.env",
+                        f"{ek}={ev}",
+                        f"SteamPlay 891390: {ek}={ev}",
+                        source_tag,
+                        comment,
+                    )
+                )
+    return entries
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extract Amphora per-game fixes from Valve Proton & umu-protonfixes.")
     parser.add_argument("--proton-script", type=Path, help="Path to ValveSoftware/Proton `proton` script.")
     parser.add_argument("--proton-ref", default="proton_11.0", help="Provenance label for Proton branch/tag.")
     parser.add_argument("--umu-dir", type=Path, help="Path to umu-protonfixes `gamefixes-steam` directory.")
+    parser.add_argument(
+        "--steamplay-vdf",
+        type=Path,
+        help="Optional path to a local SteamPlay 2.0 Manifests (891390.vdf) dump.",
+    )
     parser.add_argument(
         "--categories",
         default=",".join(DEFAULT_CATEGORIES),
@@ -1150,8 +1307,8 @@ def main() -> int:
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing steam-<appid>.json files.")
     args = parser.parse_args()
 
-    if not args.proton_script and not args.umu_dir:
-        parser.error("Provide at least one of --proton-script or --umu-dir")
+    if not args.proton_script and not args.umu_dir and not args.steamplay_vdf:
+        parser.error("Provide at least one of --proton-script, --umu-dir, or --steamplay-vdf")
 
     cats = {c.strip() for c in args.categories.split(",") if c.strip()}
     unknown = cats - set(ALL_CATEGORIES)
@@ -1161,6 +1318,8 @@ def main() -> int:
     entries: list[ExtractedEntry] = []
     if args.proton_script:
         entries.extend(extract_from_proton(args.proton_script, args.proton_ref))
+    if args.steamplay_vdf:
+        entries.extend(extract_from_steamplay_vdf(args.steamplay_vdf))
     if args.umu_dir:
         entries.extend(extract_from_umu(args.umu_dir))
 

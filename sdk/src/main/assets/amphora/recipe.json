@@ -114,6 +114,16 @@
     },
     {
       "match": {
+        "steamAppId": 105800
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "PixelJunk Eden: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 1058450
       },
       "values": {
@@ -215,6 +225,16 @@
     },
     {
       "match": {
+        "steamAppId": 1157390
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "King Arthur: Knight's Tale: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 1167630
       },
       "values": {
@@ -254,6 +274,16 @@
       },
       "reason": "Imperiums: Greek Wars: Proton heapdelayfree: delay heap frees for memory-management bugs",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1190460
+      },
+      "values": {
+        "d3d12.featureLevel": "12_0"
+      },
+      "reason": "DEATH STRANDING: Proton vkd3dfl12: cap vkd3d-proton feature level to 12_0",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -349,6 +379,16 @@
       ],
       "reason": "Pes 2021: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
       "source": "umu-protonfixes#1259970"
+    },
+    {
+      "match": {
+        "steamAppId": 1281630
+      },
+      "values": {
+        "wine.heapDelayFree": "on"
+      },
+      "reason": "Anno 1404 - History Edition: Proton heapdelayfree: delay heap frees for memory-management bugs",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -615,6 +655,16 @@
     },
     {
       "match": {
+        "steamAppId": 17300
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Crysis: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 1873170
       },
       "values": {},
@@ -807,6 +857,16 @@
     },
     {
       "match": {
+        "steamAppId": 21660
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Street Fighter® IV: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 21980
       },
       "values": {
@@ -859,6 +919,16 @@
     },
     {
       "match": {
+        "steamAppId": 2310
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "QUAKE: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 231430
       },
       "values": {},
@@ -881,6 +951,16 @@
     },
     {
       "match": {
+        "steamAppId": 2320
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "QUAKE II: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 23300
       },
       "values": {},
@@ -889,6 +969,16 @@
       ],
       "reason": "Yosumin: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
       "source": "umu-protonfixes#23300"
+    },
+    {
+      "match": {
+        "steamAppId": 238210
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "System Shock 2: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -920,6 +1010,16 @@
       },
       "reason": "Sorcerer King: umu-protonfixes: DLL override SDNXLFonts=disabled",
       "source": "umu-protonfixes#241990"
+    },
+    {
+      "match": {
+        "steamAppId": 244160
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "Homeworld Remastered Collection: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -1232,6 +1332,16 @@
     },
     {
       "match": {
+        "steamAppId": 307690
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Sleeping Dogs: Definitive Edition: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 307780
       },
       "values": {},
@@ -1318,6 +1428,16 @@
     },
     {
       "match": {
+        "steamAppId": 3540
+      },
+      "values": {
+        "wine.args": "-changedir"
+      },
+      "reason": "Peggle™ Nights: SteamPlay 891390: launch argument -changedir",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 3556750
       },
       "values": {},
@@ -1326,6 +1446,16 @@
       ],
       "reason": "Warhammer 40,000: Dawn of War - Definitive Edition: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
       "source": "umu-protonfixes#3556750"
+    },
+    {
+      "match": {
+        "steamAppId": 3560
+      },
+      "values": {
+        "wine.args": "-changedir"
+      },
+      "reason": "Bejeweled Twist: SteamPlay 891390: launch argument -changedir",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -1339,6 +1469,16 @@
     },
     {
       "match": {
+        "steamAppId": 3580
+      },
+      "values": {
+        "wine.args": "-changedir"
+      },
+      "reason": "The Wizard's Pen™: SteamPlay 891390: launch argument -changedir",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 3590
       },
       "values": {
@@ -1346,6 +1486,16 @@
       },
       "reason": "Plants vs. Zombies: Game of the Year: umu-protonfixes: launch argument -changedir",
       "source": "umu-protonfixes#3590"
+    },
+    {
+      "match": {
+        "steamAppId": 3620
+      },
+      "values": {
+        "wine.args": "-changedir"
+      },
+      "reason": "Zuma's Revenge!: SteamPlay 891390: launch argument -changedir",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -1369,6 +1519,16 @@
     },
     {
       "match": {
+        "steamAppId": 368340
+      },
+      "values": {
+        "wine.env": "DXVK_HDR=0"
+      },
+      "reason": "CrossCode: SteamPlay 891390: DXVK_HDR=0",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 372000
       },
       "values": {},
@@ -1388,6 +1548,16 @@
       },
       "reason": "DARK SOULS III: Proton: limit enumerated display modes to 32",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 3764200
+      },
+      "values": {
+        "wine.env": "VKD3D_CONFIG=transfer_queue"
+      },
+      "reason": "resident evil requiem: SteamPlay 891390: VKD3D_CONFIG=transfer_queue",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -1545,6 +1715,27 @@
     },
     {
       "match": {
+        "steamAppId": 410700
+      },
+      "values": {
+        "wine.largeAddressAware": "off",
+        "wine.sync": "wineserver"
+      },
+      "reason": "System Shock: Classic: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility; Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
+        "steamAppId": 410710
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "System Shock: Enhanced Edition: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 414740
       },
       "values": {
@@ -1689,6 +1880,16 @@
     },
     {
       "match": {
+        "steamAppId": 433280
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Warlords Battlecry III: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 433530
       },
       "values": {
@@ -1797,6 +1998,16 @@
       ],
       "reason": "Outrun 2006: Coast 2 Coast: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
       "source": "umu-protonfixes#4730"
+    },
+    {
+      "match": {
+        "steamAppId": 4800
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Heroes of Annihilated Empires: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -2024,6 +2235,16 @@
     },
     {
       "match": {
+        "steamAppId": 546560
+      },
+      "values": {
+        "wine.args": "-processheap"
+      },
+      "reason": "Half-Life: Alyx: SteamPlay 891390: launch argument -processheap",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 551770
       },
       "values": {
@@ -2134,6 +2355,16 @@
       ],
       "reason": "Game fix Injustice 2: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
       "source": "umu-protonfixes#627270"
+    },
+    {
+      "match": {
+        "steamAppId": 629760
+      },
+      "values": {
+        "wine.sync": "wineserver"
+      },
+      "reason": "MORDHAU: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -2337,6 +2568,16 @@
       },
       "reason": "MotoGP18: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 7800
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "Stubbs™ the Zombie in Rebel Without a Pulse™: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -2546,6 +2787,26 @@
     },
     {
       "match": {
+        "steamAppId": 9030
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "QUAKE Mission Pack 2: Dissolution of Eternity: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
+        "steamAppId": 9040
+      },
+      "values": {
+        "gl.oldExtensions": "on"
+      },
+      "reason": "QUAKE Mission Pack 1: Scourge of Armagon: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 913740
       },
       "values": {
@@ -2617,6 +2878,16 @@
     },
     {
       "match": {
+        "steamAppId": 9760
+      },
+      "values": {
+        "wine.largeAddressAware": "off"
+      },
+      "reason": "Act of War: High Treason: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
+    },
+    {
+      "match": {
         "steamAppId": 976310
       },
       "values": {},
@@ -2636,6 +2907,16 @@
       ],
       "reason": "Game fix Halo:MCC: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
       "source": "umu-protonfixes#976730"
+    },
+    {
+      "match": {
+        "steamAppId": 985890
+      },
+      "values": {
+        "wine.env": "WINE_DISABLE_WRITE_WATCH=1"
+      },
+      "reason": "Streets of Rage 4: Proton nowritewatch: disable Wine write watches",
+      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {

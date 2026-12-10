@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 433280
+  },
+  "values": {
+    "wine.largeAddressAware": "off"
+  },
+  "reason": "Warlords Battlecry III: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

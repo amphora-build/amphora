@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 629760
+  },
+  "values": {
+    "wine.sync": "wineserver"
+  },
+  "reason": "MORDHAU: Proton noesync: fall back to wineserver synchronization; Proton nofsync: fall back to wineserver synchronization",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

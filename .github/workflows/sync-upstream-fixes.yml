@@ -1,0 +1,123 @@
+name: sync-upstream-fixes
+
+on:
+  schedule:
+    # Twice weekly (Mon & Thu 04:00 UTC) matching umu-protonfixes' cadence; no-op when unchanged.
+    - cron: "0 4 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      proton_ref:
+        description: "ValveSoftware/Proton branch or tag"
+        type: string
+        default: "proton_11.0"
+
+concurrency:
+  group: sync-upstream-fixes
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Shallow-clone upstream Proton and umu-protonfixes
+        env:
+          PROTON_REF: ${{ inputs.proton_ref || 'proton_11.0' }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$PROTON_REF" https://github.com/ValveSoftware/Proton.git /tmp/valve-proton
+          git clone --depth 1 https://github.com/Open-Wine-Components/umu-protonfixes.git /tmp/umu-protonfixes
+
+      - name: Extract new high-confidence fixes and sync recipe.json
+        env:
+          PROTON_REF: ${{ inputs.proton_ref || 'proton_11.0' }}
+        run: |
+          set -euo pipefail
+          python3 tools/import-protonfixes.py \
+            --proton-script /tmp/valve-proton/proton \
+            --proton-ref "$PROTON_REF" \
+            --umu-dir /tmp/umu-protonfixes/gamefixes-steam \
+            --out-dir fixes
+          python3 tools/sync-fixes.py --sync
+          python3 tools/sync-fixes.py --check
+
+          if [ -z "$(git status --porcelain fixes sdk/src/main/assets/amphora/recipe.json)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No new upstream per-game fixes found."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            count=$(git ls-files --others --exclude-standard fixes | wc -l | tr -d ' ')
+            echo "added_count=$count" >> "$GITHUB_OUTPUT"
+          fi
+        id: sync
+
+      - name: Validate imported fixes with RecipeTest
+        if: steps.sync.outputs.changed == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Run SDK RecipeTest
+        if: steps.sync.outputs.changed == 'true'
+        run: ./gradlew :sdk:testDebugUnitTest --rerun-tasks --tests build.amphora.sdk.engine.RecipeTest --console=plain
+
+      - name: Open or update rolling PR
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROTON_REF: ${{ inputs.proton_ref || 'proton_11.0' }}
+          ADDED_COUNT: ${{ steps.sync.outputs.added_count }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/sync-upstream-fixes"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          NEW_FILES=$(git ls-files --others --exclude-standard fixes | sort)
+          TOTAL=$(ls fixes/*.json | wc -l | tr -d ' ')
+
+          git checkout -B "$BRANCH"
+          git add fixes sdk/src/main/assets/amphora/recipe.json
+          git commit -m "fixes: sync $ADDED_COUNT upstream per-game fix(es) ($TOTAL total)"
+          git push --force-with-lease origin "$BRANCH"
+
+          BODY=$(python3 - <<'PY' "$NEW_FILES" "$PROTON_REF" "$TOTAL"
+          import json, pathlib, sys
+          files = [f for f in sys.argv[1].splitlines() if f.strip()]
+          proton_ref, total = sys.argv[2], sys.argv[3]
+          lines = [
+              f"Automated sync from `ValveSoftware/Proton` (`{proton_ref}`) and `Open-Wine-Components/umu-protonfixes`.",
+              "",
+              f"- Newly added rules: **{len(files)}** (total: **{total}**)",
+              "- Existing hand-curated rules are never overwritten.",
+              "- Merging this PR automatically triggers `publish-content.yml` to publish the updated Ed25519-signed OTA bundle.",
+              "",
+              "| File | Steam AppID | Summary |",
+              "| --- | --- | --- |",
+          ]
+          for path in files[:50]:
+              raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+              aid = raw.get("match", {}).get("steamAppId", "-")
+              reason = str(raw.get("reason", "")).replace("|", "\\|")[:140]
+              lines.append(f"| `{path}` | `{aid}` | {reason} |")
+          if len(files) > 50:
+              lines.append(f"\n…and {len(files) - 50} more.")
+          print("\n".join(lines))
+          PY
+          )
+
+          TITLE="fixes: sync ${ADDED_COUNT} upstream per-game fix(es) (${TOTAL} total)"
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body "$BODY"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body "$BODY"
+          fi

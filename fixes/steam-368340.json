@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 368340
+  },
+  "values": {
+    "wine.env": "DXVK_HDR=0"
+  },
+  "reason": "CrossCode: SteamPlay 891390: DXVK_HDR=0",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

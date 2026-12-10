@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 3764200
+  },
+  "values": {
+    "wine.env": "VKD3D_CONFIG=transfer_queue"
+  },
+  "reason": "resident evil requiem: SteamPlay 891390: VKD3D_CONFIG=transfer_queue",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

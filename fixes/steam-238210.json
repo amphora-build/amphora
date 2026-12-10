@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 238210
+  },
+  "values": {
+    "wine.largeAddressAware": "off"
+  },
+  "reason": "System Shock 2: Proton noforcelgadd: disable forced 4 GB Large Address Aware for 32-bit pointer compatibility",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

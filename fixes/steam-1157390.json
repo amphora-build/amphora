@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1157390
+  },
+  "values": {
+    "wine.heapDelayFree": "on"
+  },
+  "reason": "King Arthur: Knight's Tale: Proton heapdelayfree: delay heap frees for memory-management bugs",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 1190460
+  },
+  "values": {
+    "d3d12.featureLevel": "12_0"
+  },
+  "reason": "DEATH STRANDING: Proton vkd3dfl12: cap vkd3d-proton feature level to 12_0",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

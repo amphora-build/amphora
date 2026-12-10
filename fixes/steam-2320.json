@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 2320
+  },
+  "values": {
+    "gl.oldExtensions": "on"
+  },
+  "reason": "QUAKE II: Proton oldglstr: truncate OpenGL extension string to pre-2003",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}

@@ -1,0 +1,10 @@
+{
+  "match": {
+    "steamAppId": 546560
+  },
+  "values": {
+    "wine.args": "-processheap"
+  },
+  "reason": "Half-Life: Alyx: SteamPlay 891390: launch argument -processheap",
+  "source": "Valve SteamPlay 2.0 Manifests (891390)"
+}
