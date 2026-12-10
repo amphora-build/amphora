@@ -42,7 +42,7 @@ internal fun MutableList<SettingSpec>.addDisplaySettings() {
             targets =
             listOf(
                 "WINE_ANDROID_FRAME_RATE (swapchain present mode & pacing)",
-                "DXVK_FRAME_RATE",
+                "DXVK_FRAME_RATE / VKD3D_FRAME_RATE",
                 "Per-layer setFrameRate",
             ),
             targetRes = listOf(R.string.amphora_target_fps_swapchain, null, R.string.amphora_target_fps_layer),
@@ -51,8 +51,11 @@ internal fun MutableList<SettingSpec>.addDisplaySettings() {
                 // The driver's swapchain: every frame shown, only the newest, or spaced by the limit;
                 // "game" leaves it to the present mode the program asks for.
                 env("WINE_ANDROID_FRAME_RATE", it)
-                // DXVK's and vkd3d-proton's own limiter, so they do not render frames held back by swapchain.
-                if (it.toIntOrNull() != null) env("DXVK_FRAME_RATE", it)
+                // DXVK's and vkd3d-proton's own limiters, so neither renders frames held back by swapchain.
+                if (it.toIntOrNull() != null) {
+                    env("DXVK_FRAME_RATE", it)
+                    env("VKD3D_FRAME_RATE", it)
+                }
             },
         ),
     )

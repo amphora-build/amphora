@@ -185,13 +185,18 @@ internal fun MutableList<SettingSpec>.addDirect3dSettings() {
                     "but may introduce frame drops.",
                 rationaleRes = R.string.amphora_set_mfl_rationale,
             ),
-            targets = listOf("DXVK_CONFIG: dxgi.maxFrameLatency, d3d9.maxFrameLatency"),
-            targetRes = listOf(R.string.amphora_target_dxvk_mfl),
+            targets =
+            listOf(
+                "DXVK_CONFIG: dxgi.maxFrameLatency, d3d9.maxFrameLatency",
+                "VKD3D_SWAPCHAIN_LATENCY_FRAMES",
+            ),
+            targetRes = listOf(R.string.amphora_target_dxvk_mfl, null),
             requires = Component.Dxvk,
             effect = {
                 if (it != "auto") {
                     dxvk("dxgi.maxFrameLatency", it)
                     dxvk("d3d9.maxFrameLatency", it)
+                    env("VKD3D_SWAPCHAIN_LATENCY_FRAMES", it)
                 }
             },
         ),

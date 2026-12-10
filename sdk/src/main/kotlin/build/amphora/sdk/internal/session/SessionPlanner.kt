@@ -1,5 +1,6 @@
 package build.amphora.sdk.internal.session
 
+import android.app.GameManager
 import android.content.Context
 import build.amphora.sdk.R
 import build.amphora.sdk.container.PrefixStore
@@ -22,7 +23,9 @@ import build.amphora.sdk.session.LaunchRegistryEntry
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.EffectiveConfig
 import build.amphora.sdk.settings.Resolution
+import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingsRepository
+import build.amphora.sdk.settings.ValueSource
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,6 +56,7 @@ internal class SessionPlanner(
     private val context: Context? = null,
     private val drives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
     private val gpu: () -> Pair<String?, Int?> = { "Adreno (TM) 830" to 830 },
+    private val gameMode: () -> Int = { SessionPerformance.gameMode(context) },
     private val screen: () -> ScreenSize,
 ) {
     suspend fun plan(
@@ -62,7 +66,8 @@ internal class SessionPlanner(
         extras: LaunchExtras = LaunchExtras.Empty,
     ): Plan {
         val game = (target as? LaunchTarget.Play)?.game
-        val resolved = settings.resolve(game)
+        val rawResolved = settings.resolve(game)
+        val (resolved, gameModeNote) = applyAndroidGameModeDefaults(rawResolved, gameMode())
         val prefixId = game?.prefixId ?: Game.DEFAULT_PREFIX
         val prefixDir = paths.prefix(prefixId)
         val cacheDir = paths.gameCache(game?.id ?: TOOLS_CACHE)
@@ -94,6 +99,7 @@ internal class SessionPlanner(
 
         val warnings = ArrayList<String>()
         val appliedFixNotes = ArrayList<String>()
+        if (gameModeNote != null) appliedFixNotes += gameModeNote
         val installScript =
             game?.let {
                 InstallScriptParser.parseGameDir(
@@ -242,5 +248,36 @@ internal class SessionPlanner(
     internal companion object {
         const val TOOLS_CACHE = "tools"
         const val DXVK_CONFIG_FILE = "amphora-dxvk.conf"
+        private const val BATTERY_MODE_FPS = "60"
+        private const val BATTERY_MODE_COMPILER_THREADS = "2"
+
+        /**
+         * Honors Android's system Battery Game Mode without ever overriding user global/per-game
+         * settings or maintained per-game fixes (strictly Layer-1 [ValueSource.Default] only).
+         */
+        internal fun applyAndroidGameModeDefaults(
+            resolved: ResolvedSettings,
+            mode: Int,
+        ): Pair<ResolvedSettings, String?> {
+            if (mode != GameManager.GAME_MODE_BATTERY) return resolved to null
+            val adjusted = ArrayList<String>(2)
+            val items =
+                resolved.items.map { item ->
+                    if (item.source != ValueSource.Default) return@map item
+                    when (item.spec.id) {
+                        "display.frameRate" -> {
+                            adjusted += "fps=$BATTERY_MODE_FPS"
+                            item.copy(value = BATTERY_MODE_FPS)
+                        }
+                        "d3d.compilerThreads" -> {
+                            adjusted += "compilerThreads=$BATTERY_MODE_COMPILER_THREADS"
+                            item.copy(value = BATTERY_MODE_COMPILER_THREADS)
+                        }
+                        else -> item
+                    }
+                }
+            if (adjusted.isEmpty()) return resolved to null
+            return resolved.copy(items = items) to "android-game-mode(battery: ${adjusted.joinToString(", ")})"
+        }
     }
 }

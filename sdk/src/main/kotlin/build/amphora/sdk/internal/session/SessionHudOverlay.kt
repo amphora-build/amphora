@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
@@ -183,10 +184,30 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
     when (ui.hud) {
         HudMode.Off -> Unit
         HudMode.Mini -> MiniFpsBadge(sample = sample, opacity = ui.hudOpacity, modifier = modifier)
-        HudMode.Fps -> BarHudPill(sample = sample, opacity = ui.hudOpacity, modifier = modifier)
-        HudMode.Detail -> GraphHudCard(sample = sample, opacity = ui.hudOpacity, modifier = modifier)
+        HudMode.Fps ->
+            BarHudPill(
+                sample = sample,
+                thermalStatus = ui.thermalStatus,
+                opacity = ui.hudOpacity,
+                modifier = modifier,
+            )
+        HudMode.Detail ->
+            GraphHudCard(
+                sample = sample,
+                thermalStatus = ui.thermalStatus,
+                opacity = ui.hudOpacity,
+                modifier = modifier,
+            )
     }
 }
+
+@Composable
+private fun thermalAlertBadge(thermalStatus: Int, colors: build.amphora.ui.theme.AmphoraColors): Pair<String, Color>? =
+    when {
+        thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> "THROTTLE" to colors.danger
+        thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> "WARM" to colors.warn
+        else -> null
+    }
 
 private fun hudTextShadow(opacity: HudOpacity): Shadow? = if (opacity == HudOpacity.Ghost) {
     Shadow(color = Color.Black.copy(alpha = 0.72f), offset = Offset(0f, 1f), blurRadius = 4f)
@@ -237,11 +258,12 @@ private fun MiniFpsBadge(sample: HudSample, opacity: HudOpacity, modifier: Modif
  * Quiet instrument style — pure white tabular FPS, muted hairlined telemetry, color only on alerts.
  */
 @Composable
-private fun BarHudPill(sample: HudSample, opacity: HudOpacity, modifier: Modifier = Modifier) {
+private fun BarHudPill(sample: HudSample, thermalStatus: Int, opacity: HudOpacity, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val hasFps = sample.metrics.active && sample.metrics.fps >= 0.5f
     val shadow = hudTextShadow(opacity)
     val segments = buildList {
+        thermalAlertBadge(thermalStatus, colors)?.let(::add)
         sample.battery.tempC?.let { temp ->
             add(String.format(Locale.US, "%.0f°C", temp) to tempColor(temp))
         }
@@ -311,7 +333,7 @@ private fun BarHudPill(sample: HudSample, opacity: HudOpacity, modifier: Modifie
  * Strictly width-bounded so it tucks cleanly into any corner — never stretches across the display.
  */
 @Composable
-private fun GraphHudCard(sample: HudSample, opacity: HudOpacity, modifier: Modifier = Modifier) {
+private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpacity, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val shadow = hudTextShadow(opacity)
     val hasLiveFps = sample.metrics.active && sample.metrics.fps >= 0.5f
@@ -321,6 +343,7 @@ private fun GraphHudCard(sample: HudSample, opacity: HudOpacity, modifier: Modif
     val showFpsSection = hasLiveFps || (lastFpsAt > 0L && nowMs - lastFpsAt < FPS_HOLD_MS)
     val shape = RoundedCornerShape(8.dp)
     val deviceParts = buildList {
+        thermalAlertBadge(thermalStatus, colors)?.let(::add)
         sample.battery.tempC?.let { temp ->
             add(String.format(Locale.US, "%.1f°C", temp) to tempColor(temp))
         }

@@ -55,6 +55,7 @@ internal class SessionPreparer(
         val installed =
             installedRuntime()
                 ?: throw IOException(context.sdkString(R.string.amphora_err_runtime_removed, "Runtime was removed"))
+        SessionPerformance.setLoadingHint(context, loading = true)
         val plan = planner.plan(target, installed, extras = extras)
         val spec = plan.spec
         val game = (target as? LaunchTarget.Play)?.game

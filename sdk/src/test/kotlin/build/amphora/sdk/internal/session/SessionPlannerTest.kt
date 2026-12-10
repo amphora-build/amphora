@@ -471,6 +471,67 @@ class SessionPlannerTest {
         assertTrue(withCompiler.spec.env["WINEDLLOVERRIDES"].orEmpty().contains("d3dcompiler_47=n"))
     }
 
+    @Test
+    fun `numeric frame cap and maxFrameLatency propagate to both DXVK and vkd3d-proton`() = runTest {
+        val recipe = recipe(Component.Wine, Component.Dxvk, Component.Vkd3d)
+        val repo = SettingsRepository(store, recipe)
+        val p =
+            SessionPlanner(
+                paths,
+                recipe,
+                PrefixStore(paths, recipe, EmptyCoroutineContext),
+                repo,
+                drives = { PrefixDrives.assign(primaryStorage, listOf(sdCardStorage)) },
+            ) { ScreenSize(1904, 3040, refreshHz = 144) }
+
+        val g = game()
+        repo.setGame(g, "display.frameRate", "45")
+        repo.setGame(g, "d3d.maxFrameLatency", "2")
+        val plan = p.plan(LaunchTarget.Play(g), runtime, NOW)
+
+        assertEquals("45", plan.spec.env["WINE_ANDROID_FRAME_RATE"])
+        assertEquals("45", plan.spec.env["DXVK_FRAME_RATE"])
+        assertEquals("45", plan.spec.env["VKD3D_FRAME_RATE"])
+        assertEquals("45", plan.spec.env["WINE_ANDROID_DISPLAY_HZ"])
+        assertEquals("2", plan.spec.env["VKD3D_SWAPCHAIN_LATENCY_FRAMES"])
+        assertTrue(plan.spec.env["DXVK_CONFIG"].orEmpty().contains("dxgi.maxFrameLatency = 2"))
+        assertTrue(plan.spec.env["DXVK_CONFIG"].orEmpty().contains("d3d9.maxFrameLatency = 2"))
+    }
+
+    @Test
+    fun `android battery game mode softens default frame rate and compiler threads without overriding user choices`() =
+        runTest {
+            val recipe = recipe(Component.Wine, Component.Dxvk, Component.Vkd3d)
+            val repo = SettingsRepository(store, recipe)
+            val batteryPlanner =
+                SessionPlanner(
+                    paths,
+                    recipe,
+                    PrefixStore(paths, recipe, EmptyCoroutineContext),
+                    repo,
+                    drives = { PrefixDrives.assign(primaryStorage, listOf(sdCardStorage)) },
+                    gameMode = { android.app.GameManager.GAME_MODE_BATTERY },
+                ) { ScreenSize(1904, 3040, refreshHz = 144) }
+
+            val g = game()
+            val defaultPlan = batteryPlanner.plan(LaunchTarget.Play(g), runtime, NOW)
+            assertEquals("60", defaultPlan.spec.frameRate)
+            assertEquals("60", defaultPlan.spec.env["DXVK_FRAME_RATE"])
+            assertEquals("60", defaultPlan.spec.env["VKD3D_FRAME_RATE"])
+            assertEquals("60", defaultPlan.spec.env["WINE_ANDROID_DISPLAY_HZ"])
+            assertTrue(defaultPlan.spec.env["DXVK_CONFIG"].orEmpty().contains("dxvk.numCompilerThreads = 2"))
+            assertTrue(defaultPlan.appliedFixNotes.any { it.startsWith("android-game-mode(battery:") })
+
+            // Explicit user override (D15 Layer 4) always wins over Android Battery Game Mode defaults.
+            repo.setGame(g, "display.frameRate", "90")
+            repo.setGame(g, "d3d.compilerThreads", "6")
+            val overridePlan = batteryPlanner.plan(LaunchTarget.Play(g), runtime, NOW)
+            assertEquals("90", overridePlan.spec.frameRate)
+            assertEquals("90", overridePlan.spec.env["VKD3D_FRAME_RATE"])
+            assertTrue(overridePlan.spec.env["DXVK_CONFIG"].orEmpty().contains("dxvk.numCompilerThreads = 6"))
+            assertFalse(overridePlan.appliedFixNotes.any { it.startsWith("android-game-mode(battery:") })
+        }
+
     /** A planner over the same stored settings as [settings], for [recipe]. */
     private fun planner(
         recipe: Recipe = recipe(),

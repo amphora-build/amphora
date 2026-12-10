@@ -135,6 +135,7 @@ internal data class SessionUi(
     val gamepadScale: GamepadScale = GamepadScale.Standard,
     val gamepadOpacity: GamepadOpacity = GamepadOpacity.Balanced,
     val physicalGamepads: Int = 0,
+    val thermalStatus: Int = 0,
     val dpi: Int,
     val runtime: String,
     val graphicsStack: String = "Turnip UBWC · SurfaceControl",
@@ -208,7 +209,8 @@ internal object SessionHost : WindowTree.Events {
     @SuppressLint("StaticFieldLeak")
     private var clipboard: SessionClipboard? = null
 
-    private var adpf: SessionAdpf? = null
+    @SuppressLint("StaticFieldLeak")
+    private var perf: SessionPerformance? = null
 
     // Lent by the activity between attach() and detach().
     @SuppressLint("StaticFieldLeak")
@@ -271,7 +273,6 @@ internal object SessionHost : WindowTree.Events {
         val drained = WineDriver.drainPresents(presentDrainBuf)
         if (drained == 0) return
         pacing.recordPresents(presentDrainBuf, drained)
-        adpf?.recordPresents(presentDrainBuf, drained)
         if (appContentReady && !contentFrameSeen) {
             contentFrameSeen = true
             if (desktopSize != null && _ui.value?.stage?.booting == true) {
@@ -301,6 +302,7 @@ internal object SessionHost : WindowTree.Events {
                     lastBatteryNs = now
                     val battery = withContext(Dispatchers.IO) { readBatteryTelemetry(context) }
                     pacing.recordBattery(System.nanoTime(), battery.powerWatts, battery.tempC, battery.onAc)
+                    perf?.pollHeadroom()
                 }
             }
     }
@@ -367,7 +369,7 @@ internal object SessionHost : WindowTree.Events {
                 }
                 if (pids.isNotEmpty()) {
                     suspendedPids = pids
-                    adpf?.breakContinuity()
+                    perf?.setPaused()
                     log?.line("background pause: suspended ${pids.size} Wine process(es)")
                 }
             }
@@ -383,7 +385,9 @@ internal object SessionHost : WindowTree.Events {
         val currentSpec = spec
         val prefixDir = currentSpec?.let { File(it.prefixDir) }
         val runtimeRoot = currentSpec?.let(::runtimeRootOf)
-        adpf?.breakContinuity()
+        if (!exiting && _ui.value?.stage == Stage.Running) {
+            perf?.setPlaying()
+        }
         val resumed =
             WineProcesses.resumeSession(
                 pids = pids,
@@ -521,10 +525,12 @@ internal object SessionHost : WindowTree.Events {
             WineDriver.start(tree)
             startPacing(app)
             clipboard = SessionClipboard(app, log::line).also { it.start() }
-            val displayHz = spec.env["WINE_ANDROID_DISPLAY_HZ"]?.toIntOrNull()
-                ?: spec.frameRate.toIntOrNull()
-                ?: 60
-            adpf = SessionAdpf.create(app, displayHz, log::line)
+            perf =
+                SessionPerformance(
+                    context = app,
+                    log = log::line,
+                    onThermalChanged = { status -> _ui.update { it?.copy(thermalStatus = status) } },
+                ).also { it.start() }
             gamepad =
                 SessionGamepad(
                     context = app,
@@ -628,6 +634,8 @@ internal object SessionHost : WindowTree.Events {
                         revealRunning()
                     }
                 }
+        } else if (!waitForGame) {
+            perf?.setPlaying()
         }
         writeRecord()
     }
@@ -670,6 +678,9 @@ internal object SessionHost : WindowTree.Events {
                 runningSince = it.runningSince ?: System.currentTimeMillis(),
             )
         }
+        if (_ui.value?.stage == Stage.Running) {
+            perf?.setPlaying()
+        }
     }
 
     override fun onPointerCapture(capture: Boolean) {
@@ -706,7 +717,6 @@ internal object SessionHost : WindowTree.Events {
     override fun onPresentMetricsReset() {
         drainPresents(toHud = false)
         pacing.breakContinuity()
-        adpf?.breakContinuity()
         surface?.resetPresentMetrics()
         hasClientSurface = true
         if (_ui.value?.stage?.booting == true) {
@@ -976,8 +986,8 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
-        adpf?.close()
-        adpf = null
+        perf?.close()
+        perf = null
         clipboard?.stop()
         clipboard = null
         gamepad?.stop()
@@ -1011,8 +1021,8 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
-        adpf?.close()
-        adpf = null
+        perf?.close()
+        perf = null
         clipboard?.stop()
         clipboard = null
         gamepad?.stop()
