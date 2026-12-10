@@ -145,8 +145,21 @@ private fun ColumnScope.InspectorContent(
             .padding(top = 12.dp, bottom = 18.dp),
     ) {
         AvailabilityNote(item)
-        item.fix?.takeIf { item.source is ValueSource.Fix }?.let { fix ->
-            Note(stringResource(R.string.editor_fix_note, fix.reason, fix.source), Tone.Warn)
+        item.fix?.let { fix ->
+            val recVal = fix.values[item.spec.id]
+            if (item.source is ValueSource.Fix) {
+                Note(stringResource(R.string.editor_fix_note, fix.reason, fix.source), Tone.Ok)
+            } else if (recVal != null) {
+                Note(
+                    stringResource(
+                        R.string.editor_fix_overridden_note,
+                        display(item, recVal),
+                        fix.reason,
+                        fix.source,
+                    ),
+                    Tone.Info,
+                )
+            }
             Spacer(Modifier.height(14.dp))
         }
 
@@ -210,10 +223,10 @@ private fun ColumnScope.InspectorContent(
     ) {
         AmphoraButton(
             stringResource(
-                if (context is SettingsContext.ForGame) {
-                    R.string.editor_btn_follow_global
-                } else {
-                    R.string.editor_btn_restore_default
+                when {
+                    context is SettingsContext.ForGame && item.fix != null -> R.string.editor_btn_restore_recommended
+                    context is SettingsContext.ForGame -> R.string.editor_btn_follow_global
+                    else -> R.string.editor_btn_restore_default
                 },
             ),
             { onSet(null) },
@@ -233,6 +246,7 @@ private fun ChoiceEditor(
     onSet: (String?) -> Unit,
 ) {
     val androidContext = LocalContext.current
+    val recommendedKey = context.recommendedValue(item)
     val compactTiles = type.options.size >= 4 && type.options.all { it.detail(androidContext) == null }
     if (compactTiles) {
         FlowRow(
@@ -241,12 +255,14 @@ private fun ChoiceEditor(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             type.options.forEach { option ->
+                val isRecommended = option.key == recommendedKey
                 val inherited = option.key == context.inherited(item)
                 OptionTile(
                     label = option.label(androidContext),
                     selected = option.key == item.value,
                     enabled = option.available,
                     inherited = inherited,
+                    recommended = isRecommended,
                     onClick = { onSet(option.key) },
                 )
             }
@@ -254,6 +270,7 @@ private fun ChoiceEditor(
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             type.options.forEach { option ->
+                val isRecommended = option.key == recommendedKey
                 OptionRow(
                     label = option.label(androidContext),
                     detail = option.detail(androidContext),
@@ -262,6 +279,7 @@ private fun ChoiceEditor(
                     marker =
                     when {
                         !option.available -> stringResource(R.string.editor_marker_unavailable)
+                        isRecommended -> stringResource(R.string.editor_marker_recommended)
                         option.key == context.inherited(item) ->
                             stringResource(
                                 if (context is SettingsContext.ForGame) {
@@ -272,6 +290,7 @@ private fun ChoiceEditor(
                             )
                         else -> null
                     },
+                    markerTone = if (isRecommended) Tone.Ok else Tone.Neutral,
                     onClick = { onSet(option.key) },
                 )
             }
@@ -280,7 +299,14 @@ private fun ChoiceEditor(
 }
 
 @Composable
-private fun OptionTile(label: String, selected: Boolean, enabled: Boolean, inherited: Boolean, onClick: () -> Unit) {
+private fun OptionTile(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    inherited: Boolean,
+    recommended: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = Amphora.colors
     val view = LocalView.current
     val shape = MaterialTheme.shapes.small
@@ -303,7 +329,9 @@ private fun OptionTile(label: String, selected: Boolean, enabled: Boolean, inher
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) colors.accent else colors.text,
         )
-        if (inherited) {
+        if (recommended) {
+            Tag(stringResource(R.string.editor_marker_recommended), tone = Tone.Ok)
+        } else if (inherited) {
             Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) colors.accent else colors.textFaint))
         }
     }
@@ -316,6 +344,7 @@ private fun OptionRow(
     selected: Boolean,
     enabled: Boolean,
     marker: String?,
+    markerTone: Tone = Tone.Neutral,
     onClick: () -> Unit,
 ) {
     val colors = Amphora.colors
@@ -337,7 +366,7 @@ private fun OptionRow(
             Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.text)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
         }
-        if (marker != null) Tag(marker)
+        if (marker != null) Tag(marker, tone = markerTone)
     }
 }
 
@@ -504,6 +533,7 @@ private fun Note(text: String, tone: Tone) {
     val colors = Amphora.colors
     val color =
         when (tone) {
+            Tone.Ok -> colors.ok
             Tone.Warn -> colors.warn
             Tone.Danger -> colors.danger
             Tone.Info -> colors.info

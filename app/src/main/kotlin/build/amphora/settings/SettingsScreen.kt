@@ -100,6 +100,7 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var modifiedOnly by rememberSaveable { mutableStateOf(false) }
+    var recommendedOnly by rememberSaveable { mutableStateOf(false) }
 
     when (val state = ui) {
         SettingsUi.Loading -> Screen(
@@ -150,9 +151,17 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
             LaunchedEffect(state.setHere) {
                 if (state.setHere == 0 && modifiedOnly) modifiedOnly = false
             }
+            LaunchedEffect(state.recommendedItems.size) {
+                if (state.recommendedItems.isEmpty() && recommendedOnly) recommendedOnly = false
+            }
             val displayedGroups =
                 when {
                     trimmedQuery.isNotEmpty() -> visibleGroups
+                    recommendedOnly ->
+                        visibleGroups.mapNotNull { g ->
+                            val recs = g.items.filter { it.fix != null }
+                            if (recs.isEmpty()) null else g.copy(items = recs, hidden = 0)
+                        }
                     modifiedOnly ->
                         visibleGroups.mapNotNull { g ->
                             val changed = g.items.filter { state.context.setHere(it) }
@@ -209,23 +218,45 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                         liveSessionTitle?.let { runningTitle ->
                             LiveSessionNotice(runningTitle)
                         }
+                        if (state.context is SettingsContext.ForGame && state.recommendedItems.isNotEmpty()) {
+                            RecommendedFixesBanner(
+                                items = state.recommendedItems,
+                                activeCount = state.activeFixCount,
+                                onOpenItem = { editing = it },
+                            )
+                        }
                         Row(
                             Modifier.fillMaxWidth().weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             GroupSidebar(
                                 groups = state.groups.filter { it.items.isNotEmpty() || it.hidden > 0 },
-                                selected = if (trimmedQuery.isNotEmpty() || modifiedOnly) null else selectedGroup,
+                                selected =
+                                if (trimmedQuery.isNotEmpty() || modifiedOnly || recommendedOnly) {
+                                    null
+                                } else {
+                                    selectedGroup
+                                },
                                 modifiedOnly = trimmedQuery.isEmpty() && modifiedOnly,
+                                recommendedOnly = trimmedQuery.isEmpty() && recommendedOnly,
                                 totalModified = state.setHere,
+                                totalRecommended = state.recommendedItems.size,
                                 onSelect = {
                                     query = ""
                                     modifiedOnly = false
+                                    recommendedOnly = false
                                     selectedGroupName = it?.name
                                 },
                                 onSelectModified = {
                                     query = ""
                                     modifiedOnly = true
+                                    recommendedOnly = false
+                                    selectedGroupName = null
+                                },
+                                onSelectRecommended = {
+                                    query = ""
+                                    modifiedOnly = false
+                                    recommendedOnly = true
                                     selectedGroupName = null
                                 },
                                 modifier = Modifier.width(216.dp).fillMaxHeight(),
@@ -292,6 +323,15 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                         liveSessionTitle?.let { runningTitle ->
                             item(key = "live-notice") {
                                 LiveSessionNotice(runningTitle)
+                            }
+                        }
+                        if (state.context is SettingsContext.ForGame && state.recommendedItems.isNotEmpty()) {
+                            item(key = "recommended-banner") {
+                                RecommendedFixesBanner(
+                                    items = state.recommendedItems,
+                                    activeCount = state.activeFixCount,
+                                    onOpenItem = { editing = it },
+                                )
                             }
                         }
                         if (visibleGroups.isEmpty()) {
@@ -397,6 +437,16 @@ private fun SettingsToolbar(
                         color = colors.accent,
                     )
                 }
+                if (state.activeFixCount > 0) {
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(colors.ok))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.settings_recommended_count, state.activeFixCount),
+                        style = Amphora.type.monoSmall,
+                        color = colors.ok,
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             SearchField(
@@ -429,6 +479,16 @@ private fun SettingsToolbar(
                             stringResource(R.string.settings_modified, state.setHere),
                             style = Amphora.type.monoSmall,
                             color = colors.accent,
+                        )
+                    }
+                    if (state.activeFixCount > 0) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(colors.ok))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.settings_recommended_count, state.activeFixCount),
+                            style = Amphora.type.monoSmall,
+                            color = colors.ok,
                         )
                     }
                 }
@@ -470,13 +530,83 @@ private fun LiveSessionNotice(title: String) {
 }
 
 @Composable
+private fun RecommendedFixesBanner(items: List<ResolvedSetting>, activeCount: Int, onOpenItem: (String) -> Unit) {
+    val colors = Amphora.colors
+    val androidContext = LocalContext.current
+    val shape = MaterialTheme.shapes.small
+    val sources = remember(items) {
+        items.mapNotNull { it.fix?.source }.distinct().joinToString(" · ")
+    }
+    val headline =
+        if (activeCount > 0) {
+            pluralStringResource(R.plurals.settings_recommended_banner_applied, activeCount, activeCount)
+        } else {
+            pluralStringResource(R.plurals.settings_recommended_banner_overridden, items.size, items.size)
+        }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceSunken)
+            .border(1.dp, (if (activeCount > 0) colors.ok else colors.info).copy(alpha = 0.25f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StatusDot(if (activeCount > 0) Tone.Ok else Tone.Info, size = 6.dp)
+            Text(
+                headline,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (sources.isNotEmpty()) {
+                Text(
+                    sources,
+                    style = Amphora.type.monoSmall,
+                    color = colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 220.dp),
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items.forEach { item ->
+                val active = item.source is ValueSource.Fix
+                val label = "${item.spec.doc.title(androidContext)}: ${display(item, item.value)}"
+                Box(
+                    Modifier
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .clickable { onOpenItem(item.spec.id) },
+                ) {
+                    Tag(label, tone = if (active) Tone.Ok else Tone.Neutral)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GroupSidebar(
     groups: List<SettingsGroupUi>,
     selected: SettingGroup?,
     modifiedOnly: Boolean,
+    recommendedOnly: Boolean,
     totalModified: Int,
+    totalRecommended: Int,
     onSelect: (SettingGroup?) -> Unit,
     onSelectModified: () -> Unit,
+    onSelectRecommended: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
@@ -491,7 +621,7 @@ private fun GroupSidebar(
             tag = null,
             title = stringResource(R.string.settings_group_all),
             modifiedCount = 0,
-            selected = selected == null && !modifiedOnly,
+            selected = selected == null && !modifiedOnly && !recommendedOnly,
             onClick = { onSelect(null) },
         )
         // Always mounted in a fixed slot so modifying the first setting never shifts categories below.
@@ -503,6 +633,16 @@ private fun GroupSidebar(
             enabled = totalModified > 0,
             onClick = onSelectModified,
         )
+        if (totalRecommended > 0) {
+            SidebarRow(
+                tag = null,
+                title = stringResource(R.string.settings_group_recommended),
+                modifiedCount = totalRecommended,
+                countTone = Tone.Ok,
+                selected = recommendedOnly,
+                onClick = onSelectRecommended,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Hairline()
         Spacer(Modifier.height(4.dp))
@@ -511,7 +651,7 @@ private fun GroupSidebar(
                 tag = g.group.tag,
                 title = stringResource(g.group.titleRes),
                 modifiedCount = g.setHere,
-                selected = !modifiedOnly && selected == g.group,
+                selected = !modifiedOnly && !recommendedOnly && selected == g.group,
                 onClick = { onSelect(g.group) },
             )
         }
@@ -525,6 +665,7 @@ private fun SidebarRow(
     modifiedCount: Int,
     selected: Boolean,
     enabled: Boolean = true,
+    countTone: Tone = Tone.Accent,
     onClick: () -> Unit,
 ) {
     val colors = Amphora.colors
@@ -564,7 +705,7 @@ private fun SidebarRow(
             modifier = Modifier.weight(1f),
         )
         if (modifiedCount > 0) {
-            Tag("$modifiedCount", tone = Tone.Accent)
+            Tag("$modifiedCount", tone = countTone)
         } else if (tag != null) {
             Text(
                 tag,
@@ -669,13 +810,19 @@ private fun SettingRow(
             .padding(start = 6.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Dedicated left margin indicator so modified rows never shift title alignment.
+        // Dedicated left margin indicator so modified/recommended rows never shift title alignment.
         Box(
             Modifier
                 .width(3.dp)
                 .height(22.dp)
                 .clip(CircleShape)
-                .background(if (setHere) colors.accent else Color.Transparent),
+                .background(
+                    when {
+                        setHere -> colors.accent
+                        item.source is ValueSource.Fix -> colors.ok
+                        else -> Color.Transparent
+                    },
+                ),
         )
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
@@ -736,6 +883,15 @@ private fun SettingRow(
                     stringResource(R.string.settings_fix_overrides_global, item.fix?.reason.orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.warn,
+                )
+            } else if (item.source is ValueSource.Fix && item.fix != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.settings_fix_reason, item.fix!!.reason),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ok,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -807,6 +963,7 @@ private fun InlineChoiceChip(
     var expanded by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.small
     val inheritedKey = context.inherited(item)
+    val recommendedKey = context.recommendedValue(item)
     val valueText = display(item, item.value)
     Box {
         Row(
@@ -853,8 +1010,10 @@ private fun InlineChoiceChip(
         ) {
             type.options.forEach { option ->
                 val isSelected = option.key == item.value
+                val isRecommended = option.key == recommendedKey
                 val marker = when {
                     !option.available -> stringResource(R.string.editor_marker_unavailable)
+                    isRecommended -> stringResource(R.string.editor_marker_recommended)
                     option.key == inheritedKey ->
                         stringResource(
                             if (context is SettingsContext.ForGame) {
@@ -911,7 +1070,9 @@ private fun InlineChoiceChip(
                                     )
                                 }
                             }
-                            if (marker != null) Tag(marker)
+                            if (marker != null) {
+                                Tag(marker, tone = if (isRecommended) Tone.Ok else Tone.Neutral)
+                            }
                         }
                     },
                 )
@@ -931,7 +1092,7 @@ private fun SourceTag(item: ResolvedSetting, context: SettingsContext) {
                     tone = Tone.Info,
                 )
             }
-        is ValueSource.Fix -> Tag(stringResource(R.string.settings_source_fix), tone = Tone.Warn)
+        is ValueSource.Fix -> Tag(stringResource(R.string.settings_source_fix), tone = Tone.Ok)
         ValueSource.Game -> Tag(stringResource(R.string.settings_source_game), tone = Tone.Accent)
     }
 }

@@ -20,6 +20,7 @@ import build.amphora.sdk.session.LaunchPreview
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.ResolvedSettings
+import build.amphora.sdk.settings.ValueSource
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +139,16 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         resolvedSettings
             .map { resolved ->
                 resolved?.items?.count { it.spec.scope.game && resolved.visible(it.spec) && it.gameValue != null } ?: 0
+            }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Number of active maintained recommended fixes currently applied to this title. */
+    val recommendedFixCount: StateFlow<Int> =
+        resolvedSettings
+            .map { resolved ->
+                resolved?.items?.count {
+                    it.spec.scope.game && resolved.visible(it.spec) && it.source is ValueSource.Fix
+                } ?: 0
             }.distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 

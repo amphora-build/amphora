@@ -13,6 +13,7 @@ import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingGroup
 import build.amphora.sdk.settings.SettingLevel
 import build.amphora.sdk.settings.SettingSpec
+import build.amphora.sdk.settings.ValueSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,6 +49,12 @@ sealed interface SettingsContext {
         Global -> item.spec.default
         is ForGame -> item.fix?.values?.get(item.spec.id) ?: item.globalValue ?: item.spec.default
     }
+
+    /** The maintained recommended value for this setting, when a per-game fix targets it. */
+    fun recommendedValue(item: ResolvedSetting): String? = when (this) {
+        Global -> null
+        is ForGame -> item.fix?.values?.get(item.spec.id)
+    }
 }
 
 data class SettingsGroupUi(
@@ -56,6 +63,7 @@ data class SettingsGroupUi(
     /** In scope and visible, but above the chosen level. */
     val hidden: Int,
     val setHere: Int,
+    val recommended: Int = 0,
 )
 
 sealed interface SettingsUi {
@@ -71,6 +79,10 @@ sealed interface SettingsUi {
     ) : SettingsUi {
         val setHere: Int get() = groups.sumOf { it.setHere }
         val shown: Int get() = groups.sumOf { it.items.size }
+        val recommendedItems: List<ResolvedSetting>
+            get() = groups.flatMap { g -> g.items.filter { it.fix != null } }
+        val activeFixCount: Int
+            get() = recommendedItems.count { it.source is ValueSource.Fix }
 
         fun item(id: String): ResolvedSetting? = resolved.items.firstOrNull {
             it.spec.id == id
@@ -80,8 +92,9 @@ sealed interface SettingsUi {
     companion object {
         /**
          * What the screen lists: settings in scope whose condition holds, at
-         * or below [level] — plus any the user changed, whatever their level,
-         * so nothing that affects a launch is ever hidden.
+         * or below [level] — plus any the user changed or matched by a
+         * recommended per-game fix, whatever their level, so nothing that
+         * affects a launch is ever hidden.
          */
         fun build(context: SettingsContext, level: SettingLevel, resolved: ResolvedSettings): Ready {
             val groups =
@@ -89,7 +102,9 @@ sealed interface SettingsUi {
                     .filter { context.inScope(it.spec) && resolved.visible(it.spec) }
                     .groupBy { it.spec.group }
                     .map { (group, items) ->
-                        val shown = items.filter { it.spec.level <= level || context.setHere(it) }
+                        val shown = items.filter {
+                            it.spec.level <= level || context.setHere(it) || it.fix != null
+                        }
                         SettingsGroupUi(
                             group,
                             shown,
@@ -97,6 +112,7 @@ sealed interface SettingsUi {
                             setHere = items.count {
                                 context.setHere(it)
                             },
+                            recommended = items.count { it.fix != null },
                         )
                     }.sortedBy { it.group.ordinal }
             return Ready(context, level, resolved, groups)

@@ -328,6 +328,20 @@
     <string name="settings_reset_global_group">Resets global settings in this group to recipe defaults.</string>
     <string name="settings_showing">Showing %1$d</string>
     <string name="settings_modified" tools:ignore="PluralsCandidate">%1$d modified</string>
+    <string name="settings_recommended_count" tools:ignore="PluralsCandidate">%1$d recommended</string>
+    <string name="settings_group_recommended">Recommended</string>
+    <plurals name="settings_recommended_banner_applied">
+        <item quantity="one">%1$d recommended setting applied for this game</item>
+        <item quantity="other">%1$d recommended settings applied for this game</item>
+    </plurals>
+    <plurals name="settings_recommended_banner_overridden">
+        <item quantity="one">%1$d recommended setting available (overridden by you)</item>
+        <item quantity="other">%1$d recommended settings available (overridden by you)</item>
+    </plurals>
+    <plurals name="game_tag_recommended">
+        <item quantity="one">%1$d recommended setting</item>
+        <item quantity="other">%1$d recommended settings</item>
+    </plurals>
     <string name="settings_reset_group_desc">Reset group</string>
     <plurals name="settings_more_hidden">
         <item quantity="one">%1$d more %2$s setting</item>
@@ -335,14 +349,17 @@
     </plurals>
     <string name="settings_edit_desc">Edit %1$s</string>
     <string name="settings_tag_invalid">Invalid value</string>
-    <string name="settings_fix_overrides_global">Built-in fix overrides your global value: %1$s</string>
+    <string name="settings_fix_overrides_global">Recommended setting overrides your global value: %1$s</string>
+    <string name="settings_fix_reason">Recommended: %1$s</string>
     <string name="settings_source_global">Global</string>
-    <string name="settings_source_fix">Fix</string>
+    <string name="settings_source_fix">Recommended</string>
     <string name="settings_source_game">Per-game</string>
     <string name="msg_settings_reset_all">All settings reset</string>
     <string name="msg_settings_reset_group">Reset \"%1$s\"</string>
-    <string name="editor_fix_note">Built-in game fix: %1$s (source: %2$s)</string>
+    <string name="editor_fix_note">Recommended for this game: %1$s (source: %2$s)</string>
+    <string name="editor_fix_overridden_note">Recommended value is %1$s (%2$s; source: %3$s). Your per-game value currently overrides it.</string>
     <string name="editor_marker_unavailable">Unavailable</string>
+    <string name="editor_marker_recommended">Recommended</string>
     <string name="editor_marker_inherited">Inherited</string>
     <string name="editor_marker_default">Default</string>
     <string name="toggle_on">On</string>
@@ -351,12 +368,13 @@
     <string name="editor_targets_label">Maps to</string>
     <string name="editor_verify_label">How to verify</string>
     <string name="editor_btn_follow_global">Follow Global</string>
+    <string name="editor_btn_restore_recommended">Use Recommended</string>
     <string name="editor_btn_restore_default">Restore Default</string>
     <string name="editor_following_global_hint">Currently following global setting</string>
     <string name="editor_layers_label">Precedence · Low → High</string>
     <string name="editor_layer_default">Recipe</string>
     <string name="editor_layer_global">Global</string>
-    <string name="editor_layer_fix">Game Fix</string>
+    <string name="editor_layer_fix">Recommended</string>
     <string name="editor_layer_game">Per-game</string>
     <string name="editor_layer_active">◀ active</string>
     <string name="editor_invalid_note">Invalid stored value ignored: %1$s</string>

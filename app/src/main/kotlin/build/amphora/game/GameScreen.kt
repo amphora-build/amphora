@@ -116,6 +116,7 @@ import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
+import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.defaultCoverPalette
 import build.amphora.ui.format.Formats
@@ -181,6 +182,7 @@ private fun GameContent(
     val prefix by model.prefix.collectAsStateWithLifecycle()
     val resolvedSettings by model.resolvedSettings.collectAsStateWithLifecycle()
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
+    val recommendedFixCount by model.recommendedFixCount.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
@@ -273,6 +275,7 @@ private fun GameContent(
                     ready = ready,
                     updating = updating,
                     overrideCount = overrideCount,
+                    recommendedFixCount = recommendedFixCount,
                     layout = layout,
                     model = model,
                     onOpenSettings = onOpenSettings,
@@ -489,6 +492,7 @@ private fun Hero(
     ready: Boolean,
     updating: Boolean,
     overrideCount: Int,
+    recommendedFixCount: Int,
     layout: ScreenLayout,
     model: GameViewModel,
     onOpenSettings: () -> Unit,
@@ -550,6 +554,22 @@ private fun Hero(
                             style = Amphora.type.overline,
                             color = if (mine != null) colors.ok else colors.textMuted,
                         )
+                        if (recommendedFixCount > 0) {
+                            Box(
+                                Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .clickable(onClick = onOpenSettings),
+                            ) {
+                                Tag(
+                                    pluralStringResource(
+                                        R.plurals.game_tag_recommended,
+                                        recommendedFixCount,
+                                        recommendedFixCount,
+                                    ),
+                                    tone = Tone.Ok,
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     FlowRow(

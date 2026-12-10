@@ -1,5 +1,7 @@
 package build.amphora.settings
 
+import build.amphora.sdk.engine.FixMatch
+import build.amphora.sdk.engine.GameFix
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.PeArch
 import build.amphora.sdk.settings.Availability
@@ -31,23 +33,27 @@ class SettingsUiTest {
     private fun resolved(
         global: Map<String, String> = emptyMap(),
         perGame: Map<String, String> = emptyMap(),
+        fixes: Map<String, GameFix> = emptyMap(),
         gameId: String? = null,
     ): ResolvedSettings = ResolvedSettings(
         SettingsCatalog.all.map { spec ->
             val g = global[spec.id]
+            val f = fixes[spec.id]
+            val fv = f?.values?.get(spec.id)
             val p = perGame[spec.id]
             ResolvedSetting(
                 spec = spec,
-                value = p ?: g ?: spec.default,
+                value = p ?: fv ?: g ?: spec.default,
                 source =
                 when {
                     p != null -> ValueSource.Game
+                    f != null && fv != null -> ValueSource.Fix(f)
                     g != null -> ValueSource.Global
                     else -> ValueSource.Default
                 },
                 globalValue = g,
                 gameValue = p,
-                fix = null,
+                fix = f,
                 invalid = emptyList(),
                 availability = Availability.Available,
             )
@@ -102,6 +108,27 @@ class SettingsUiTest {
         )
         assertTrue(spec.id in ui.ids())
         assertEquals(1, ui.setHere)
+    }
+
+    @Test
+    fun `a recommended fix is shown even at Basic level`() {
+        val spec = SettingsCatalog.all.first {
+            it.level == SettingLevel.Advanced && it.scope.game && it.visibleWhen == null
+        }
+        val fix = GameFix(
+            match = FixMatch(steamAppId = 440),
+            values = mapOf(spec.id to "on"),
+            reason = "Proton workaround",
+            source = "ValveSoftware/Proton (proton_11.0)",
+        )
+        val ui = SettingsUi.build(
+            SettingsContext.ForGame(game),
+            SettingLevel.Basic,
+            resolved(fixes = mapOf(spec.id to fix), gameId = game.id),
+        )
+        assertTrue("Advanced setting with active fix must be visible in Basic mode", spec.id in ui.ids())
+        assertEquals(1, ui.recommendedItems.size)
+        assertEquals(1, ui.activeFixCount)
     }
 
     @Test

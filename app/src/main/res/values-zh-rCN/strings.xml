@@ -314,20 +314,34 @@
     <string name="settings_reset_global_group">这一组的全局设置回到配方默认值。</string>
     <string name="settings_showing">显示 %1$d 项</string>
     <string name="settings_modified">已改 %1$d</string>
+    <string name="settings_recommended_count">推荐 %1$d</string>
+    <string name="settings_group_recommended">推荐配置</string>
+    <plurals name="settings_recommended_banner_applied">
+        <item quantity="other">已为本游戏自动应用 %1$d 项推荐配置</item>
+    </plurals>
+    <plurals name="settings_recommended_banner_overridden">
+        <item quantity="other">本游戏有 %1$d 项推荐配置（已被你的设置覆盖）</item>
+    </plurals>
+    <plurals name="game_tag_recommended">
+        <item quantity="other">已应用 %1$d 项推荐配置</item>
+    </plurals>
     <string name="settings_reset_group_desc">恢复本组</string>
     <plurals name="settings_more_hidden">
         <item quantity="other">另有 %1$d 项%2$s设置</item>
     </plurals>
     <string name="settings_edit_desc">编辑%1$s</string>
     <string name="settings_tag_invalid">有无效值</string>
-    <string name="settings_fix_overrides_global">内置修正覆盖了你的全局值：%1$s</string>
+    <string name="settings_fix_overrides_global">推荐配置覆盖了你的全局值：%1$s</string>
+    <string name="settings_fix_reason">推荐原因：%1$s</string>
     <string name="settings_source_global">全局</string>
-    <string name="settings_source_fix">修正</string>
+    <string name="settings_source_fix">推荐</string>
     <string name="settings_source_game">本游戏</string>
     <string name="msg_settings_reset_all">已全部恢复</string>
     <string name="msg_settings_reset_group">已恢复「%1$s」</string>
-    <string name="editor_fix_note">本游戏有内置修正：%1$s（来源：%2$s）</string>
+    <string name="editor_fix_note">本游戏推荐配置：%1$s（来源：%2$s）</string>
+    <string name="editor_fix_overridden_note">本游戏推荐值为 %1$s（%2$s；来源：%3$s），当前被你的本游戏设置覆盖。</string>
     <string name="editor_marker_unavailable">尚未提供</string>
+    <string name="editor_marker_recommended">推荐</string>
     <string name="editor_marker_inherited">继承</string>
     <string name="editor_marker_default">默认</string>
     <string name="toggle_on">开启</string>
@@ -336,12 +350,13 @@
     <string name="editor_targets_label">落到</string>
     <string name="editor_verify_label">怎么确认生效</string>
     <string name="editor_btn_follow_global">跟随全局</string>
+    <string name="editor_btn_restore_recommended">恢复推荐</string>
     <string name="editor_btn_restore_default">恢复默认</string>
     <string name="editor_following_global_hint">现在跟随全局</string>
     <string name="editor_layers_label">取值来源 · 低 → 高</string>
     <string name="editor_layer_default">配方默认</string>
     <string name="editor_layer_global">你的全局</string>
-    <string name="editor_layer_fix">内置修正</string>
+    <string name="editor_layer_fix">推荐配置</string>
     <string name="editor_layer_game">本游戏</string>
     <string name="editor_layer_active">◀ 生效</string>
     <string name="editor_invalid_note">存储的值不合法，已忽略：%1$s</string>
