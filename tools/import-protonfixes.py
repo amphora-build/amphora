@@ -183,25 +183,32 @@ PROTON_COMPAT_FLAG_MAP: dict[str, tuple[str, str, str, str]] = {
         "WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1",
         "Proton nomfdxgiman: disable Media Foundation DXGI device manager",
     ),
-    "nohardwarescheduling": (
-        "valve-env",
-        "wine.env",
-        "WINE_DISABLE_HARDWARE_SCHEDULING=1",
-        "Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
-    ),
+    # Note: `nohardwarescheduling` (NVIDIA-only in d3dkmt.c:745) and `nowritewatch`
+    # (removed in Proton 11; Android already uses software write watches) are intentionally
+    # omitted because they are no-ops on Android.
     "fnad3d11": (
         "valve-env",
         "wine.env",
         "FNA3D_FORCE_DRIVER=D3D11",
         "Proton fnad3d11: force FNA3D to use the D3D11 backend",
     ),
-    "nowritewatch": (
-        "valve-env",
-        "wine.env",
-        "WINE_DISABLE_WRITE_WATCH=1",
-        "Proton nowritewatch: disable Wine write watches",
-    ),
 }
+
+# VR-only Steam AppIDs and title patterns that cannot run on Android phones/tablets.
+EXCLUDED_VR_APPIDS = frozenset({522020, 546560, 876340, 963930})
+VR_TITLE_RE = re.compile(r"(?:^|[^a-z0-9])vr(?:$|[^a-z0-9])|half-life:\s*alyx|virtual reality", re.IGNORECASE)
+
+# Desktop-only or dead env keys that are confirmed no-ops on Amphora's Android/Proton-11 stack:
+# - PROTON_SPOOF_STEAMINPUT_VIDPID: only read in winebus.sys/bus_udev.c (Android uses bus_android.c)
+# - WINE_DISABLE_HARDWARE_SCHEDULING: win32u/d3dkmt.c:745 only enables HwSch on NVIDIA proprietary GPUs
+# - WINE_DISABLE_WRITE_WATCH: removed in Proton 11; Android compiles out USE_UFFD_WRITEWATCH
+ANDROID_NOOP_ENV_KEYS = frozenset(
+    {
+        "PROTON_SPOOF_STEAMINPUT_VIDPID",
+        "WINE_DISABLE_HARDWARE_SCHEDULING",
+        "WINE_DISABLE_WRITE_WATCH",
+    }
+)
 
 PORTABLE_STEAMPLAY_ENV_PREFIXES = ("DXVK_", "VKD3D_", "PROTON_", "WINE_", "FNA3D_")
 
@@ -404,19 +411,8 @@ def extract_from_proton(proton_path: Path, proton_ref: str) -> list[ExtractedEnt
                                             title,
                                         )
                                     )
-                            elif key == "PROTON_SPOOF_STEAMINPUT_VIDPID":
-                                for aid, title in appids:
-                                    entries.append(
-                                        ExtractedEntry(
-                                            aid,
-                                            "valve-env",
-                                            "wine.env",
-                                            f"PROTON_SPOOF_STEAMINPUT_VIDPID={val}",
-                                            "Proton: spoof Steam Input VID/PID for controller detection",
-                                            source_tag,
-                                            title,
-                                        )
-                                    )
+                            # PROTON_SPOOF_STEAMINPUT_VIDPID is intentionally skipped: only read in
+                            # winebus.sys/bus_udev.c (Linux desktop), whereas Amphora uses bus_android.c.
                             elif key == "MIMALLOC_DISABLE_REDIRECT":
                                 for aid, title in appids:
                                     entries.append(
@@ -1027,10 +1023,20 @@ def extract_from_umu(umu_dir: Path) -> list[ExtractedEntry]:
     return entries
 
 
+def _is_vr_only(appid: int, title: str | None) -> bool:
+    if appid in EXCLUDED_VR_APPIDS:
+        return True
+    return bool(title and VR_TITLE_RE.search(title))
+
+
 def merge_entries(entries: list[ExtractedEntry], allowed_categories: set[str]) -> dict[int, MergedFix]:
     merged: dict[int, MergedFix] = {}
+    vr_appids: set[int] = set()
     for e in entries:
-        if e.category not in allowed_categories:
+        if _is_vr_only(e.appid, e.title):
+            vr_appids.add(e.appid)
+    for e in entries:
+        if e.category not in allowed_categories or e.appid in vr_appids:
             continue
         if e.appid not in merged:
             merged[e.appid] = MergedFix(appid=e.appid)
@@ -1270,6 +1276,8 @@ def extract_from_steamplay_vdf(vdf_path: Path) -> list[ExtractedEntry]:
                     or "$" in ev
                     or "\n" in ev
                     or "\r" in ev
+                    or ek in ANDROID_NOOP_ENV_KEYS
+                    or (ek == "DXVK_HDR" and ev == "0")
                     or not ek.startswith(PORTABLE_STEAMPLAY_ENV_PREFIXES)
                 ):
                     continue

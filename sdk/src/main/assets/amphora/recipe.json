@@ -709,16 +709,6 @@
     },
     {
       "match": {
-        "steamAppId": 2012840
-      },
-      "values": {
-        "wine.env": "WINE_DISABLE_HARDWARE_SCHEDULING=1"
-      },
-      "reason": "Portal with RTX: Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 201510
       },
       "values": {
@@ -1065,16 +1055,6 @@
     },
     {
       "match": {
-        "steamAppId": 250900
-      },
-      "values": {
-        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
-      },
-      "reason": "The Binding of Isaac: Rebirth: Proton: spoof Steam Input VID/PID for controller detection",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 252430
       },
       "values": {},
@@ -1195,16 +1175,6 @@
     },
     {
       "match": {
-        "steamAppId": 275850
-      },
-      "values": {
-        "wine.env": "WINE_DISABLE_HARDWARE_SCHEDULING=1"
-      },
-      "reason": "No Man's Sky: Proton nohardwarescheduling: disable D3DKMT hardware scheduling",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 2767030
       },
       "values": {
@@ -1308,16 +1278,6 @@
       },
       "reason": "Endless Legend: umu-protonfixes: launch argument -useembedded",
       "source": "umu-protonfixes#289130"
-    },
-    {
-      "match": {
-        "steamAppId": 297860
-      },
-      "values": {
-        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
-      },
-      "reason": "Split/Second: Proton: spoof Steam Input VID/PID for controller detection",
-      "source": "ValveSoftware/Proton (proton_11.0)"
     },
     {
       "match": {
@@ -1516,16 +1476,6 @@
       },
       "reason": "Blue Protocol: Star Resonance: umu-protonfixes: requires Windows version win7",
       "source": "umu-protonfixes#3681810"
-    },
-    {
-      "match": {
-        "steamAppId": 368340
-      },
-      "values": {
-        "wine.env": "DXVK_HDR=0"
-      },
-      "reason": "CrossCode: SteamPlay 891390: DXVK_HDR=0",
-      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -2195,16 +2145,6 @@
     },
     {
       "match": {
-        "steamAppId": 522020
-      },
-      "values": {
-        "wine.env": "OPENSSL_ia32cap=~0x20000000"
-      },
-      "reason": "Blue Effect VR: Proton: disable OpenSSL SHA-NI crash workaround",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 524220
       },
       "values": {
@@ -2232,16 +2172,6 @@
       },
       "reason": "Darwin Project: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
-        "steamAppId": 546560
-      },
-      "values": {
-        "wine.args": "-processheap"
-      },
-      "reason": "Half-Life: Alyx: SteamPlay 891390: launch argument -processheap",
-      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
@@ -2706,16 +2636,6 @@
     },
     {
       "match": {
-        "steamAppId": 876340
-      },
-      "values": {
-        "wine.heapDelayFree": "on"
-      },
-      "reason": "VR Slots 3D: Proton heapdelayfree: delay heap frees for memory-management bugs",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 879420
       },
       "values": {
@@ -2827,16 +2747,6 @@
     },
     {
       "match": {
-        "steamAppId": 939960
-      },
-      "values": {
-        "wine.env": "PROTON_SPOOF_STEAMINPUT_VIDPID=1"
-      },
-      "reason": "Far Cry New Dawn: Proton: spoof Steam Input VID/PID for controller detection",
-      "source": "ValveSoftware/Proton (proton_11.0)"
-    },
-    {
-      "match": {
         "steamAppId": 9420
       },
       "values": {
@@ -2844,17 +2754,6 @@
       },
       "reason": "Supreme Commander: umu-protonfixes: util.disable_esync() -> fall back to wineserver sync; umu-protonfixes: util.disable_fsync() -> fall back to wineserver sync",
       "source": "umu-protonfixes#9420 (->9350)"
-    },
-    {
-      "match": {
-        "steamAppId": 963930
-      },
-      "values": {},
-      "addons": [
-        "vcrun2022"
-      ],
-      "reason": "Contractors VR: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
-      "source": "umu-protonfixes#963930"
     },
     {
       "match": {
@@ -2907,16 +2806,6 @@
       ],
       "reason": "Game fix Halo:MCC: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
       "source": "umu-protonfixes#976730"
-    },
-    {
-      "match": {
-        "steamAppId": 985890
-      },
-      "values": {
-        "wine.env": "WINE_DISABLE_WRITE_WATCH=1"
-      },
-      "reason": "Streets of Rage 4: Proton nowritewatch: disable Wine write watches",
-      "source": "Valve SteamPlay 2.0 Manifests (891390)"
     },
     {
       "match": {
