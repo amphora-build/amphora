@@ -63,6 +63,7 @@
     <string name="amphora_menu_gamepad_size_large">Large</string>
     <string name="amphora_menu_gamepad_opacity">Controller Opacity</string>
     <string name="amphora_menu_quick_keys">Quick Keys</string>
+    <string name="amphora_menu_key_fullscreen">Alt+Enter · Fullscreen</string>
     <string name="amphora_menu_active_stack">Active Stack</string>
     <string name="amphora_menu_controllers_none">No physical controllers</string>
     <plurals name="amphora_menu_controllers_connected">

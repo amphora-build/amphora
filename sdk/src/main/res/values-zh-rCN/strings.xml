@@ -63,6 +63,7 @@
     <string name="amphora_menu_gamepad_size_large">偏大</string>
     <string name="amphora_menu_gamepad_opacity">手柄透明度</string>
     <string name="amphora_menu_quick_keys">快捷按键</string>
+    <string name="amphora_menu_key_fullscreen">Alt+Enter · 全屏</string>
     <string name="amphora_menu_active_stack">当前栈</string>
     <string name="amphora_menu_controllers_none">未连接物理手柄</string>
     <plurals name="amphora_menu_controllers_connected">

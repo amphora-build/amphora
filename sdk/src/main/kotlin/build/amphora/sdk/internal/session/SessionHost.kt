@@ -211,6 +211,7 @@ internal object SessionHost : WindowTree.Events {
     private var phase = SessionPhase.Starting
     private var desktopSize: String? = null
     private var appContentReady = false
+    private var hasClientSurface = false
     private var contentFrameSeen = false
     private var bootRevealJob: Job? = null
     private var contentSettleJob: Job? = null
@@ -262,6 +263,12 @@ internal object SessionHost : WindowTree.Events {
         val drained = WineDriver.drainPresents(presentDrainBuf)
         if (drained == 0) return
         pacing.recordPresents(presentDrainBuf, drained)
+        if (appContentReady && !contentFrameSeen) {
+            contentFrameSeen = true
+            if (desktopSize != null && _ui.value?.stage?.booting == true) {
+                scheduleContentReveal(CONTENT_SETTLE_GDI_MS)
+            }
+        }
         val host = surface?.takeIf { toHud } ?: return
         for (i in 0 until drained) host.recordPresent(presentDrainBuf[i])
     }
@@ -338,6 +345,7 @@ internal object SessionHost : WindowTree.Events {
         this.appContext = app
         this.spec = spec
         appContentReady = false
+        hasClientSurface = false
         contentFrameSeen = false
         bootRevealJob?.cancel()
         bootRevealJob = null
@@ -555,12 +563,14 @@ internal object SessionHost : WindowTree.Events {
         log?.line("app window ready")
         if (desktopSize != null) {
             // When wineandroid.so reports the first 3D frame directly, wait for it (with a safe
-            // fallback cap) so BootScreen opens onto a real rendered frame instead of a dark swapchain.
+            // fallback cap) so BootScreen opens onto a real rendered frame instead of a blank
+            // loading window (e.g. games that unpack archives on the UI thread after creating GL).
             val settleMs =
                 when {
                     contentFrameSeen -> CONTENT_SETTLE_GDI_MS
-                    WineDriver.supportsNativePresents() -> CONTENT_SETTLE_3D_NATIVE_MS
-                    else -> CONTENT_SETTLE_3D_MS
+                    hasClientSurface && WineDriver.supportsNativePresents() -> CONTENT_SETTLE_3D_NATIVE_MS
+                    hasClientSurface -> CONTENT_SETTLE_3D_MS
+                    else -> CONTENT_SETTLE_GDI_FALLBACK_MS
                 }
             scheduleContentReveal(settleMs)
         }
@@ -596,9 +606,12 @@ internal object SessionHost : WindowTree.Events {
 
     override fun onFramePresented() {
         if (!WineDriver.supportsNativePresents()) surface?.recordPresent()
+        // Ignore desktop background repaints before an application window or 3D surface exists,
+        // otherwise a pre-launch explorer.exe paint would prematurely dismiss the boot veil.
+        if (!appContentReady) return
         if (!contentFrameSeen) {
             contentFrameSeen = true
-            if (appContentReady && desktopSize != null && _ui.value?.stage?.booting == true) {
+            if (desktopSize != null && _ui.value?.stage?.booting == true) {
                 scheduleContentReveal(CONTENT_SETTLE_GDI_MS)
             }
         }
@@ -608,6 +621,15 @@ internal object SessionHost : WindowTree.Events {
         drainPresents(toHud = false)
         pacing.breakContinuity()
         surface?.resetPresentMetrics()
+        hasClientSurface = true
+        if (_ui.value?.stage?.booting == true) {
+            contentFrameSeen = false
+            if (appContentReady && desktopSize != null) {
+                val settleMs =
+                    if (WineDriver.supportsNativePresents()) CONTENT_SETTLE_3D_NATIVE_MS else CONTENT_SETTLE_3D_MS
+                scheduleContentReveal(settleMs)
+            }
+        }
     }
 
     override fun onTrackpadCursor(state: TrackpadCursorState) {
@@ -938,8 +960,9 @@ internal object SessionHost : WindowTree.Events {
     private const val HEARTBEAT_MS = 5_000L
     private const val APP_CONTENT_TIMEOUT_MS = 8_000L
     private const val CONTENT_SETTLE_GDI_MS = 120L
+    private const val CONTENT_SETTLE_GDI_FALLBACK_MS = 1_500L
     private const val CONTENT_SETTLE_3D_MS = 420L
-    private const val CONTENT_SETTLE_3D_NATIVE_MS = 3_500L
+    private const val CONTENT_SETTLE_3D_NATIVE_MS = 20_000L
     private const val EXIT_GRACE_MS = 4_000L
     private const val EXIT_HANDOFF_TIMEOUT_MS = 400L
     private const val EXIT_KILL_DELAY_MS = 280L

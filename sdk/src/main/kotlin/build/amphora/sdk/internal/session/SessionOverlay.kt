@@ -1582,16 +1582,32 @@ private fun QuickTab(ui: SessionUi, actions: OverlayActions) {
     Hairline()
 
     QuickControlBlock(stringResource(R.string.amphora_menu_quick_keys)) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            QuickKeyCap("Esc", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ESCAPE) }
-            QuickKeyCap("Tab", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_TAB) }
-            QuickKeyCap("Enter", Modifier.weight(1.15f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER) }
-            QuickKeyCap("F11", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_F11) }
-            QuickKeyCap("Alt+Tab", Modifier.weight(1.45f)) {
-                actions.sendShortcutKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuickKeyCap("Esc", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ESCAPE) }
+                QuickKeyCap("Tab", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_TAB) }
+                QuickKeyCap("Enter", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER) }
+                QuickKeyCap("F11", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_F11) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuickKeyCap(
+                    stringResource(R.string.amphora_menu_key_fullscreen),
+                    Modifier.weight(1f),
+                ) {
+                    actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON)
+                }
+                QuickKeyCap("Alt+Tab", Modifier.weight(1f)) {
+                    actions.sendShortcutKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON)
+                }
             }
         }
     }
@@ -1619,7 +1635,8 @@ private fun QuickKeyCap(label: String, modifier: Modifier = Modifier, onClick: (
             .clickable {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 onClick()
-            },
+            }
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1627,6 +1644,7 @@ private fun QuickKeyCap(label: String, modifier: Modifier = Modifier, onClick: (
             style = Amphora.type.monoSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
             color = colors.text,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
