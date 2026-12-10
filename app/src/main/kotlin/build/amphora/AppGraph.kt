@@ -23,6 +23,7 @@ import build.amphora.plugin.host.PreparedPluginLaunch
 import build.amphora.plugins.DownloadSpeedTracker
 import build.amphora.plugins.DownloadTelemetry
 import build.amphora.plugins.PluginArtworkCache
+import build.amphora.redist.RedistInstaller
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
 import build.amphora.sdk.engine.AddonResult
@@ -93,6 +94,16 @@ class AppGraph(val app: Application) {
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)
 
     private var monoJob: Job? = null
+
+    /** Official Microsoft redistributables downloaded on-demand and installed silently per prefix. */
+    val redist: RedistInstaller =
+        RedistInstaller(sdk, scope) { detail, isError ->
+            if (isError) {
+                messages.show(string(R.string.redist_failed, detail), Message.Tone.Error)
+            } else {
+                messages.show(string(R.string.redist_started, detail), Message.Tone.Ok)
+            }
+        }
     private var pluginsStarted = false
     private val packageChanges = Channel<PackageChange>(Channel.UNLIMITED)
 

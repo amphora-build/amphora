@@ -166,6 +166,14 @@
         <item quantity="other">%d hidden</item>
     </plurals>
     <string name="msg_game_added">Added \"%1$s\"</string>
+    <string name="redist_section_label">Windows Runtimes</string>
+    <string name="redist_section_desc">Download official Microsoft redistributables once (SHA-256 verified) and install silently into this game\'s prefix.</string>
+    <string name="redist_btn_install">Install %1$s (%2$s)</string>
+    <string name="redist_downloading">Downloading %1$s… %2$s</string>
+    <string name="redist_verifying">Verifying %1$s checksum…</string>
+    <string name="redist_launching">Installing %1$s into prefix…</string>
+    <string name="redist_started">Started installing %1$s into prefix</string>
+    <string name="redist_failed">Runtime install failed: %1$s</string>
     <string name="msg_game_already_added">\"%1$s\" is already in the library</string>
     <string name="msg_game_rejected">Could not add: %1$s</string>
 

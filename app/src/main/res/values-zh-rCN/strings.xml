@@ -156,6 +156,14 @@
         <item quantity="other">%d 个隐藏</item>
     </plurals>
     <string name="msg_game_added">已添加「%1$s」</string>
+    <string name="redist_section_label">常用 Windows 运行库</string>
+    <string name="redist_section_desc">从微软官方直链下载（本地校验 SHA-256，全机只下一次）并静默安装到本游戏前缀。</string>
+    <string name="redist_btn_install">安装 %1$s（%2$s）</string>
+    <string name="redist_downloading">正在下载 %1$s… %2$s</string>
+    <string name="redist_verifying">正在校验 %1$s 完整性…</string>
+    <string name="redist_launching">正在静默安装 %1$s 到前缀…</string>
+    <string name="redist_started">已开始在前缀中安装 %1$s</string>
+    <string name="redist_failed">运行库安装失败：%1$s</string>
     <string name="msg_game_already_added">「%1$s」已经在游戏库里</string>
     <string name="msg_game_rejected">没能添加：%1$s</string>
 

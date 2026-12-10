@@ -26,8 +26,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.redist.RedistCatalog
+import build.amphora.redist.RedistInstallState
+import build.amphora.redist.RedistPackage
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.LaunchStep
@@ -180,6 +184,15 @@ fun EndedSessionBanner(
                 null
             }
     }
+    val libraryGames by graph.sdk.library.games.collectAsStateWithLifecycle()
+    val redistState by graph.redist.state.collectAsStateWithLifecycle()
+    val targetGame = session.gameId?.let { gid -> libraryGames?.firstOrNull { it.id == gid } }
+    val matchedRedist =
+        if (problem == SessionProblem.MissingDll && missingDll != null && targetGame != null) {
+            RedistCatalog.matchDll(missingDll!!, targetGame.arch)
+        } else {
+            null
+        }
     val failed = !session.reachedDesktop || problem != null
     val titleRes =
         when {
@@ -243,6 +256,15 @@ fun EndedSessionBanner(
         }
         if (problem == SessionProblem.MissingMono && mono?.size != null) {
             MonoAction(mono, Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp))
+        }
+        if (matchedRedist != null && targetGame != null) {
+            RedistAction(
+                pack = matchedRedist,
+                gameId = targetGame.id,
+                state = redistState,
+                onInstall = { graph.redist.install(targetGame, matchedRedist) },
+                modifier = Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp),
+            )
         }
         val hintText =
             when {
@@ -318,6 +340,83 @@ private fun MonoAction(offer: MonoOffer, modifier: Modifier = Modifier) {
                     kind = ButtonKind.Primary,
                     size = ButtonSize.Compact,
                     icon = Icons.Outlined.Download,
+                )
+            }
+        }
+    }
+}
+
+/** One click from "missing VC++/DirectX DLL" to downloading from Microsoft CDN and installing into the game prefix. */
+@Composable
+private fun RedistAction(
+    pack: RedistPackage,
+    gameId: String,
+    state: RedistInstallState,
+    onInstall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Amphora.colors
+    val mine =
+        when (state) {
+            is RedistInstallState.Downloading -> state.pack.id == pack.id && state.gameId == gameId
+            is RedistInstallState.Verifying -> state.pack.id == pack.id && state.gameId == gameId
+            is RedistInstallState.Launching -> state.pack.id == pack.id && state.gameId == gameId
+            is RedistInstallState.Started -> state.pack.id == pack.id && state.gameId == gameId
+            is RedistInstallState.Failed -> state.pack.id == pack.id && state.gameId == gameId
+            RedistInstallState.Idle -> false
+        }
+    val busyOther =
+        !mine &&
+            (
+                state is RedistInstallState.Downloading ||
+                    state is RedistInstallState.Verifying ||
+                    state is RedistInstallState.Launching
+                )
+    Column(modifier.fillMaxWidth()) {
+        when {
+            mine && state is RedistInstallState.Downloading -> {
+                Text(
+                    stringResource(R.string.redist_downloading, pack.shortTitle, Formats.percent(state.progress)),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                ProgressTrack(state.progress, ticks = false, height = 4.dp)
+            }
+            mine && state is RedistInstallState.Verifying -> {
+                Text(
+                    stringResource(R.string.redist_verifying, pack.shortTitle),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                ProgressTrack(null, ticks = false, height = 4.dp)
+            }
+            mine && state is RedistInstallState.Launching -> {
+                Text(
+                    stringResource(R.string.redist_launching, pack.shortTitle),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                ProgressTrack(null, ticks = false, height = 4.dp)
+            }
+            else -> {
+                if (mine && state is RedistInstallState.Failed) {
+                    Text(
+                        stringResource(R.string.redist_failed, state.message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.danger,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                AmphoraButton(
+                    stringResource(R.string.redist_btn_install, pack.title, Formats.bytes(pack.size)),
+                    onInstall,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Download,
+                    enabled = !busyOther,
                 )
             }
         }

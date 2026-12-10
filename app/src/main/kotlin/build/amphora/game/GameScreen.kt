@@ -86,6 +86,8 @@ import build.amphora.plugins.InstallRow
 import build.amphora.plugins.VariantAction
 import build.amphora.plugins.preferredVariant
 import build.amphora.plugins.variantAction
+import build.amphora.redist.RedistCatalog
+import build.amphora.redist.RedistInstallState
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.library.Game
@@ -114,6 +116,7 @@ import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SectionHeader
+import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tag
@@ -1191,6 +1194,10 @@ private fun PrefixPanel(
             KeyValueRow(stringResource(R.string.kv_created), date.format(Date(record.createdAt)), mono = false)
         }
         Spacer(Modifier.height(14.dp))
+        CommonRedistSection(game = game, idle = idle)
+        Spacer(Modifier.height(14.dp))
+        Hairline()
+        Spacer(Modifier.height(14.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AmphoraButton(
                 stringResource(R.string.btn_export_saves),
@@ -1220,6 +1227,78 @@ private fun PrefixPanel(
                 icon = Icons.Outlined.DeleteOutline,
                 enabled = idle && (info.record != null || info.userdataFiles > 0),
             )
+        }
+    }
+}
+
+@Composable
+private fun CommonRedistSection(game: Game, idle: Boolean) {
+    val graph = LocalAppGraph.current
+    val colors = Amphora.colors
+    val redistState by graph.redist.state.collectAsStateWithLifecycle()
+    val packs = remember(game.arch) { RedistCatalog.primaryForArch(game.arch) }
+    val activeHere =
+        when (val s = redistState) {
+            is RedistInstallState.Downloading -> s.gameId == game.id
+            is RedistInstallState.Verifying -> s.gameId == game.id
+            is RedistInstallState.Launching -> s.gameId == game.id
+            else -> false
+        }
+    val busy =
+        redistState is RedistInstallState.Downloading ||
+            redistState is RedistInstallState.Verifying ||
+            redistState is RedistInstallState.Launching
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.redist_section_label))
+        Text(
+            stringResource(R.string.redist_section_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+        )
+        if (activeHere) {
+            when (val s = redistState) {
+                is RedistInstallState.Downloading -> {
+                    Text(
+                        stringResource(R.string.redist_downloading, s.pack.shortTitle, Formats.percent(s.progress)),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textMuted,
+                    )
+                    ProgressTrack(s.progress, ticks = false, height = 4.dp)
+                }
+                is RedistInstallState.Verifying -> {
+                    Text(
+                        stringResource(R.string.redist_verifying, s.pack.shortTitle),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textMuted,
+                    )
+                    ProgressTrack(null, ticks = false, height = 4.dp)
+                }
+                is RedistInstallState.Launching -> {
+                    Text(
+                        stringResource(R.string.redist_launching, s.pack.shortTitle),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textMuted,
+                    )
+                    ProgressTrack(null, ticks = false, height = 4.dp)
+                }
+                else -> Unit
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            packs.forEach { pack ->
+                AmphoraButton(
+                    "${pack.shortTitle} · ${Formats.bytes(pack.size)}",
+                    { graph.redist.install(game, pack) },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Download,
+                    enabled = idle && !busy,
+                )
+            }
         }
     }
 }
