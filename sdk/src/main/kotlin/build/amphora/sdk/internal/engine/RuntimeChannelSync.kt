@@ -284,6 +284,7 @@ internal object RuntimeChannelSync {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Amphora-SDK/1")
                 setRequestProperty("Accept", "application/json")
             }
         try {
