@@ -1,6 +1,8 @@
 package build.amphora.sdk.engine
 
 import build.amphora.sdk.internal.AmphoraJson
+import build.amphora.sdk.internal.settings.GameFixActions
+import build.amphora.sdk.internal.settings.GameFixRule
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import kotlinx.serialization.SerializationException
@@ -161,17 +163,20 @@ class RecipeTest {
     }
 
     @Test
-    fun `fixes in the shipped recipe name per-game settings with valid values`() {
-        for (fix in shippedRecipe().fixes) {
-            val match = fix.match
+    fun `fixes in the shipped recipe name per-game settings or valid actions`() {
+        val raw = shippedRecipeText()
+        val rules = GameFixActions.parseRecipeRules(raw)
+        assertEquals(shippedRecipe().fixes.size, rules.size)
+        for (rule in rules) {
+            val match = rule.match
             assertTrue(
-                "a fix must match something: $fix",
+                "a fix must match something: $rule",
                 match.exeSha256 != null || match.exeName != null || match.steamAppId != null,
             )
-            assertTrue("a fix needs values: $fix", fix.values.isNotEmpty())
-            assertTrue("a fix needs a reason: $fix", fix.reason.isNotBlank())
-            assertTrue("a fix needs a verification source: $fix", fix.source.isNotBlank())
-            for ((id, value) in fix.values) {
+            assertTrue("a fix needs values or declarative actions: $rule", rule.values.isNotEmpty() || rule.hasActions)
+            assertTrue("a fix needs a reason: $rule", rule.reason.isNotBlank())
+            assertTrue("a fix needs a verification source: $rule", rule.source.isNotBlank())
+            for ((id, value) in rule.values) {
                 val spec = SettingsCatalog[id]
                 checkNotNull(spec) { "fix names unknown setting $id" }
                 assertTrue("$id is not a per-game setting", spec.scope.game)
@@ -187,22 +192,24 @@ class RecipeTest {
             dir.listFiles { f -> f.isFile && f.extension == "json" }
                 .orEmpty()
                 .sortedBy { it.name }
-                .map { AmphoraJson.decodeFromString(GameFix.serializer(), it.readText()) }
+                .map { AmphoraJson.decodeFromString(GameFixRule.serializer(), it.readText()) }
         assertEquals(
             "Run `python3 tools/sync-fixes.py --sync` after editing fixes/*.json",
             fromDir,
-            shippedRecipe().fixes,
+            GameFixActions.parseRecipeRules(shippedRecipeText()),
         )
     }
 
     private fun decode(json: String): Recipe = AmphoraJson.decodeFromString(Recipe.serializer(), json.trimIndent())
 
-    private fun shippedRecipe(): Recipe {
+    private fun shippedRecipeText(): String {
         // Unit tests run in the module directory; fall back to the repository root.
         val file =
             listOf("src/main/assets/amphora/recipe.json", "sdk/src/main/assets/amphora/recipe.json")
                 .map(::File)
                 .first { it.isFile }
-        return decode(file.readText())
+        return file.readText()
     }
+
+    private fun shippedRecipe(): Recipe = decode(shippedRecipeText())
 }

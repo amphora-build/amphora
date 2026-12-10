@@ -22,8 +22,25 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXES_DIR = REPO_ROOT / "fixes"
 RECIPE_PATH = REPO_ROOT / "sdk/src/main/assets/amphora/recipe.json"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ALLOWED_FIX_KEYS = {"match", "values", "reason", "source"}
+ADDON_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+ALLOWED_FIX_KEYS = {"match", "values", "reason", "source", "registry", "iniPatches", "exeRewrite", "addons"}
 ALLOWED_MATCH_KEYS = {"exeSha256", "exeName", "steamAppId"}
+ALLOWED_REGISTRY_KEYS = {"hive", "keyPath", "valueName", "stringValue", "dwordValue"}
+ALLOWED_HIVES = {"HKCU", "HKLM"}
+ALLOWED_INI_KEYS = {"path", "section", "key", "value", "onlyIfMissing"}
+ALLOWED_INI_SCOPES = {"game", "prefix", "users"}
+ALLOWED_REWRITE_KEYS = {"from", "to"}
+
+
+def _is_safe_rel_path(value: str) -> bool:
+    s = value.strip()
+    if not s or s.startswith("/") or s.startswith("\\") or DRIVE_PREFIX_RE.match(s):
+        return False
+    if any(ch in s for ch in ("\x00", "\n", "\r")):
+        return False
+    parts = s.replace("\\", "/").split("/")
+    return all(part and part not in (".", "..") for part in parts)
 
 
 def validate_fix(path: Path, raw: Any) -> dict[str, Any]:
@@ -55,14 +72,121 @@ def validate_fix(path: Path, raw: Any) -> dict[str, Any]:
         if isinstance(app_id, bool) or not isinstance(app_id, int) or app_id <= 0:
             raise ValueError(f"{path}: match.steamAppId must be a positive integer")
 
-    values = raw.get("values")
-    if not isinstance(values, dict) or not values:
-        raise ValueError(f"{path}: 'values' must be a non-empty object")
+    values = raw.get("values", {})
+    if not isinstance(values, dict):
+        raise ValueError(f"{path}: 'values' must be a JSON object")
     for k, v in values.items():
         if not isinstance(k, str) or not k.strip():
             raise ValueError(f"{path}: setting id must be a non-empty string")
         if not isinstance(v, str):
             raise ValueError(f"{path}: setting value for '{k}' must be a string")
+
+    registry_raw = raw.get("registry")
+    normalized_registry: list[dict[str, Any]] | None = None
+    if registry_raw is not None:
+        if not isinstance(registry_raw, list):
+            raise ValueError(f"{path}: 'registry' must be a list")
+        normalized_registry = []
+        for idx, entry in enumerate(registry_raw):
+            if not isinstance(entry, dict):
+                raise ValueError(f"{path}: registry[{idx}] must be an object")
+            bad = set(entry.keys()) - ALLOWED_REGISTRY_KEYS
+            if bad:
+                raise ValueError(f"{path}: registry[{idx}] unknown keys: {sorted(bad)}")
+            hive = entry.get("hive")
+            if hive not in ALLOWED_HIVES:
+                raise ValueError(f"{path}: registry[{idx}].hive must be HKCU or HKLM")
+            key_path = entry.get("keyPath")
+            if not isinstance(key_path, str) or not key_path.strip():
+                raise ValueError(f"{path}: registry[{idx}].keyPath must be a non-empty string")
+            value_name = entry.get("valueName")
+            if value_name is not None and not isinstance(value_name, str):
+                raise ValueError(f"{path}: registry[{idx}].valueName must be a string")
+            str_val = entry.get("stringValue")
+            dword_val = entry.get("dwordValue")
+            if str_val is not None and not isinstance(str_val, str):
+                raise ValueError(f"{path}: registry[{idx}].stringValue must be a string")
+            if dword_val is not None and (isinstance(dword_val, bool) or not isinstance(dword_val, int)):
+                raise ValueError(f"{path}: registry[{idx}].dwordValue must be an integer")
+            if str_val is not None and dword_val is not None:
+                raise ValueError(f"{path}: registry[{idx}] cannot set both stringValue and dwordValue")
+            item: dict[str, Any] = {"hive": hive, "keyPath": key_path.strip()}
+            if value_name is not None:
+                item["valueName"] = value_name
+            if str_val is not None:
+                item["stringValue"] = str_val
+            if dword_val is not None:
+                item["dwordValue"] = dword_val
+            normalized_registry.append(item)
+
+    ini_raw = raw.get("iniPatches")
+    normalized_ini: list[dict[str, Any]] | None = None
+    if ini_raw is not None:
+        if not isinstance(ini_raw, list):
+            raise ValueError(f"{path}: 'iniPatches' must be a list")
+        normalized_ini = []
+        for idx, patch in enumerate(ini_raw):
+            if not isinstance(patch, dict):
+                raise ValueError(f"{path}: iniPatches[{idx}] must be an object")
+            bad = set(patch.keys()) - ALLOWED_INI_KEYS
+            if bad:
+                raise ValueError(f"{path}: iniPatches[{idx}] unknown keys: {sorted(bad)}")
+            p = patch.get("path")
+            if not isinstance(p, str) or ":" not in p:
+                raise ValueError(f"{path}: iniPatches[{idx}].path must start with game:, prefix:, or users:")
+            scope, rel = p.split(":", 1)
+            if scope not in ALLOWED_INI_SCOPES or not _is_safe_rel_path(rel):
+                raise ValueError(f"{path}: iniPatches[{idx}].path is unsafe: {p!r}")
+            for field in ("section", "key", "value"):
+                fv = patch.get(field)
+                if not isinstance(fv, str) or (field != "value" and not fv.strip()) or "\n" in fv or "\r" in fv:
+                    raise ValueError(f"{path}: iniPatches[{idx}].{field} is invalid")
+            only_if_missing = patch.get("onlyIfMissing", True)
+            if not isinstance(only_if_missing, bool):
+                raise ValueError(f"{path}: iniPatches[{idx}].onlyIfMissing must be boolean")
+            entry_out: dict[str, Any] = {
+                "path": f"{scope}:{rel.strip()}",
+                "section": patch["section"].strip(),
+                "key": patch["key"].strip(),
+                "value": patch["value"],
+            }
+            if not only_if_missing:
+                entry_out["onlyIfMissing"] = False
+            normalized_ini.append(entry_out)
+
+    rewrite_raw = raw.get("exeRewrite")
+    normalized_rewrite: dict[str, str] | None = None
+    if rewrite_raw is not None:
+        if not isinstance(rewrite_raw, dict):
+            raise ValueError(f"{path}: 'exeRewrite' must be an object")
+        bad = set(rewrite_raw.keys()) - ALLOWED_REWRITE_KEYS
+        if bad:
+            raise ValueError(f"{path}: exeRewrite unknown keys: {sorted(bad)}")
+        src_exe = rewrite_raw.get("from")
+        dst_exe = rewrite_raw.get("to")
+        if not isinstance(src_exe, str) or not _is_safe_rel_path(src_exe):
+            raise ValueError(f"{path}: exeRewrite.from must be a safe relative path")
+        if not isinstance(dst_exe, str) or not _is_safe_rel_path(dst_exe):
+            raise ValueError(f"{path}: exeRewrite.to must be a safe relative path")
+        if src_exe.strip().lower() == dst_exe.strip().lower():
+            raise ValueError(f"{path}: exeRewrite.from and exeRewrite.to cannot be identical")
+        normalized_rewrite = {"from": src_exe.strip(), "to": dst_exe.strip()}
+
+    addons_raw = raw.get("addons")
+    normalized_addons: list[str] | None = None
+    if addons_raw is not None:
+        if not isinstance(addons_raw, list):
+            raise ValueError(f"{path}: 'addons' must be a list")
+        normalized_addons = []
+        for idx, slug in enumerate(addons_raw):
+            if not isinstance(slug, str) or not ADDON_SLUG_RE.match(slug):
+                raise ValueError(f"{path}: addons[{idx}] invalid addon slug: {slug!r}")
+            if slug not in normalized_addons:
+                normalized_addons.append(slug)
+
+    has_action = bool(normalized_registry or normalized_ini or normalized_rewrite or normalized_addons)
+    if not values and not has_action:
+        raise ValueError(f"{path}: fix must specify non-empty 'values' or at least one action (registry/iniPatches/exeRewrite/addons)")
 
     reason = raw.get("reason")
     if not isinstance(reason, str) or not reason.strip():
@@ -80,12 +204,21 @@ def validate_fix(path: Path, raw: Any) -> dict[str, Any]:
     if app_id is not None:
         normalized_match["steamAppId"] = app_id
 
-    return {
+    out: dict[str, Any] = {
         "match": normalized_match,
         "values": dict(values),
-        "reason": reason.strip(),
-        "source": source.strip(),
     }
+    if normalized_registry:
+        out["registry"] = normalized_registry
+    if normalized_ini:
+        out["iniPatches"] = normalized_ini
+    if normalized_rewrite:
+        out["exeRewrite"] = normalized_rewrite
+    if normalized_addons:
+        out["addons"] = normalized_addons
+    out["reason"] = reason.strip()
+    out["source"] = source.strip()
+    return out
 
 
 def load_fixes(fixes_dir: Path) -> list[dict[str, Any]]:

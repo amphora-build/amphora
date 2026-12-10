@@ -8,6 +8,7 @@ import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.PrepareStep
 import build.amphora.sdk.internal.container.WineRegistry
 import build.amphora.sdk.internal.sdkString
+import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.logs.LogStore
 import build.amphora.sdk.session.LaunchExtras
@@ -82,12 +83,25 @@ internal class SessionPreparer(
                 ensureActive()
                 val finalSpec = shaderPrep?.spec ?: spec
                 val regWarnings = WineRegistry.applyLaunchEntries(File(finalSpec.prefixDir), plan.registryEntries)
-                val allWarnings = plan.warnings + regWarnings
+                val (iniApplied, iniWarnings) =
+                    if (game != null && plan.iniPatches.isNotEmpty()) {
+                        GameFixActions.applyIniPatches(game.exeDirectory, File(finalSpec.prefixDir), plan.iniPatches)
+                    } else {
+                        0 to emptyList()
+                    }
+                val allWarnings = plan.warnings + regWarnings + iniWarnings
                 SessionNetwork.writeSnapshot(context, SessionNetwork.resolvFile(File(finalSpec.prefixDir)))
                 planner.cleanStaleDxvkConfig(plan)
                 val log = SessionLog(File(finalSpec.logFile))
                 log.start()
                 log.header(finalSpec, plan.config, allWarnings, plan.redactedEnvKeys)
+                if (plan.appliedFixNotes.isNotEmpty() || iniApplied > 0) {
+                    val parts = buildList {
+                        addAll(plan.appliedFixNotes)
+                        if (iniApplied > 0) add("iniPatches=$iniApplied")
+                    }
+                    log.line("fix-actions: ${parts.joinToString(", ")}")
+                }
                 shaderPrep?.sync?.let { s ->
                     log.line(
                         "shader-cache sync: mode=${plan.config.shaderCloud} bucket=${s.bucket.ifEmpty { "-" }} " +

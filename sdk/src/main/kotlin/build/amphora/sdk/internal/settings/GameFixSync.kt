@@ -62,7 +62,18 @@ internal object GameFixSync {
         val fixes: List<GameFix> = emptyList(),
     )
 
-    internal data class SyncOutcome(val status: String, val fixes: List<GameFix>? = null)
+    @Serializable
+    private data class RemoteFixRuleBundle(
+        val format: Int = BUNDLE_FORMAT,
+        val updatedAt: String = "",
+        val fixes: List<GameFixRule> = emptyList(),
+    )
+
+    internal data class SyncOutcome(
+        val status: String,
+        val fixes: List<GameFix>? = null,
+        val rules: List<GameFixRule>? = null,
+    )
 
     /** Canonical bytes signed by the publisher (`amphora-fixes-v1\n{format}\n{sha256_lower}\n{size}\n{updatedAt}`). */
     internal fun signedPayload(format: Int, sha256: String, size: Long, updatedAt: String): ByteArray =
@@ -107,7 +118,16 @@ internal object GameFixSync {
     fun loadCached(
         fixesDir: File,
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
-    ): List<GameFix> {
+    ): List<GameFix> = loadCachedRules(fixesDir, trustedPublicKeys).map { it.toGameFix() }.let(::sanitizeFixes)
+
+    /**
+     * Loads full [GameFixRule]s (including declarative `registry`, `iniPatches`, `exeRewrite`,
+     * `addons`) from [fixesDir] after verifying both Ed25519 signature and SHA-256 digest.
+     */
+    fun loadCachedRules(
+        fixesDir: File,
+        trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+    ): List<GameFixRule> {
         val metaFile = File(fixesDir, META_FILE)
         val bundleFile = File(fixesDir, BUNDLE_FILE)
         if (!metaFile.isFile || !bundleFile.isFile) return emptyList()
@@ -125,12 +145,12 @@ internal object GameFixSync {
                 purgeCached(fixesDir)
                 return emptyList()
             }
-            val bundle = AmphoraJson.decodeFromString(RemoteFixBundle.serializer(), bytes.toString(Charsets.UTF_8))
+            val bundle = AmphoraJson.decodeFromString(RemoteFixRuleBundle.serializer(), bytes.toString(Charsets.UTF_8))
             if (bundle.format != BUNDLE_FORMAT) {
                 purgeCached(fixesDir)
                 return emptyList()
             }
-            sanitizeFixes(bundle.fixes)
+            GameFixActions.sanitizeRules(bundle.fixes)
         }.getOrElse { err ->
             AmphoraLog.w("fixes-sync: failed to load cached fixes; purging", err)
             purgeCached(fixesDir)
@@ -205,19 +225,20 @@ internal object GameFixSync {
                 return SyncOutcome("rejected_digest_mismatch")
             }
             val bundle =
-                AmphoraJson.decodeFromString(RemoteFixBundle.serializer(), bundleBytes.toString(Charsets.UTF_8))
+                AmphoraJson.decodeFromString(RemoteFixRuleBundle.serializer(), bundleBytes.toString(Charsets.UTF_8))
             if (bundle.format != BUNDLE_FORMAT) {
                 writeNextCheckAt(fixesDir, nowMs + ERROR_BACKOFF_MS)
                 return SyncOutcome("rejected_format")
             }
 
-            val sanitized = sanitizeFixes(bundle.fixes)
+            val sanitizedRules = GameFixActions.sanitizeRules(bundle.fixes)
+            val sanitized = sanitizeFixes(sanitizedRules.map { it.toGameFix() })
             fixesDir.mkdirs()
             writeAtomically(File(fixesDir, BUNDLE_FILE), bundleBytes)
             writeTextAtomically(File(fixesDir, META_FILE), metaText)
             writeNextCheckAt(fixesDir, nowMs + SUCCESS_TTL_MS)
-            AmphoraLog.i("fixes-sync: updated ${sanitized.size} per-game fix(es) (${meta.updatedAt})")
-            SyncOutcome("updated", sanitized)
+            AmphoraLog.i("fixes-sync: updated ${sanitizedRules.size} per-game fix(es) (${meta.updatedAt})")
+            SyncOutcome("updated", sanitized, sanitizedRules)
         }.getOrElse { err ->
             AmphoraLog.w("fixes-sync: sync failed", err)
             runCatching { writeNextCheckAt(fixesDir, nowMs + ERROR_BACKOFF_MS) }

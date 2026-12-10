@@ -13,6 +13,9 @@ import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.engine.engineDllOverrides
 import build.amphora.sdk.internal.engine.engineEnv
 import build.amphora.sdk.internal.sdkString
+import build.amphora.sdk.internal.settings.FixActionStore
+import build.amphora.sdk.internal.settings.FixIniPatch
+import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchRegistryEntry
@@ -34,6 +37,8 @@ internal data class Plan(
     val drives: List<DriveMount> = emptyList(),
     val redactedEnvKeys: Set<String> = emptySet(),
     val registryEntries: List<LaunchRegistryEntry> = emptyList(),
+    val iniPatches: List<FixIniPatch> = emptyList(),
+    val appliedFixNotes: List<String> = emptyList(),
 )
 
 /** The display a session goes full screen on, in pixels, either orientation. */
@@ -46,6 +51,7 @@ internal class SessionPlanner(
     private val prefixes: PrefixStore,
     private val settings: SettingsRepository,
     private val context: Context? = null,
+    private val fixActions: FixActionStore = FixActionStore(),
     private val drives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
     private val gpu: () -> Pair<String?, Int?> = { "Adreno (TM) 830" to 830 },
     private val screen: () -> ScreenSize,
@@ -81,12 +87,27 @@ internal class SessionPlanner(
             )
 
         val warnings = ArrayList<String>()
+        val appliedFixNotes = ArrayList<String>()
+        val matchingRules =
+            game?.let { fixActions.matching(it, config.steamAppId ?: it.detectedAppId) }.orEmpty()
+        val fixRegistryEntries = GameFixActions.toLaunchRegistryEntries(matchingRules)
+        val fixIniPatches = matchingRules.flatMap { it.iniPatches }
         val command: List<String>
         val workingDir: File
         val title: String
         when (target) {
             is LaunchTarget.Play -> {
-                val exe = extras.executableOverride ?: File(target.game.exePath)
+                val baseExe = extras.executableOverride ?: File(target.game.exePath)
+                val rewrite =
+                    if (extras.executableOverride == null) {
+                        GameFixActions.resolveExeRewrite(baseExe, matchingRules)
+                    } else {
+                        null
+                    }
+                val exe = rewrite?.first ?: baseExe
+                if (rewrite != null) {
+                    appliedFixNotes += "exeRewrite ${rewrite.second.from} -> ${rewrite.second.to}"
+                }
                 if (!exe.isFile) {
                     warnings += context.sdkString(
                         R.string.amphora_warn_missing_exe,
@@ -149,7 +170,9 @@ internal class SessionPlanner(
             cacheDir = cacheDir,
             drives = mounts,
             redactedEnvKeys = extras.redactedEnvKeys,
-            registryEntries = extras.registryEntries,
+            registryEntries = fixRegistryEntries + extras.registryEntries,
+            iniPatches = fixIniPatches,
+            appliedFixNotes = appliedFixNotes,
         )
     }
 

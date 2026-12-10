@@ -20,6 +20,8 @@ import build.amphora.sdk.internal.io.emptyTrash
 import build.amphora.sdk.internal.io.moveToTrashAndDelete
 import build.amphora.sdk.internal.session.ScreenSize
 import build.amphora.sdk.internal.session.SessionPlanner
+import build.amphora.sdk.internal.settings.FixActionStore
+import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.internal.settings.GameFixSync
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.GameLibrary
@@ -48,8 +50,12 @@ public class AmphoraSdk private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val io = Dispatchers.IO
 
+    private val bundledRecipeText: String = loadRecipeText(app)
+
     /** The single combination of runtime and fixes this build runs (12 §2.1). */
-    public val recipe: Recipe = loadRecipe(app)
+    public val recipe: Recipe = parseRecipe(bundledRecipeText)
+
+    private val fixActions = FixActionStore(GameFixActions.parseRecipeRules(bundledRecipeText))
 
     private val downloader = Downloader(userAgent(app), io)
 
@@ -124,6 +130,7 @@ public class AmphoraSdk private constructor(context: Context) {
                 prefixes,
                 settings,
                 context = app,
+                fixActions = fixActions,
                 gpu = { probedGpu },
             ) { screenSize(app) },
             prefixes = prefixes,
@@ -150,12 +157,17 @@ public class AmphoraSdk private constructor(context: Context) {
             withContext(io) {
                 probedGpu
                 emptyTrash(paths.trash)
-                val cached = GameFixSync.loadCached(paths.fixes)
-                if (cached.isNotEmpty()) settings.updateExtraFixes(cached)
+                val cachedRules = GameFixSync.loadCachedRules(paths.fixes)
+                if (cachedRules.isNotEmpty()) {
+                    fixActions.updateExtra(cachedRules)
+                    val cachedFixes = GameFixSync.sanitizeFixes(cachedRules.map { it.toGameFix() })
+                    if (cachedFixes.isNotEmpty()) settings.updateExtraFixes(cachedFixes)
+                }
             }
             sessions.housekeeping()
             withContext(io) {
                 val outcome = GameFixSync.sync(recipe.shaderCacheUrl, paths.fixes)
+                if (outcome.rules != null) fixActions.updateExtra(outcome.rules)
                 if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
                 val rtOutcome = RuntimeChannelSync.sync(recipe.shaderCacheUrl, paths.runtimeChannel)
                 val latest = rtOutcome.manifest
@@ -191,8 +203,10 @@ public class AmphoraSdk private constructor(context: Context) {
             instance ?: AmphoraSdk(context).also { instance = it }
         }
 
-        private fun loadRecipe(context: Context): Recipe {
-            val text = context.assets.open(RECIPE_ASSET).use { it.readBytes().decodeToString() }
+        private fun loadRecipeText(context: Context): String =
+            context.assets.open(RECIPE_ASSET).use { it.readBytes().decodeToString() }
+
+        private fun parseRecipe(text: String): Recipe {
             val recipe = AmphoraJson.decodeFromString(Recipe.serializer(), text)
             check(recipe.format == Recipe.FORMAT) { "recipe format ${recipe.format}, expected ${Recipe.FORMAT}" }
             AmphoraLog.i("recipe ${recipe.id}, runtime ${recipe.runtime.name}")

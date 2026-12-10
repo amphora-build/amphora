@@ -9,7 +9,7 @@
 | 频道 | 路径 | R2 对象前缀 | Ed25519 签名域与 Canonical Payload | 兼容保护 | 更新节奏 |
 |---|---|---|---|---|---|
 | **1. Runtime 频道**（Wine/FEX/DXVK/vkd3d/Turnip + Mono） | `GET /v1/runtime/p<N>.meta.json`<br>`GET /v1/runtime/p<N>.json` | `runtime/p<N>.{meta.json,json}` | `amphora-runtime-v1\n{protocol}\n{format}\n{sha256_lower}\n{size}\n{updatedAt}` | 按宿主↔`wineandroid.drv` 协议号 `p<N>` 隔离（当前 `p1`）；不兼容协议绝不推给旧 APK；APK 内置 `assets/amphora/recipe.json` 兜底 | 按周/按需（可独立于 APK 升级 Mesa/DXVK/FEX/Wine 补丁） |
-| **2. Fixes 频道**（按游戏配置规则，D15 Layer 3） | `GET /v1/fixes/v1.meta.json`<br>`GET /v1/fixes/v1.json` | `fixes/v1.{meta.json,json}` | `amphora-fixes-v1\n{format}\n{sha256_lower}\n{size}\n{updatedAt}` | 端侧按本地 `SettingsCatalog` 白名单逐键校验，未知/新版设置项静默忽略；优先级 `内置 recipe.fixes < 签名远端 fixes < 用户单游戏设置` | 随时（测好一款游戏即可发布） |
+| **2. Fixes 频道**（按游戏兼容规则，D15 Layer 3 + 声明式动作） | `GET /v1/fixes/v1.meta.json`<br>`GET /v1/fixes/v1.json` | `fixes/v1.{meta.json,json}` | `amphora-fixes-v1\n{format}\n{sha256_lower}\n{size}\n{updatedAt}` | `values` 按 `SettingsCatalog` 白名单逐键校验；可选声明式动作 `registry` / `iniPatches` / `exeRewrite` / `addons` 由 `GameFixActions` 沙箱执行，旧 SDK 自动 `ignoreUnknownKeys` 向前兼容；优先级 `内置 recipe.fixes < 签名远端 fixes < 用户单游戏设置` | 随时（测好一款游戏即可发布） |
 | **3. Shader 频道**（众包 Fossilize `.foz`） | `GET /v1/foz/:bucket/index.json`<br>`GET /v1/foz/:bucket/:gameId.meta.json`<br>`GET /v1/foz/:bucket/:gameId.foz`<br>`POST /v1/foz/:bucket/:gameId/submit` | `pool/foz/:bucket/...`<br>`inbox/foz/:bucket/...` | `amphora-foz-v1\n{bucket}\n{gameId}\n{sha256_lower}\n{size}\n{updatedAt}` | 按翻译层大版本分桶（如 `dxvk3-vkd3d3`），端侧本地 `fossilize-replay` 编译到当前 GPU | 每 6 小时自动合并 |
 
 ### 插件自治（不进宿主内容面）
@@ -55,3 +55,17 @@
 
 3. **紧急熔断**
    - 在 Cloudflare Dashboard 将 `amphora-cache` Worker 环境变量 `REMOTE_DISABLED` 设为 `"true"`，所有 `/v1/*` 立即返回 `503`，端侧自动退避 6 小时并无缝回退本地已验签缓存或 APK 内置 `recipe.json`。
+
+---
+
+## 4. `fixes/*.json` 声明式动作与 Steam `891390` 边界
+
+- **声明式动作字段**（全部可选，旧版 `:sdk` 0.2.x 通过 `ignoreUnknownKeys` 向前兼容，由内部 `GameFixActions` 执行）：
+  - `values`：映射到 `SettingsCatalog` 的单游戏设置（含 `wine.args` / `wine.env` / `wine.dllOverrides` 等）；若一条规则仅含动作，也须保留 `"values": {}`。
+  - `registry`：启动前经 `WineRegistry.applyLaunchEntries` 幂等写入允许范围（`Software\<vendor>`）内的 `HKCU` / `HKLM` 键值。
+  - `iniPatches`：启动前在沙箱根（`game:` / `prefix:` / `users:`，禁止 `..` 越界）内按节/键安全合并 `.ini`，默认 `onlyIfMissing: true` 不覆盖用户自调参数。
+  - `exeRewrite`：`{ "from": "Launcher.exe", "to": "Binaries/Game.exe" }`，仅在目标相对路径实际存在于游戏目录且未被外部覆盖时跳过坏启动器。
+  - `addons`：声明按需运行库包名（如 `["d3dcompiler_47", "vcrun2022"]`，供后续 Common Redist Addon 机制消费）。
+- **Steam 官方 `891390`（`Steam Play 2.0 Manifests`）**：
+  - 实测 Steam CM 对 `891390` 标注 `section_type = ownersonly`，匿名连接会返回 `app_denied_tokens`。
+  - **禁止在 Cloudflare Worker 上存放 Steam 账号实时代理请求**；正确边界是：由已登录 Steam 的端侧插件（如 DepotCore）在用户合法 CM 会话中读取并缓存 `891390`，而 `cache.amphora.build` 始终只做静态 R2 分发与 Ed25519 验签。
