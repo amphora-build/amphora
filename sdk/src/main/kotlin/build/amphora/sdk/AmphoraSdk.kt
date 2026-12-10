@@ -19,6 +19,7 @@ import build.amphora.sdk.internal.io.emptyTrash
 import build.amphora.sdk.internal.io.moveToTrashAndDelete
 import build.amphora.sdk.internal.session.ScreenSize
 import build.amphora.sdk.internal.session.SessionPlanner
+import build.amphora.sdk.internal.settings.GameFixSync
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.GameLibrary
 import build.amphora.sdk.logs.LogStore
@@ -148,8 +149,14 @@ public class AmphoraSdk private constructor(context: Context) {
             withContext(io) {
                 probedGpu
                 emptyTrash(paths.trash)
+                val cached = GameFixSync.loadCached(paths.fixes)
+                if (cached.isNotEmpty()) settings.updateExtraFixes(cached)
             }
             sessions.housekeeping()
+            withContext(io) {
+                val outcome = GameFixSync.sync(recipe.shaderCacheUrl, paths.fixes)
+                if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
+            }
         }
     }
 

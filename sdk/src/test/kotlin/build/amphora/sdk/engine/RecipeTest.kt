@@ -170,6 +170,7 @@ class RecipeTest {
             )
             assertTrue("a fix needs values: $fix", fix.values.isNotEmpty())
             assertTrue("a fix needs a reason: $fix", fix.reason.isNotBlank())
+            assertTrue("a fix needs a verification source: $fix", fix.source.isNotBlank())
             for ((id, value) in fix.values) {
                 val spec = SettingsCatalog[id]
                 checkNotNull(spec) { "fix names unknown setting $id" }
@@ -177,6 +178,21 @@ class RecipeTest {
                 assertNull("$id=$value", spec.type.validate(value))
             }
         }
+    }
+
+    @Test
+    fun `fixes directory stays in sync with the shipped recipe`() {
+        val dir = listOf("../fixes", "fixes").map(::File).first { it.isDirectory }
+        val fromDir =
+            dir.listFiles { f -> f.isFile && f.extension == "json" }
+                .orEmpty()
+                .sortedBy { it.name }
+                .map { AmphoraJson.decodeFromString(GameFix.serializer(), it.readText()) }
+        assertEquals(
+            "Run `python3 tools/sync-fixes.py --sync` after editing fixes/*.json",
+            fromDir,
+            shippedRecipe().fixes,
+        )
     }
 
     private fun decode(json: String): Recipe = AmphoraJson.decodeFromString(Recipe.serializer(), json.trimIndent())

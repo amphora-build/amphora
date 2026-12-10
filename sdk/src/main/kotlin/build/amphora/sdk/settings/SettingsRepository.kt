@@ -2,11 +2,13 @@ package build.amphora.sdk.settings
 
 import android.content.Context
 import build.amphora.sdk.R
+import build.amphora.sdk.engine.GameFix
 import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.LocaleWrap
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.library.Game
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
@@ -20,6 +22,12 @@ public class SettingsRepository internal constructor(
     private val recipe: Recipe,
     private val context: Context? = null,
 ) {
+    private val extraFixes = MutableStateFlow<List<GameFix>>(emptyList())
+
+    internal fun updateExtraFixes(fixes: List<GameFix>) {
+        extraFixes.value = fixes
+    }
+
     /** The whole catalog, in display order. */
     public val specs: List<SettingSpec> get() = SettingsCatalog.all
 
@@ -29,14 +37,14 @@ public class SettingsRepository internal constructor(
 
     /** One game: all four layers. */
     public fun game(game: Game): Flow<ResolvedSettings> =
-        combine(store.global(), store.game(game.id)) { global, values ->
-            SettingsResolver.resolve(specs, recipe.components, global, layer(game, values))
+        combine(store.global(), store.game(game.id), extraFixes) { global, values, remote ->
+            SettingsResolver.resolve(specs, recipe.components, global, layer(game, values, remote))
         }
 
     /** One-shot resolution, for launching. */
     public suspend fun resolve(game: Game?): ResolvedSettings {
         val global = store.globalNow()
-        val layer = game?.let { layer(it, store.gameNow(it.id)) }
+        val layer = game?.let { layer(it, store.gameNow(it.id), extraFixes.value) }
         return SettingsResolver.resolve(specs, recipe.components, global, layer)
     }
 
@@ -82,7 +90,7 @@ public class SettingsRepository internal constructor(
         val others = store.gameNow(game.id) - id
         val inherited =
             SettingsResolver
-                .resolve(listOf(spec), recipe.components, store.globalNow(), layer(game, others))
+                .resolve(listOf(spec), recipe.components, store.globalNow(), layer(game, others, extraFixes.value))
                 .value(id)
         store.updateGame(game.id) { values ->
             if (value == null || value == inherited) values - id else values + (id to value)
@@ -107,10 +115,11 @@ public class SettingsRepository internal constructor(
     private fun validate(spec: SettingSpec, value: String): String? =
         context?.let { spec.type.validate(LocaleWrap.wrap(it), value) } ?: spec.type.validate(value)
 
-    private fun layer(game: Game, values: Map<String, String>): GameLayer {
+    private fun layer(game: Game, values: Map<String, String>, remoteFixes: List<GameFix>): GameLayer {
         val appId = effectiveAppId(values[SettingsCatalog.STEAM_APP_ID].orEmpty(), game.detectedAppId)
+        val allFixes = if (remoteFixes.isEmpty()) recipe.fixes else recipe.fixes + remoteFixes
         val fixes =
-            recipe.fixes.filter { fix ->
+            allFixes.filter { fix ->
                 val m = fix.match
                 (m.exeSha256 != null && m.exeSha256.equals(game.exeSha256, ignoreCase = true)) ||
                     (m.exeName != null && m.exeName.equals(game.exeName, ignoreCase = true)) ||

@@ -15,6 +15,7 @@ import java.io.File
  * ├── userdata/<prefix-id>/       C:\users of a prefix, kept when the prefix is rebuilt
  * ├── settings/global.json        user's global settings
  * ├── settings/games/<id>.json    user's per-game settings
+ * ├── fixes/                      signed OTA per-game fixes synced from amphora-cache
  * ├── library.json                games the user added
  * ├── home/                       $HOME for Wine
  * ├── logs/<session>.log          one log per session
@@ -51,6 +52,7 @@ internal class AmphoraPaths(
     val settings: File = File(root, "settings")
     val globalSettings: File = File(settings, "global.json")
     val gameSettings: File = File(settings, "games")
+    val fixes: File = File(root, "fixes")
     val library: File = File(root, "library.json")
     val home: File = File(root, "home")
     val logs: File = File(root, "logs")
