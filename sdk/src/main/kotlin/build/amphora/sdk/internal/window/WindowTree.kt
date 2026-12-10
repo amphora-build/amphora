@@ -68,6 +68,9 @@ internal class WindowTree(
         /** A Wine surface committed a new frame. */
         fun onFramePresented() = Unit
 
+        /** Wine copied plain text to its clipboard. */
+        fun onSetClipboardText(text: String) = Unit
+
         /** Reset host GDI frame metrics when a native Vulkan/GL client swapchain attaches. */
         fun onPresentMetricsReset() = Unit
 
@@ -279,6 +282,10 @@ internal class WindowTree(
 
     override fun onFramePresented() {
         events.onFramePresented()
+    }
+
+    override fun onSetClipboardText(text: String) {
+        events.onSetClipboardText(text)
     }
 
     internal fun surfaceChanged(hwnd: Int, surface: Surface?, opengl: Boolean) {

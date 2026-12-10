@@ -84,6 +84,8 @@ class SettingsCatalogTest {
                 SettingsCatalog.DPI,
                 SettingsCatalog.STEAM_APP_ID,
                 SettingsCatalog.WINDOWS_VERSION,
+                SettingsCatalog.CPU_TOPOLOGY,
+                SettingsCatalog.BACKGROUND_PAUSE,
                 SettingsCatalog.AUDIO_BUFFER,
                 SettingsCatalog.ARGS,
                 SettingsCatalog.ENV,

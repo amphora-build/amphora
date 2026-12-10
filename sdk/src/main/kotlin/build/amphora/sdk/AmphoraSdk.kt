@@ -216,10 +216,21 @@ public class AmphoraSdk private constructor(context: Context) {
             return recipe
         }
 
-        /** The panel's native size: what a full-screen session gets, in either orientation. */
+        /** The panel's native size and active refresh rate: what a full-screen session gets. */
         private fun screenSize(context: Context): ScreenSize {
-            val mode = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).mode
-            return ScreenSize(mode.physicalWidth, mode.physicalHeight)
+            val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            val mode = display.mode
+            val activeRate = mode.refreshRate
+            // Defend against LTPO panels idling down to 10/24/30 Hz on a static UI screen
+            // while still honoring a user-configured 60/90/120/144 Hz active mode.
+            val effectiveRate =
+                if (activeRate < 59f && display.supportedModes.any { it.refreshRate >= 59f }) {
+                    60f
+                } else {
+                    activeRate
+                }
+            val hz = Math.round(effectiveRate).coerceIn(24, 240)
+            return ScreenSize(mode.physicalWidth, mode.physicalHeight, hz)
         }
 
         private fun userAgent(context: Context): String {

@@ -299,6 +299,30 @@ public class RedistManager internal constructor(
                     workingDirOverride = cacheDir,
                 )
             }
+            is RedistInstallMode.CabDll -> {
+                val bat = File(cacheDir, "install_${pack.id}.bat")
+                val dosCab = RedistCatalog.toDosPath(installerFile)
+                val tmpDir = "C:\\amphora_cabtmp_${pack.id}"
+                val targetDll = "C:\\windows\\${mode.targetSubdir}\\${mode.dllName}"
+                val overrideKey = mode.dllName.removeSuffix(".dll").lowercase()
+                val script =
+                    listOf(
+                        "@echo off",
+                        "if exist $tmpDir rmdir /s /q $tmpDir",
+                        "mkdir $tmpDir",
+                        "expand.exe \"$dosCab\" -F:${mode.cabEntry} $tmpDir",
+                        "if exist $tmpDir\\${mode.cabEntry} copy /y $tmpDir\\${mode.cabEntry} $targetDll",
+                        "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $overrideKey /t REG_SZ /d native /f",
+                        "rmdir /s /q $tmpDir",
+                    ).joinToString("\r\n") + "\r\n"
+                withContext(io) {
+                    writeTextAtomically(bat, script)
+                }
+                LaunchExtras(
+                    executableOverride = bat,
+                    workingDirOverride = cacheDir,
+                )
+            }
         }
 
     internal companion object {

@@ -10,6 +10,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.TimeUnit
 
 /**
  * Replaces [file] with [bytes] so a reader sees either the old or the new
@@ -185,4 +186,38 @@ internal fun linkTarget(link: Path): Path {
     return if (target.isAbsolute) target else link.parent.resolve(target).normalize()
 }
 
+/**
+ * Best-effort kernel `FS_CASEFOLD_FL` (`chattr +F`) on a newly created, empty
+ * directory on Android f2fs/ext4 so Wine's `ntdll` (`EXT4_CASEFOLD_FL`) can use
+ * O(1) kernel case-insensitive lookups instead of scanning directories via
+ * `readdir()`. Subdirectories created inside inherit the flag automatically.
+ * Safely no-ops on unsupported filesystems, non-empty directories, or JVM tests.
+ */
+internal fun tryEnableCasefold(dir: File): Boolean {
+    if (!dir.isDirectory || !CHATTR_BIN.canExecute()) return false
+    val entries = dir.list() ?: return false
+    if (entries.isNotEmpty()) return false
+    return try {
+        val devNull = File("/dev/null")
+        val proc =
+            ProcessBuilder(CHATTR_BIN.path, "+F", dir.path)
+                .redirectOutput(devNull)
+                .redirectError(devNull)
+                .start()
+        if (!proc.waitFor(CASEFOLD_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            proc.destroyForcibly()
+            false
+        } else {
+            proc.exitValue() == 0
+        }
+    } catch (_: IOException) {
+        false
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    }
+}
+
+private val CHATTR_BIN = File("/system/bin/chattr")
+private const val CASEFOLD_TIMEOUT_MS = 2_000L
 private const val COPY_BUFFER = 256 * 1024

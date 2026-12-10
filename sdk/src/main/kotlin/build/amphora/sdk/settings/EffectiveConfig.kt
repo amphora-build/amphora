@@ -33,6 +33,8 @@ public data class EffectiveConfig(
     val windowsVersion: String = "win10",
     /** Shared cloud Fossilize cache mode: `sync`, `download`, or `off`. */
     val shaderCloud: String = "download",
+    /** Whether to suspend Wine game processes while the session is in the background. */
+    val backgroundPause: Boolean = true,
 ) {
     /** [env] as a name → value map. */
     public fun envMap(): Map<String, String> = env.associate { it.name to it.value }
@@ -271,6 +273,7 @@ public data class EffectiveConfig(
                 touchMode = builder.touchMode,
                 windowsVersion = builder.windowsVersion,
                 shaderCloud = builder.shaderCloud,
+                backgroundPause = builder.backgroundPause,
             )
         }
     }

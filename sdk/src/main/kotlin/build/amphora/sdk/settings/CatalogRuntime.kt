@@ -477,6 +477,63 @@ internal fun MutableList<SettingSpec>.addWindowsSettings() {
             effect = { userEnv += parseEnv(it) },
         ),
     )
+    add(
+        SettingSpec(
+            id = SettingsCatalog.BACKGROUND_PAUSE,
+            group = g,
+            level = SettingLevel.Basic,
+            type = SettingType.Toggle,
+            default = ON,
+            scope = SettingScope.Both,
+            doc =
+            SettingDoc(
+                title = "Pause in Background",
+                titleRes = R.string.amphora_set_bg_pause_title,
+                summary = "Suspend game processes when switching away or turning the screen off.",
+                summaryRes = R.string.amphora_set_bg_pause_summary,
+                rationale =
+                "Sends SIGSTOP to Wine game processes after 1.5 s in the background and SIGCONT immediately " +
+                    "on return, cutting idle CPU/GPU draw to near zero. Disable for games that run background " +
+                    "servers or time-sensitive network sessions.",
+                rationaleRes = R.string.amphora_set_bg_pause_rationale,
+            ),
+            targets = listOf("Host session"),
+            targetRes = listOf(R.string.amphora_target_host_session),
+            effect = { backgroundPause = it == ON },
+        ),
+    )
+    add(
+        SettingSpec(
+            id = SettingsCatalog.CPU_TOPOLOGY,
+            group = g,
+            level = SettingLevel.Advanced,
+            type =
+            SettingType.Choice(
+                listOf(
+                    ChoiceOption("auto", "Auto", R.string.amphora_opt_auto),
+                    ChoiceOption("p", "Performance cores", R.string.amphora_opt_cpu_perf),
+                    ChoiceOption("4", "4 cores", R.string.amphora_opt_cpu_4),
+                    ChoiceOption("6", "6 cores", R.string.amphora_opt_cpu_6),
+                    ChoiceOption("8", "8 cores", R.string.amphora_opt_cpu_8),
+                ),
+            ),
+            default = "auto",
+            scope = SettingScope.Game,
+            doc =
+            SettingDoc(
+                title = "CPU Core Topology",
+                titleRes = R.string.amphora_set_cpu_topology_title,
+                summary = "Limit logical CPU cores exposed to the game (prefers big/prime cores).",
+                summaryRes = R.string.amphora_set_cpu_topology_summary,
+                rationale =
+                "Sets WINE_CPU_TOPOLOGY so Proton Wine exposes only performance cores or a smaller core " +
+                    "count. Helps older titles that crash or stutter on 8+ heterogeneous mobile cores.",
+                rationaleRes = R.string.amphora_set_cpu_topology_rationale,
+            ),
+            targets = listOf("WINE_CPU_TOPOLOGY"),
+            effect = { if (it != "auto") env("WINE_CPU_TOPOLOGY", it) },
+        ),
+    )
 }
 
 private data class HeapToggle(

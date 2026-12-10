@@ -425,6 +425,19 @@
     <string name="amphora_set_env_rationale">逃生口。不能覆盖引擎生成的变量：被拦下的会在生效配置页标红，要改请用对应的设置。</string>
     <string name="amphora_target_env">环境</string>
 
+    <string name="amphora_set_bg_pause_title">后台自动暂停</string>
+    <string name="amphora_set_bg_pause_summary">切到后台或息屏时挂起游戏进程以节省功耗。</string>
+    <string name="amphora_set_bg_pause_rationale">进入后台 1.5 秒后向 Wine 游戏进程发送 SIGSTOP，回到前台立即 SIGCONT 恢复，将后台 CPU/GPU 功耗降至接近零。需要后台挂机或实时联机的游戏可按游戏关闭。</string>
+    <string name="amphora_target_host_session">宿主会话</string>
+
+    <string name="amphora_opt_cpu_perf">仅性能核</string>
+    <string name="amphora_opt_cpu_4">4 核</string>
+    <string name="amphora_opt_cpu_6">6 核</string>
+    <string name="amphora_opt_cpu_8">8 核</string>
+    <string name="amphora_set_cpu_topology_title">CPU 核心拓扑</string>
+    <string name="amphora_set_cpu_topology_summary">限制向游戏暴露的逻辑核心数（优先使用大核/性能核）。</string>
+    <string name="amphora_set_cpu_topology_rationale">通过 WINE_CPU_TOPOLOGY 让 Proton Wine 仅暴露性能核或较少的核心数，可缓解部分老游戏在 8 核以上异构移动处理器上崩溃或卡顿的问题。</string>
+
     <!-- Settings Catalog: Audio & Input -->
     <string name="amphora_opt_audio_low">低延迟</string>
     <string name="amphora_opt_audio_stable">稳定</string>

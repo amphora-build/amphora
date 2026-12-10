@@ -59,6 +59,9 @@ internal object WineDriver {
 
         /** First 3D swapchain frame committed to SurfaceFlinger by the native presenter. */
         fun onFramePresented() = Unit
+
+        /** Wine copied plain text to its clipboard; host should mirror it to Android's clipboard. */
+        fun onSetClipboardText(text: String) = Unit
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -75,6 +78,8 @@ internal object WineDriver {
     @Volatile private var nativePresentsProbe: Boolean? = null
 
     @Volatile private var pointerEventsProbe: Boolean? = null
+
+    @Volatile private var clipboardProbe: Boolean? = null
 
     private val emptyTimestamps = LongArray(0)
 
@@ -148,6 +153,33 @@ internal object WineDriver {
     private external fun wine_drain_presents(outTimestampsNs: LongArray): Int
 
     private external fun wine_pointer_event(hwnd: Int, type: Int, arg1: Int, arg2: Int): Boolean
+
+    private external fun wine_clipboard_changed(text: String?)
+
+    /** True when the loaded `wineandroid.so` exposes bidirectional clipboard syncing. */
+    internal fun supportsClipboard(): Boolean {
+        if (!loaded) return false
+        clipboardProbe?.let { return it }
+        val ok =
+            try {
+                wine_clipboard_changed(null)
+                true
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+        clipboardProbe = ok
+        return ok
+    }
+
+    /** Notifies `wineandroid.so` that Android's system clipboard text changed. */
+    internal fun clipboardChanged(text: String?) {
+        if (!supportsClipboard()) return
+        try {
+            wine_clipboard_changed(text)
+        } catch (_: UnsatisfiedLinkError) {
+            clipboardProbe = false
+        }
+    }
 
     /** True when the loaded `wineandroid.so` exposes stateless `wine_pointer_event`. */
     internal fun supportsPointerEvents(): Boolean {
@@ -233,6 +265,10 @@ internal object WineDriver {
 
     fun framePresented() {
         post { it.onFramePresented() }
+    }
+
+    fun setClipboardText(text: String) {
+        post { it.onSetClipboardText(text) }
     }
 
     @Suppress("LongParameterList")

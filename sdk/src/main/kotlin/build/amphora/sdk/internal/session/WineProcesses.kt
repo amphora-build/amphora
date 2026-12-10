@@ -28,6 +28,8 @@ internal object WineProcesses {
     // Standard Linux/POSIX signal numbers (defined explicitly so JVM unit tests do not see stubbed 0s).
     internal const val SIGKILL = 9
     internal const val SIGTERM = 15
+    internal const val SIGCONT = 18
+    internal const val SIGSTOP = 19
 
     private const val POLL_MS = 50L
     private const val DRAIN_POLL_MS = 100L
@@ -37,6 +39,8 @@ internal object WineProcesses {
 
     data class Entry(val pid: Int, val comm: String, val state: Char, val threads: Int, val detail: String) {
         val isZombieLeaderGhost: Boolean get() = state == 'Z' && threads > 1
+
+        val isWineServer: Boolean get() = comm == "wineserver" || detail.contains("wineserver")
 
         fun describe(): String = if (isZombieLeaderGhost) {
             "$pid($comm,Z,thr=$threads)"
@@ -147,6 +151,54 @@ internal object WineProcesses {
             log?.invoke(warn)
         }
         return SweepResult(initial, remaining)
+    }
+
+    /**
+     * Pauses live non-`wineserver` Wine/game processes via `SIGSTOP` so a backgrounded
+     * session drops to near-zero CPU/GPU power while keeping `wineserver` responsive.
+     * Returns the PIDs that were signaled.
+     */
+    fun suspendSession(
+        context: Context?,
+        prefixRoot: File? = null,
+        runtimeRoot: File? = null,
+        procRoot: File = File("/proc"),
+        protectedPids: () -> Set<Int> = { appProcessPids(context) },
+        sendSignal: (Int, Int) -> Unit = ::killPid,
+    ): Set<Int> {
+        val targets =
+            find(procRoot, protectedPids(), prefixRoot, runtimeRoot)
+                .filter { !it.isZombieLeaderGhost && !it.isWineServer && it.state != 'T' }
+        val suspended = LinkedHashSet<Int>(targets.size)
+        for (entry in targets) {
+            sendSignal(entry.pid, SIGSTOP)
+            suspended += entry.pid
+        }
+        return suspended
+    }
+
+    /**
+     * Resumes [pids] plus any stopped (`state=T`) Wine processes belonging to this session
+     * via `SIGCONT`. Must always be called before returning to foreground or terminating Wine
+     * (stopped processes cannot handle `SIGTERM`).
+     */
+    fun resumeSession(
+        pids: Set<Int>,
+        context: Context?,
+        prefixRoot: File? = null,
+        runtimeRoot: File? = null,
+        procRoot: File = File("/proc"),
+        protectedPids: () -> Set<Int> = { appProcessPids(context) },
+        sendSignal: (Int, Int) -> Unit = ::killPid,
+    ): Int {
+        val all = LinkedHashSet<Int>(pids)
+        find(procRoot, protectedPids(), prefixRoot, runtimeRoot)
+            .filter { it.state == 'T' }
+            .forEach { all += it.pid }
+        for (pid in all) {
+            sendSignal(pid, SIGCONT)
+        }
+        return all.size
     }
 
     /** Returns all Wine processes and multi-threaded zombie-leader ghosts visible under [procRoot]. */

@@ -171,6 +171,7 @@ class WineDriverKeepRulesTest {
             // method must still survive R8 so a runtime that has it can bind it.
             NativeEntry("wine_drain_presents", "([J)I", listOf(LONG_ARRAY), INT),
             NativeEntry("wine_pointer_event", "(IIII)Z", ints(4), BOOLEAN),
+            NativeEntry("wine_clipboard_changed", "(Ljava/lang/String;)V", listOf(STRING), VOID),
         )
 
         /** Every `load_java_method` call site in `device.c`. */
@@ -184,6 +185,7 @@ class WineDriverKeepRulesTest {
             JavaCallback("setPointerCapture", "(Z)V", listOf(BOOLEAN)),
             JavaCallback("gamepadRumble", "(IIII)V", ints(4)),
             JavaCallback("framePresented", "()V", emptyList()),
+            JavaCallback("setClipboardText", "(Ljava/lang/String;)V", listOf(STRING)),
         )
 
         val Class<*>.proguardName: String

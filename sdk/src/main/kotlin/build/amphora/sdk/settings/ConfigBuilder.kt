@@ -16,6 +16,7 @@ internal class ConfigBuilder(internal val hasDxvk: Boolean = false) {
     internal var scale: String = "fit"
     internal var hud: String = "off"
     internal var touchMode: String = "direct"
+    internal var backgroundPause: Boolean = true
     internal var dpi: Int = 96
     internal var frameRate: String = "screen"
     internal var windowsVersion: String = "win10"

@@ -440,6 +440,37 @@ class SessionPlannerTest {
         assertEquals(customDir.path, plan.spec.workingDir)
     }
 
+    @Test
+    fun `emits TZ, WINE_ANDROID_DISPLAY_HZ honoring frame cap, and native d3dcompiler_47 override`() = runTest {
+        val recipe = recipe(Component.Wine)
+        val repo = SettingsRepository(store, recipe)
+        val highRefreshPlanner =
+            SessionPlanner(
+                paths,
+                recipe,
+                PrefixStore(paths, recipe, EmptyCoroutineContext),
+                repo,
+                drives = { PrefixDrives.assign(primaryStorage, listOf(sdCardStorage)) },
+            ) { ScreenSize(1904, 3040, refreshHz = 144) }
+
+        val g = game(prefixId = "g-hz")
+        val screenPlan = highRefreshPlanner.plan(LaunchTarget.Play(g), runtime, NOW)
+        assertEquals("144", screenPlan.spec.env["WINE_ANDROID_DISPLAY_HZ"])
+        assertTrue(!screenPlan.spec.env["TZ"].isNullOrBlank())
+        assertFalse(screenPlan.spec.env["WINEDLLOVERRIDES"].orEmpty().contains("d3dcompiler_47=n"))
+
+        repo.setGame(g, "display.frameRate", "60")
+        val cappedPlan = highRefreshPlanner.plan(LaunchTarget.Play(g), runtime, NOW)
+        assertEquals("60", cappedPlan.spec.env["WINE_ANDROID_DISPLAY_HZ"])
+
+        // Installing a real (non-symlink) d3dcompiler_47.dll into system32 automatically keeps native override.
+        val dll = File(paths.prefix("g-hz"), "drive_c/windows/system32/d3dcompiler_47.dll")
+        dll.parentFile?.mkdirs()
+        dll.writeText("MZ")
+        val withCompiler = highRefreshPlanner.plan(LaunchTarget.Play(g), runtime, NOW)
+        assertTrue(withCompiler.spec.env["WINEDLLOVERRIDES"].orEmpty().contains("d3dcompiler_47=n"))
+    }
+
     /** A planner over the same stored settings as [settings], for [recipe]. */
     private fun planner(
         recipe: Recipe = recipe(),

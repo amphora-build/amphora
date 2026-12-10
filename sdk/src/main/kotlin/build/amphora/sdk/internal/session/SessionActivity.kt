@@ -428,6 +428,7 @@ internal class SessionActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) SessionHost.releasePointers()
+        if (hasFocus) SessionHost.onWindowFocused()
         if (hasFocus && ::insets.isInitialized) hideSystemBars()
         syncPointerCapture(hasFocus)
     }

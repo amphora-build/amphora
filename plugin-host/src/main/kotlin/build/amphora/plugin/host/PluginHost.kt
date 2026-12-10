@@ -316,9 +316,11 @@ public class PluginHost internal constructor(
             managed?.let { File(it.gameDir) }
                 ?: File(File(gamesRoot ?: defaultGamesRoot, safeDirName(pluginId)), safeDirName(sourceGameId))
         withContext(io) {
-            if (!gameDir.isDirectory && !gameDir.mkdirs()) {
+            val fresh = !gameDir.isDirectory
+            if (fresh && !gameDir.mkdirs()) {
                 throw PluginException(pluginError(PluginError.CODE_STORAGE, "Cannot create $gameDir"))
             }
+            if (fresh) tryEnableCasefoldDir(gameDir)
         }
         val request =
             InstallRequest().apply {
@@ -1257,6 +1259,24 @@ public class PluginHost internal constructor(
         private val VALID_LAUNCH_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         private const val MAX_LAUNCH_ENV_ENTRIES = 64
         private const val MAX_LAUNCH_ENV_VALUE_CHARS = 32 * 1024
+        private const val CASEFOLD_TIMEOUT_MS = 2_000L
+        private val CHATTR_BIN = File("/system/bin/chattr")
+
+        private fun tryEnableCasefoldDir(dir: File) {
+            if (!dir.isDirectory || !CHATTR_BIN.canExecute()) return
+            if (dir.list()?.isNotEmpty() != false) return
+            runCatching {
+                val devNull = File("/dev/null")
+                val proc =
+                    ProcessBuilder(CHATTR_BIN.path, "+F", dir.path)
+                        .redirectOutput(devNull)
+                        .redirectError(devNull)
+                        .start()
+                if (!proc.waitFor(CASEFOLD_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    proc.destroyForcibly()
+                }
+            }
+        }
 
         // Holds only the application context, through the platform adapters.
         @SuppressLint("StaticFieldLeak")

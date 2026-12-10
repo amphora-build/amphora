@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:e520e7affa81c1d0d601c0e4d237f436065547bd8a9d0629f25042b2985e7389
+sha256:ece2adb686d593292d25ad2e59ebbbf5a1a2972672446a70e5ce3b99bcaafa42
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -631,6 +631,8 @@ public final class build.amphora.sdk.engine.Recipe$Companion {
 public final class build.amphora.sdk.engine.RedistCatalog {
   public final build.amphora.sdk.engine.RedistPackage forAddonSlug(java.lang.String, build.amphora.sdk.library.PeArch);
   public final build.amphora.sdk.engine.RedistPackage get(java.lang.String);
+  public final build.amphora.sdk.engine.RedistPackage getD3DCOMPILER_47_X64();
+  public final build.amphora.sdk.engine.RedistPackage getD3DCOMPILER_47_X86();
   public final build.amphora.sdk.engine.RedistPackage getDIRECTX_JUN2010();
   public final build.amphora.sdk.engine.RedistPackage getVC2010_X64();
   public final build.amphora.sdk.engine.RedistPackage getVC2010_X86();
@@ -647,6 +649,20 @@ public final class build.amphora.sdk.engine.RedistCatalog {
   public static final build.amphora.sdk.engine.RedistCatalog INSTANCE;
 }
 public interface build.amphora.sdk.engine.RedistInstallMode {
+}
+public final class build.amphora.sdk.engine.RedistInstallMode$CabDll implements build.amphora.sdk.engine.RedistInstallMode {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RedistInstallMode$CabDll(java.lang.String, java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.RedistInstallMode$CabDll copy(java.lang.String, java.lang.String, java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String component3();
+  public final java.lang.String getCabEntry();
+  public final java.lang.String getDllName();
+  public final java.lang.String getTargetSubdir();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RedistInstallMode$CabDll copy$default(build.amphora.sdk.engine.RedistInstallMode$CabDll, java.lang.String, java.lang.String, java.lang.String, int, java.lang.Object);
 }
 public final class build.amphora.sdk.engine.RedistInstallMode$DirectExe implements build.amphora.sdk.engine.RedistInstallMode {
   public boolean equals(java.lang.Object);
@@ -1748,9 +1764,11 @@ public final class build.amphora.sdk.settings.ConfigEntry$Companion {
 }
 public final class build.amphora.sdk.settings.EffectiveConfig {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.settings.EffectiveConfig(java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.settings.EffectiveConfig(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String);
-  public final build.amphora.sdk.settings.EffectiveConfig copy(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String);
+  public build.amphora.sdk.settings.EffectiveConfig(java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.settings.EffectiveConfig(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
+  public final boolean component17();
+  public final boolean getBackgroundPause();
+  public final build.amphora.sdk.settings.EffectiveConfig copy(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
   public final int component7();
   public final int getDpi();
   public final java.lang.Long component10();
@@ -1787,7 +1805,7 @@ public final class build.amphora.sdk.settings.EffectiveConfig {
   public final java.util.Map<java.lang.String, java.lang.String> envMap();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.settings.EffectiveConfig copy$default(build.amphora.sdk.settings.EffectiveConfig, java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.Object);
+  public static build.amphora.sdk.settings.EffectiveConfig copy$default(build.amphora.sdk.settings.EffectiveConfig, java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
   public static final build.amphora.sdk.settings.EffectiveConfig$Companion Companion;
 }
 public final class build.amphora.sdk.settings.EffectiveConfig$Companion {
@@ -2010,6 +2028,8 @@ public final class build.amphora.sdk.settings.SettingsCatalog {
   public static final build.amphora.sdk.settings.SettingsCatalog INSTANCE;
   public static final java.lang.String ARGS = "wine.args";
   public static final java.lang.String AUDIO_BUFFER = "audio.buffer";
+  public static final java.lang.String BACKGROUND_PAUSE = "wine.backgroundPause";
+  public static final java.lang.String CPU_TOPOLOGY = "wine.cpuTopology";
   public static final java.lang.String DLL_OVERRIDES = "wine.dllOverrides";
   public static final java.lang.String DPI = "display.dpi";
   public static final java.lang.String ENV = "wine.env";

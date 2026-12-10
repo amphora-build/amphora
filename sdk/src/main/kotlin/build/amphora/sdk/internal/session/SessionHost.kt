@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -204,6 +205,11 @@ internal object SessionHost : WindowTree.Events {
     @SuppressLint("StaticFieldLeak")
     private var gamepad: SessionGamepad? = null
 
+    @SuppressLint("StaticFieldLeak")
+    private var clipboard: SessionClipboard? = null
+
+    private var adpf: SessionAdpf? = null
+
     // Lent by the activity between attach() and detach().
     @SuppressLint("StaticFieldLeak")
     private var surface: SurfaceHost? = null
@@ -220,6 +226,8 @@ internal object SessionHost : WindowTree.Events {
     private var endVeil: CompletableDeferred<Unit>? = null
     private var exitStopped: CompletableDeferred<Unit>? = null
     private var activityStarted = false
+    private var backgroundPauseJob: Job? = null
+    private var suspendedPids: Set<Int> = emptySet()
     private val presentDrainBuf = LongArray(128)
 
     // Steady-state 3D pacing and battery telemetry, snapshotted into the record for the app's end-of-session log line.
@@ -263,6 +271,7 @@ internal object SessionHost : WindowTree.Events {
         val drained = WineDriver.drainPresents(presentDrainBuf)
         if (drained == 0) return
         pacing.recordPresents(presentDrainBuf, drained)
+        adpf?.recordPresents(presentDrainBuf, drained)
         if (appContentReady && !contentFrameSeen) {
             contentFrameSeen = true
             if (desktopSize != null && _ui.value?.stage?.booting == true) {
@@ -313,6 +322,7 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun onActivityStarted() {
         activityStarted = true
+        resumeBackgrounded()
     }
 
     @MainThread
@@ -320,6 +330,68 @@ internal object SessionHost : WindowTree.Events {
         activityStarted = false
         tree?.releaseAllPointers()
         exitStopped?.complete(Unit)
+        scheduleBackgroundPause()
+    }
+
+    @MainThread
+    private fun scheduleBackgroundPause() {
+        val currentSpec = spec ?: return
+        if (!currentSpec.backgroundPause || exiting || _ui.value?.stage != Stage.Running) return
+        if (backgroundPauseJob?.isActive == true || suspendedPids.isNotEmpty()) return
+        backgroundPauseJob =
+            scope.launch {
+                delay(BACKGROUND_PAUSE_DELAY_MS)
+                if (activityStarted || exiting || _ui.value?.stage != Stage.Running) return@launch
+                val prefixDir = File(currentSpec.prefixDir)
+                val runtimeRoot = runtimeRootOf(currentSpec)
+                val pids =
+                    withContext(Dispatchers.IO) {
+                        WineProcesses.suspendSession(
+                            context = appContext,
+                            prefixRoot = prefixDir,
+                            runtimeRoot = runtimeRoot,
+                        )
+                    }
+                if (!isActive || activityStarted || exiting || _ui.value?.stage != Stage.Running) {
+                    if (pids.isNotEmpty()) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            WineProcesses.resumeSession(
+                                pids = pids,
+                                context = appContext,
+                                prefixRoot = prefixDir,
+                                runtimeRoot = runtimeRoot,
+                            )
+                        }
+                    }
+                    return@launch
+                }
+                if (pids.isNotEmpty()) {
+                    suspendedPids = pids
+                    adpf?.breakContinuity()
+                    log?.line("background pause: suspended ${pids.size} Wine process(es)")
+                }
+            }
+    }
+
+    @MainThread
+    private fun resumeBackgrounded() {
+        backgroundPauseJob?.cancel()
+        backgroundPauseJob = null
+        val pids = suspendedPids
+        if (pids.isEmpty()) return
+        suspendedPids = emptySet()
+        val currentSpec = spec
+        val prefixDir = currentSpec?.let { File(it.prefixDir) }
+        val runtimeRoot = currentSpec?.let(::runtimeRootOf)
+        adpf?.breakContinuity()
+        val resumed =
+            WineProcesses.resumeSession(
+                pids = pids,
+                context = appContext,
+                prefixRoot = prefixDir,
+                runtimeRoot = runtimeRoot,
+            )
+        log?.line("background pause: resumed $resumed Wine process(es)")
     }
 
     @MainThread
@@ -448,6 +520,11 @@ internal object SessionHost : WindowTree.Events {
                 }
             WineDriver.start(tree)
             startPacing(app)
+            clipboard = SessionClipboard(app, log::line).also { it.start() }
+            val displayHz = spec.env["WINE_ANDROID_DISPLAY_HZ"]?.toIntOrNull()
+                ?: spec.frameRate.toIntOrNull()
+                ?: 60
+            adpf = SessionAdpf.create(app, displayHz, log::line)
             gamepad =
                 SessionGamepad(
                     context = app,
@@ -617,9 +694,19 @@ internal object SessionHost : WindowTree.Events {
         }
     }
 
+    override fun onSetClipboardText(text: String) {
+        clipboard?.onWineClipboardChanged(text)
+    }
+
+    @MainThread
+    fun onWindowFocused() {
+        clipboard?.syncFromAndroid()
+    }
+
     override fun onPresentMetricsReset() {
         drainPresents(toHud = false)
         pacing.breakContinuity()
+        adpf?.breakContinuity()
         surface?.resetPresentMetrics()
         hasClientSurface = true
         if (_ui.value?.stage?.booting == true) {
@@ -821,6 +908,7 @@ internal object SessionHost : WindowTree.Events {
         val current = _ui.value ?: return exit()
         if (current.stage == Stage.Ending) return
         if (current.stage == Stage.Failed) return exit()
+        resumeBackgrounded()
         if (current.virtualGamepad) {
             disconnectVirtualGamepad(OVERLAY_GAMEPAD_ID)
             _ui.update { it?.copy(virtualGamepad = false) }
@@ -879,6 +967,7 @@ internal object SessionHost : WindowTree.Events {
     fun exit() {
         if (exiting) return
         exiting = true
+        resumeBackgrounded()
         bootRevealJob?.cancel()
         bootRevealJob = null
         contentSettleJob?.cancel()
@@ -887,6 +976,10 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
+        adpf?.close()
+        adpf = null
+        clipboard?.stop()
+        clipboard = null
         gamepad?.stop()
         gamepad = null
         network?.stop()
@@ -909,6 +1002,7 @@ internal object SessionHost : WindowTree.Events {
     private fun fail(message: String, error: Throwable?) {
         AmphoraLog.e(message, error)
         log?.line("failed: $message")
+        resumeBackgrounded()
         bootRevealJob?.cancel()
         bootRevealJob = null
         contentSettleJob?.cancel()
@@ -917,6 +1011,10 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
+        adpf?.close()
+        adpf = null
+        clipboard?.stop()
+        clipboard = null
         gamepad?.stop()
         gamepad = null
         network?.stop()
@@ -973,6 +1071,7 @@ internal object SessionHost : WindowTree.Events {
     private const val OVERLAY_GAMEPAD_NAME = "Amphora Virtual Controller"
     private const val SHORTCUT_RELEASE_MS = 45L
     private const val PACING_DRAIN_MS = 500L
+    private const val BACKGROUND_PAUSE_DELAY_MS = 1_500L
     private const val PACING_ACTIVE_NS = 1_000_000_000L
     private const val PACING_BATTERY_NS = 2_000_000_000L
 }

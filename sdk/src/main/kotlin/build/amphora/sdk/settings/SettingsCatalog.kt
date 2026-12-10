@@ -39,6 +39,12 @@ public object SettingsCatalog {
     /** Setting id: Windows version reported to the program (`win10`, `win7`, `winxp`). */
     public const val WINDOWS_VERSION: String = "wine.windowsVersion"
 
+    /** Setting id: logical CPU topology override (`auto`, `p`, `4`, `6`, `8`). */
+    public const val CPU_TOPOLOGY: String = "wine.cpuTopology"
+
+    /** Setting id: suspend Wine game processes while the session is in the background. */
+    public const val BACKGROUND_PAUSE: String = "wine.backgroundPause"
+
     /** Setting id: extra command-line arguments for the program. */
     public const val ARGS: String = "wine.args"
 

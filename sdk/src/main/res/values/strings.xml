@@ -434,6 +434,19 @@
     <string name="amphora_set_env_rationale">Escape hatch. Engine-owned variables cannot be overridden—rejected entries are flagged in Effective Config; use dedicated settings instead.</string>
     <string name="amphora_target_env">Environment</string>
 
+    <string name="amphora_set_bg_pause_title">Pause in Background</string>
+    <string name="amphora_set_bg_pause_summary">Suspend game processes when switching away or turning the screen off.</string>
+    <string name="amphora_set_bg_pause_rationale">Sends SIGSTOP to Wine game processes after 1.5 s in the background and SIGCONT immediately on return, cutting idle CPU/GPU draw to near zero. Disable for games that run background servers or time-sensitive network sessions.</string>
+    <string name="amphora_target_host_session">Host session</string>
+
+    <string name="amphora_opt_cpu_perf">Performance cores</string>
+    <string name="amphora_opt_cpu_4">4 cores</string>
+    <string name="amphora_opt_cpu_6">6 cores</string>
+    <string name="amphora_opt_cpu_8">8 cores</string>
+    <string name="amphora_set_cpu_topology_title">CPU Core Topology</string>
+    <string name="amphora_set_cpu_topology_summary">Limit logical CPU cores exposed to the game (prefers big/prime cores).</string>
+    <string name="amphora_set_cpu_topology_rationale">Sets WINE_CPU_TOPOLOGY so Proton Wine exposes only performance cores or a smaller core count. Helps older titles that crash or stutter on 8+ heterogeneous mobile cores.</string>
+
     <!-- Settings Catalog: Audio & Input -->
     <string name="amphora_opt_audio_low">Low latency</string>
     <string name="amphora_opt_audio_stable">Stable</string>

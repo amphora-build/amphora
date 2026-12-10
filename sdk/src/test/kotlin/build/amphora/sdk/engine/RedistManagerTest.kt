@@ -290,6 +290,53 @@ class RedistManagerTest {
         assertEquals(setOf("vcrun2022_x64"), manager.installedForPrefix("g1"))
     }
 
+    @Test
+    fun `CabDll mode generates expand and native DllOverrides bat script`() = runTest {
+        val payload = "MSCF-fake-cab".encodeToByteArray()
+        val payloadSha = hashBytes(payload)
+        serveBytes("/d3dc47.cab", payload)
+
+        val game = fakeGame("g-cab")
+        paths.prefix(game.prefixId).mkdirs()
+        val pack =
+            RedistPackage(
+                id = "d3dcompiler_47_x64",
+                title = "d3dcompiler_47",
+                shortTitle = "d3dcompiler_47",
+                url = "$baseUrl/d3dc47.cab",
+                fileName = "d3dcompiler_47_x64.cab",
+                size = payload.size.toLong(),
+                sha256 = payloadSha,
+                mode = RedistInstallMode.CabDll("fil3585", "system32", "d3dcompiler_47.dll"),
+            )
+        var capturedExtras: LaunchExtras? = null
+        val manager =
+            RedistManager(
+                paths = paths,
+                scope = CoroutineScope(backgroundScope.coroutineContext + Dispatchers.Default),
+                io = Dispatchers.IO,
+                downloader = Downloader("Test/1", Dispatchers.IO),
+                settings = settings,
+                launchSession = { _, extras ->
+                    capturedExtras = extras
+                    LaunchResult.Started("sess-cab", emptyList())
+                },
+                sessionState = { MutableStateFlow(SessionState.Idle(null)) },
+            )
+        val done = CompletableDeferred<Pair<LaunchResult?, String?>>()
+        manager.install(game, pack) { result, err -> done.complete(result to err) }
+        val (result, err) = withContext(Dispatchers.Default) { withTimeout(5_000) { done.await() } }
+        assertNull(err)
+        assertTrue(result is LaunchResult.Started)
+        val bat = capturedExtras?.executableOverride!!
+        assertTrue(bat.name.endsWith(".bat"))
+        val script = bat.readText()
+        assertTrue(script.contains("expand.exe"))
+        assertTrue(script.contains("-F:fil3585"))
+        assertTrue(script.contains("""C:\windows\system32\d3dcompiler_47.dll"""))
+        assertTrue(script.contains("""/v d3dcompiler_47 /t REG_SZ /d native"""))
+    }
+
     private fun fakeGame(id: String): Game {
         val gameDir = File(temp.root, "game-$id").apply { mkdirs() }
         val exe = File(gameDir, "game.exe").apply { writeText("MZ") }

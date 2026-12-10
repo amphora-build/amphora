@@ -6,6 +6,8 @@ import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.session.FossilizeReplayer
 import build.amphora.sdk.internal.session.SessionNetwork
 import java.io.File
+import java.nio.file.Files
+import java.util.TimeZone
 
 /**
  * Variables the engine owns for every Wine process of [prefixDir], whether a
@@ -19,6 +21,8 @@ internal fun engineEnv(
     cacheDir: File? = null,
     recordShaders: Boolean = false,
     selectedDriver: SelectedVulkanDriver? = null,
+    displayHz: Int = 60,
+    timeZoneId: String? = TimeZone.getDefault().id,
 ): Map<String, String> = linkedMapOf<String, String>(
     "WINEPREFIX" to prefixDir.path,
     "LD_LIBRARY_PATH" to runtime.libraryPath.joinToString(":") { it.path },
@@ -38,7 +42,11 @@ internal fun engineEnv(
     "PROTON_DISABLE_LSTEAMCLIENT" to "1",
     // Host-maintained resolv.conf from Android LinkProperties so dnsapi.so works without libandroid.so.
     "WINE_ANDROID_RESOLV_CONF" to SessionNetwork.resolvFile(prefixDir).path,
+    // Reported refresh rate for wineandroid.drv EnumDisplaySettings (honors numeric frame caps).
+    "WINE_ANDROID_DISPLAY_HZ" to displayHz.coerceIn(24, 240).toString(),
 ).apply {
+    // Pass the host IANA timezone id so ntdll resolves the exact Windows TZ Mapping without /etc/localtime.
+    timeZoneId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("TZ", it) }
     runtime.manifest.mesa?.let { mesa ->
         // Route Adreno 7xx/8xx to Turnip and non-Adreno GPUs to the Vulkan compatibility wrapper.
         val driver = selectedDriver ?: SelectedVulkanDriver(VulkanBackend.TURNIP, File(runtime.dir, mesa.vulkanDriver))
@@ -104,29 +112,43 @@ internal fun engineEnv(
  * file is an error instead of a silent fall back to Wine's own. Settings may
  * replace them (the WineD3D choices).
  */
-internal fun engineDllOverrides(runtime: InstalledRuntime): Map<String, String> = linkedMapOf<String, String>().apply {
-    for (info in listOfNotNull(runtime.manifest.dxvk, runtime.manifest.vkd3d)) {
-        for (dll in info.dlls) put(dll, "n")
+internal fun engineDllOverrides(runtime: InstalledRuntime, prefixDir: File? = null): Map<String, String> =
+    linkedMapOf<String, String>().apply {
+        for (info in listOfNotNull(runtime.manifest.dxvk, runtime.manifest.vkd3d)) {
+            for (dll in info.dlls) put(dll, "n")
+        }
+        runtime.manifest.mesa?.wgl?.let { wgl ->
+            if ("opengl32" in wgl.dlls) put("opengl32", "n")
+        }
+        // Proton global defensive overrides:
+        // - winebth.sys crashes winedevice.exe when Bluetooth probes the host
+        // - opencl=n avoids Wine's stub unless a game ships its own native OpenCL DLL
+        // - dotnetfx35*.exe=b replaces the broken .NET 3.5 installer with Wine's stub
+        put("winebth.sys", "")
+        put("opencl", "n")
+        put("dotnetfx35.exe", "b")
+        put("dotnetfx35setup.exe", "b")
+        // Wine builds `icu.dll` as a PE forwarder referencing `icuuc68.dll` / `icuin68.dll`.
+        // Without those companion DLLs in the runtime, modern .NET 6+ apps load `icu.dll`
+        // and abort on the missing forward target; disabling `icu` lets .NET fall back
+        // cleanly to Win32 NLS until a runtime bundles ICU.
+        val win64Dir = File(runtime.dir, "lib/wine/aarch64-windows")
+        if (File(win64Dir, "icu.dll").isFile && !File(win64Dir, "icuuc68.dll").isFile) {
+            put("icu", "")
+        }
+        // Keep native d3dcompiler_47 active across thin-prefix rebuilds once installed into the prefix.
+        if (prefixDir != null && hasNativePrefixDll(prefixDir, "d3dcompiler_47.dll")) {
+            put("d3dcompiler_47", "n")
+        }
     }
-    runtime.manifest.mesa?.wgl?.let { wgl ->
-        if ("opengl32" in wgl.dlls) put("opengl32", "n")
-    }
-    // Proton global defensive overrides:
-    // - winebth.sys crashes winedevice.exe when Bluetooth probes the host
-    // - opencl=n avoids Wine's stub unless a game ships its own native OpenCL DLL
-    // - dotnetfx35*.exe=b replaces the broken .NET 3.5 installer with Wine's stub
-    put("winebth.sys", "")
-    put("opencl", "n")
-    put("dotnetfx35.exe", "b")
-    put("dotnetfx35setup.exe", "b")
-    // Wine builds `icu.dll` as a PE forwarder referencing `icuuc68.dll` / `icuin68.dll`.
-    // Without those companion DLLs in the runtime, modern .NET 6+ apps load `icu.dll`
-    // and abort on the missing forward target; disabling `icu` lets .NET fall back
-    // cleanly to Win32 NLS until a runtime bundles ICU.
-    val win64Dir = File(runtime.dir, "lib/wine/aarch64-windows")
-    if (File(win64Dir, "icu.dll").isFile && !File(win64Dir, "icuuc68.dll").isFile) {
-        put("icu", "")
-    }
+
+private fun hasNativePrefixDll(prefixDir: File, dllName: String): Boolean {
+    val candidates =
+        listOf(
+            File(prefixDir, "drive_c/windows/system32/$dllName"),
+            File(prefixDir, "drive_c/windows/syswow64/$dllName"),
+        )
+    return candidates.any { file -> file.isFile && !Files.isSymbolicLink(file.toPath()) }
 }
 
 /** [file] as Windows sees it through the Z: drive every prefix maps to `/`. */

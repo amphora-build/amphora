@@ -41,8 +41,8 @@ internal data class Plan(
     val appliedFixNotes: List<String> = emptyList(),
 )
 
-/** The display a session goes full screen on, in pixels, either orientation. */
-internal data class ScreenSize(val width: Int, val height: Int)
+/** The display a session goes full screen on, in pixels and active Hz, either orientation. */
+internal data class ScreenSize(val width: Int, val height: Int, val refreshHz: Int = 60)
 
 /** Turns a launch target into a [SessionSpec] using the settings, the runtime and the prefix. */
 internal class SessionPlanner(
@@ -67,6 +67,12 @@ internal class SessionPlanner(
         val prefixDir = paths.prefix(prefixId)
         val cacheDir = paths.gameCache(game?.id ?: TOOLS_CACHE)
         val mounts = drives()
+        val display = screen()
+        val hostHz = display.refreshHz.coerceIn(24, 240)
+        val effectiveDisplayHz =
+            resolved.items.firstOrNull { it.spec.id == "display.frameRate" }?.value?.toIntOrNull()
+                ?.coerceIn(24, hostHz)
+                ?: hostHz
         val (gpuName, adreno) = gpu()
         val selectedDriver = VulkanDriverRouter.select(runtime, gpuName, adreno)
         val config =
@@ -79,9 +85,10 @@ internal class SessionPlanner(
                     cacheDir,
                     recordShaders = game != null,
                     selectedDriver = selectedDriver,
+                    displayHz = effectiveDisplayHz,
                 ),
                 game?.detectedAppId,
-                engineDllOverrides(runtime),
+                engineDllOverrides(runtime, prefixDir),
                 extraEnv = extras.env,
             )
 
@@ -145,7 +152,6 @@ internal class SessionPlanner(
             }
         }
         val id = sessionId(now, title)
-        val display = screen()
         val desktop = Resolution.resolve(config.resolution, config.customResolution, display.width, display.height)
         val spec =
             SessionSpec(
@@ -167,6 +173,7 @@ internal class SessionPlanner(
                 frameRate = config.frameRate,
                 hud = config.hud,
                 touchMode = config.touchMode,
+                backgroundPause = config.backgroundPause,
                 iconPath = game?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
                 exePath = game?.exePath,
                 logFile = paths.log(id).path,

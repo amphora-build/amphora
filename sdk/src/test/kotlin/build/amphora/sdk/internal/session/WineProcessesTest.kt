@@ -184,6 +184,84 @@ class WineProcessesTest {
         assertTrue(result.remaining.isEmpty())
     }
 
+    @Test
+    fun `suspendSession pauses live game processes without stopping wineserver and resumeSession wakes all`() {
+        val proc = temp.newFolder("proc")
+        val prefixRoot = File("/data/user/0/build.amphora/files/amphora/prefixes")
+
+        writeProc(
+            proc,
+            5001,
+            comm = "wineserver",
+            state = 'S',
+            threads = 1,
+            env = listOf("WINEPREFIX=$prefixRoot/game1"),
+        )
+        writeProc(
+            proc,
+            5002,
+            comm = "game.exe",
+            state = 'R',
+            threads = 4,
+            env = listOf("WINEPREFIX=$prefixRoot/game1"),
+        )
+        writeProc(
+            proc,
+            5003,
+            comm = "explorer.exe",
+            state = 'S',
+            threads = 2,
+            env = listOf("WINEPREFIX=$prefixRoot/game1"),
+        )
+        writeProc(
+            proc,
+            5004,
+            comm = "child.exe",
+            state = 'T',
+            threads = 1,
+            env = listOf("WINEPREFIX=$prefixRoot/game1"),
+        )
+        writeProc(
+            proc,
+            5005,
+            comm = "ghost.exe",
+            state = 'Z',
+            threads = 2,
+            env = listOf("WINEPREFIX=$prefixRoot/game1"),
+        )
+
+        val signals = mutableListOf<Pair<Int, Int>>()
+        val suspended =
+            WineProcesses.suspendSession(
+                context = null,
+                prefixRoot = prefixRoot,
+                procRoot = proc,
+                protectedPids = { setOf(1000) },
+                sendSignal = { pid, sig -> signals += pid to sig },
+            )
+
+        assertEquals(setOf(5002, 5003), suspended)
+        assertEquals(listOf(5002 to WineProcesses.SIGSTOP, 5003 to WineProcesses.SIGSTOP), signals)
+
+        signals.clear()
+        val resumed =
+            WineProcesses.resumeSession(
+                pids = suspended,
+                context = null,
+                prefixRoot = prefixRoot,
+                procRoot = proc,
+                protectedPids = { setOf(1000) },
+                sendSignal = { pid, sig -> signals += pid to sig },
+            )
+
+        // Resumes both tracked suspended PIDs and any untracked stopped (T) session child (5004).
+        assertEquals(3, resumed)
+        assertEquals(
+            setOf(5002 to WineProcesses.SIGCONT, 5003 to WineProcesses.SIGCONT, 5004 to WineProcesses.SIGCONT),
+            signals.toSet(),
+        )
+    }
+
     private fun writeProc(
         procRoot: File,
         pid: Int,

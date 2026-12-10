@@ -9,6 +9,7 @@ import build.amphora.sdk.internal.io.deleteTree
 import build.amphora.sdk.internal.io.linkTarget
 import build.amphora.sdk.internal.io.readTextOrNull
 import build.amphora.sdk.internal.io.renameIntoTrash
+import build.amphora.sdk.internal.io.tryEnableCasefold
 import build.amphora.sdk.internal.io.writeTextAtomically
 import java.io.File
 import java.io.IOException
@@ -74,6 +75,9 @@ internal class PrefixBuilder(
                 carryFiles(dir, staging, template, id, moved)
             }
             replayRegistry(dir, staging, id)
+            if (!userdata.exists() && userdata.mkdirs()) {
+                tryEnableCasefold(userdata)
+            }
             mergeTree(File(template, USERS).toPath(), userdata.toPath())
             Files.createSymbolicLink(
                 File(staging, USERS).toPath(),
@@ -464,6 +468,7 @@ internal class PrefixBuilder(
      * relative links stay relative.
      */
     private fun copyTemplate(from: Path, into: Path, finalDir: Path) {
+        val driveC = from.resolve(DRIVE_C)
         val users = from.resolve(USERS)
         val server = from.resolve(PrefixTemplates.SERVER_DIR)
         Files.walkFileTree(
@@ -471,7 +476,9 @@ internal class PrefixBuilder(
             object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                     if (dir == users || dir == server) return FileVisitResult.SKIP_SUBTREE
-                    Files.createDirectories(into.resolve(from.relativize(dir).toString()))
+                    val dest = into.resolve(from.relativize(dir).toString())
+                    Files.createDirectories(dest)
+                    if (dir == driveC) tryEnableCasefold(dest.toFile())
                     return FileVisitResult.CONTINUE
                 }
 

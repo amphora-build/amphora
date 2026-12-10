@@ -25,7 +25,8 @@ class RedistCatalogTest {
         assertEquals(RedistCatalog.DIRECTX_JUN2010, RedistCatalog.matchDll("xinput1_3.dll"))
         assertEquals(RedistCatalog.DIRECTX_JUN2010, RedistCatalog.matchDll("xaudio2_7.dll"))
         assertEquals(RedistCatalog.DIRECTX_JUN2010, RedistCatalog.matchDll("xactengine3_7.dll"))
-        assertNull(RedistCatalog.matchDll("d3dcompiler_47.dll"))
+        assertEquals(RedistCatalog.D3DCOMPILER_47_X64, RedistCatalog.matchDll("d3dcompiler_47.dll", PeArch.X64))
+        assertEquals(RedistCatalog.D3DCOMPILER_47_X86, RedistCatalog.matchDll("d3dcompiler_47.dll", PeArch.X86))
         assertNull(RedistCatalog.matchDll("custom_game_engine.dll"))
     }
 
@@ -34,6 +35,8 @@ class RedistCatalogTest {
         assertEquals(RedistCatalog.VC2022_X64, RedistCatalog.forAddonSlug("vcrun2019", PeArch.X64))
         assertEquals(RedistCatalog.VC2022_X86, RedistCatalog.forAddonSlug("vcrun2022", PeArch.X86))
         assertEquals(RedistCatalog.DIRECTX_JUN2010, RedistCatalog.forAddonSlug("d3dx9_43", PeArch.X86))
+        assertEquals(RedistCatalog.D3DCOMPILER_47_X64, RedistCatalog.forAddonSlug("d3dcompiler_47", PeArch.X64))
+        assertEquals(RedistCatalog.D3DCOMPILER_47_X86, RedistCatalog.forAddonSlug("d3dcompiler_47", PeArch.X86))
         val shaRe = Regex("^[0-9a-f]{64}$")
         for (pack in RedistCatalog.all) {
             assertTrue(pack.id, pack.url.startsWith("https://"))

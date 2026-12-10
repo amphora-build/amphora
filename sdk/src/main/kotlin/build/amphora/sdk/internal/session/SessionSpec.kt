@@ -36,6 +36,8 @@ internal data class SessionSpec(
     val hud: String = "off",
     /** Touch input mode: `direct` or `trackpad`. */
     val touchMode: String = "direct",
+    /** Whether to SIGSTOP Wine game processes when the session goes to background. */
+    val backgroundPause: Boolean = true,
     /** Cached PE icon PNG path for the game-first boot screen, if available. */
     val iconPath: String? = null,
     /** Host executable path (used to locate an optional offline cover/poster image). */
