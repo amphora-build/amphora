@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 298110
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "FarCry 4: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#298110"
+}

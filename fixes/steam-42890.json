@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 42890
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Sword of the Stars: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_42)",
+  "source": "umu-protonfixes#42890"
+}

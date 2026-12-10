@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1361510
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Teenage Mutant Ninja Turtles Shredders Revenge: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2017)",
+  "source": "umu-protonfixes#1361510"
+}

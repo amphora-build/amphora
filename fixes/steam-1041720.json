@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1041720
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Kingdoms of Amalur: Re-Reckoning: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#1041720"
+}

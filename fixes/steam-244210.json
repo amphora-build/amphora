@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 244210
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Assetto Corsa: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+  "source": "umu-protonfixes#244210"
+}

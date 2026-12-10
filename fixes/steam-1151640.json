@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1151640
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Horizon Zero Dawn: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#1151640"
+}

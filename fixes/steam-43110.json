@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 43110
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Metro 2033: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42)",
+  "source": "umu-protonfixes#43110"
+}

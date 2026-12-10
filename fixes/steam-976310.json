@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 976310
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Mortal Kombat 11: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#976310"
+}

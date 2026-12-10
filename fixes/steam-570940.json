@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 570940
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Dark Souls Remastered: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2017)",
+  "source": "umu-protonfixes#570940"
+}

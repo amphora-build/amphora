@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 23300
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Yosumin: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+  "source": "umu-protonfixes#23300"
+}

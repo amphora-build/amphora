@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 256330
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "WRC 4: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+  "source": "umu-protonfixes#256330"
+}

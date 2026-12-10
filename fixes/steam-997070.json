@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 997070
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Marvel's Avengers: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#997070"
+}

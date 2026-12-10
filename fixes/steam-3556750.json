@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 3556750
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Warhammer 40,000: Dawn of War - Definitive Edition: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
+  "source": "umu-protonfixes#3556750"
+}

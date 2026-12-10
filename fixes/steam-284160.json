@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 284160
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "BeamNG.drive: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+  "source": "umu-protonfixes#284160"
+}

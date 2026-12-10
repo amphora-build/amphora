@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1392960
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "STORY OF SEASONS: Pioneers of Olive Town: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#1392960"
+}

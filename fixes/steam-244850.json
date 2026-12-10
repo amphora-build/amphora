@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 244850
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Space Engineers: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#244850"
+}

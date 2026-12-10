@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 231990
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Spider-Man: Shattered Dimensions: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+  "source": "umu-protonfixes#231990"
+}

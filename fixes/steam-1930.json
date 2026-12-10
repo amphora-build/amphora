@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1930
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Two Worlds Epic Edition - ID 1930: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+  "source": "umu-protonfixes#1930"
+}

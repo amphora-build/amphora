@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1613450
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Halo 2 mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#1613450"
+}

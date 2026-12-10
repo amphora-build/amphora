@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 219990
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Grim Dawn: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#219990"
+}

@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 2111630
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "JR East Train Simulator: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#2111630"
+}

@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1239520
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Madden NFL 21 needs vcrun2019 for online mode to work: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#1239520"
+}

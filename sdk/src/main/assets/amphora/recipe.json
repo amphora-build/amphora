@@ -63,6 +63,17 @@
     },
     {
       "match": {
+        "steamAppId": 1041720
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Kingdoms of Amalur: Re-Reckoning: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#1041720"
+    },
+    {
+      "match": {
         "steamAppId": 1051200
       },
       "values": {
@@ -193,6 +204,17 @@
     },
     {
       "match": {
+        "steamAppId": 1151640
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Horizon Zero Dawn: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1151640"
+    },
+    {
+      "match": {
         "steamAppId": 1167630
       },
       "values": {
@@ -210,6 +232,18 @@
       },
       "reason": "Red Dead Redemption 2: umu-protonfixes: launch argument -fullscreen -vulkan",
       "source": "umu-protonfixes#1174180"
+    },
+    {
+      "match": {
+        "steamAppId": 1175730
+      },
+      "values": {},
+      "addons": [
+        "vcrun2013",
+        "vcrun2022"
+      ],
+      "reason": "Game fix Tree Of Savior: umu-protonfixes: recommend Windows runtime vcrun2013 (vcrun2013); umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#1175730"
     },
     {
       "match": {
@@ -275,6 +309,28 @@
     },
     {
       "match": {
+        "steamAppId": 1239520
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Madden NFL 21 needs vcrun2019 for online mode to work: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1239520"
+    },
+    {
+      "match": {
+        "steamAppId": 1240440
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Halo Infinite needs vcrun2019: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1240440"
+    },
+    {
+      "match": {
         "steamAppId": 1250410
       },
       "values": {
@@ -282,6 +338,39 @@
       },
       "reason": "Flight Simulator 2020: umu-protonfixes: launch argument -FastLaunch",
       "source": "umu-protonfixes#1250410"
+    },
+    {
+      "match": {
+        "steamAppId": 1259970
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Pes 2021: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1259970"
+    },
+    {
+      "match": {
+        "steamAppId": 1284410
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "GWENT: The Witcher Card Game: umu-protonfixes: recommend Windows runtime vcrun2022 (mfc140)",
+      "source": "umu-protonfixes#1284410"
+    },
+    {
+      "match": {
+        "steamAppId": 1293830
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Forza Horizon 4: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1293830"
     },
     {
       "match": {
@@ -317,6 +406,28 @@
     },
     {
       "match": {
+        "steamAppId": 1361510
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Teenage Mutant Ninja Turtles Shredders Revenge: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2017)",
+      "source": "umu-protonfixes#1361510"
+    },
+    {
+      "match": {
+        "steamAppId": 1392960
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "STORY OF SEASONS: Pioneers of Olive Town: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#1392960"
+    },
+    {
+      "match": {
         "steamAppId": 1404090
       },
       "values": {
@@ -324,6 +435,28 @@
       },
       "reason": "Trivia Tricks: Proton heapdelayfree: delay heap frees for memory-management bugs",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1434950
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Game fix HighFleet: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+      "source": "umu-protonfixes#1434950"
+    },
+    {
+      "match": {
+        "steamAppId": 1449110
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "The Outer Worlds 2: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#1449110"
     },
     {
       "match": {
@@ -363,6 +496,39 @@
     },
     {
       "match": {
+        "steamAppId": 1532190
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Halo CE mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1532190"
+    },
+    {
+      "match": {
+        "steamAppId": 1544020
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "The Callisto Protocol: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#1544020"
+    },
+    {
+      "match": {
+        "steamAppId": 1613450
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Halo 2 mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1613450"
+    },
+    {
+      "match": {
         "steamAppId": 1621680
       },
       "values": {
@@ -393,6 +559,62 @@
     },
     {
       "match": {
+        "steamAppId": 1677280
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Company Of Heroes 3: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
+      "source": "umu-protonfixes#1677280"
+    },
+    {
+      "match": {
+        "steamAppId": 1695791
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Halo 3 mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1695791"
+    },
+    {
+      "match": {
+        "steamAppId": 1695794
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Halo 3: ODST mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#1695794"
+    },
+    {
+      "match": {
+        "steamAppId": 1711950
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "GWENT: Rogue Mage: umu-protonfixes: recommend Windows runtime vcrun2022 (mfc140)",
+      "source": "umu-protonfixes#1711950"
+    },
+    {
+      "match": {
+        "steamAppId": 1715130
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022",
+        "directx_jun2010"
+      ],
+      "reason": "Crysis Remastered: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#1715130"
+    },
+    {
+      "match": {
         "steamAppId": 1873170
       },
       "values": {},
@@ -412,6 +634,28 @@
       },
       "reason": "Proton: DLL override gameinput=d",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 1930
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Two Worlds Epic Edition - ID 1930: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+      "source": "umu-protonfixes#1930"
+    },
+    {
+      "match": {
+        "steamAppId": 200940
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Sonic CD: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43)",
+      "source": "umu-protonfixes#200940"
     },
     {
       "match": {
@@ -485,6 +729,17 @@
     },
     {
       "match": {
+        "steamAppId": 2111630
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "JR East Train Simulator: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#2111630"
+    },
+    {
+      "match": {
         "steamAppId": 212500
       },
       "values": {
@@ -541,6 +796,17 @@
     },
     {
       "match": {
+        "steamAppId": 215280
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Secret World Legends: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#215280"
+    },
+    {
+      "match": {
         "steamAppId": 21980
       },
       "values": {
@@ -548,6 +814,28 @@
       },
       "reason": "Call of Juarez: Bound in Blood: Proton heapzeromemory: zero freed heap memory",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 219990
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Grim Dawn: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#219990"
+    },
+    {
+      "match": {
+        "steamAppId": 223750
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Fixes for DCS World Steam Edition: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#223750"
     },
     {
       "match": {
@@ -571,6 +859,39 @@
     },
     {
       "match": {
+        "steamAppId": 231430
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Company Of Heroes 2: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
+      "source": "umu-protonfixes#231430"
+    },
+    {
+      "match": {
+        "steamAppId": 231990
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Spider-Man: Shattered Dimensions: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+      "source": "umu-protonfixes#231990"
+    },
+    {
+      "match": {
+        "steamAppId": 23300
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Yosumin: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+      "source": "umu-protonfixes#23300"
+    },
+    {
+      "match": {
         "steamAppId": 2399420
       },
       "values": {
@@ -581,6 +902,17 @@
     },
     {
       "match": {
+        "steamAppId": 240600
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "MotorGP: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43)",
+      "source": "umu-protonfixes#240600"
+    },
+    {
+      "match": {
         "steamAppId": 241990
       },
       "values": {
@@ -588,6 +920,28 @@
       },
       "reason": "Sorcerer King: umu-protonfixes: DLL override SDNXLFonts=disabled",
       "source": "umu-protonfixes#241990"
+    },
+    {
+      "match": {
+        "steamAppId": 244210
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Assetto Corsa: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+      "source": "umu-protonfixes#244210"
+    },
+    {
+      "match": {
+        "steamAppId": 244850
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Space Engineers: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#244850"
     },
     {
       "match": {
@@ -618,6 +972,28 @@
       },
       "reason": "The Binding of Isaac: Rebirth: Proton: spoof Steam Input VID/PID for controller detection",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 252430
+      },
+      "values": {},
+      "addons": [
+        "vcrun2010"
+      ],
+      "reason": "Dusty Revenge: Co-Op Edition: umu-protonfixes: recommend Windows runtime vcrun2010 (vcrun2010)",
+      "source": "umu-protonfixes#252430"
+    },
+    {
+      "match": {
+        "steamAppId": 256330
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "WRC 4: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+      "source": "umu-protonfixes#256330"
     },
     {
       "match": {
@@ -688,6 +1064,17 @@
     },
     {
       "match": {
+        "steamAppId": 2699660
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "PowerWash Adventure: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#2699660"
+    },
+    {
+      "match": {
         "steamAppId": 2710
       },
       "values": {
@@ -746,6 +1133,17 @@
       },
       "reason": "Mashed: umu-protonfixes: requires Windows version winxp; umu-protonfixes: launch argument -VS0 -CS0",
       "source": "umu-protonfixes#281280"
+    },
+    {
+      "match": {
+        "steamAppId": 284160
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "BeamNG.drive: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+      "source": "umu-protonfixes#284160"
     },
     {
       "match": {
@@ -823,6 +1221,28 @@
     },
     {
       "match": {
+        "steamAppId": 298110
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "FarCry 4: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#298110"
+    },
+    {
+      "match": {
+        "steamAppId": 307780
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Mortal Kombat X: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact_x64)",
+      "source": "umu-protonfixes#307780"
+    },
+    {
+      "match": {
         "steamAppId": 311240
       },
       "values": {
@@ -887,6 +1307,28 @@
     },
     {
       "match": {
+        "steamAppId": 34330
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Total War: Shogun 2: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#34330"
+    },
+    {
+      "match": {
+        "steamAppId": 3556750
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Warhammer 40,000: Dawn of War - Definitive Edition: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
+      "source": "umu-protonfixes#3556750"
+    },
+    {
+      "match": {
         "steamAppId": 357190
       },
       "values": {
@@ -924,6 +1366,18 @@
       },
       "reason": "Blue Protocol: Star Resonance: umu-protonfixes: requires Windows version win7",
       "source": "umu-protonfixes#3681810"
+    },
+    {
+      "match": {
+        "steamAppId": 372000
+      },
+      "values": {},
+      "addons": [
+        "vcrun2013",
+        "vcrun2022"
+      ],
+      "reason": "Game fix Tree Of Savior: umu-protonfixes: recommend Windows runtime vcrun2013 (vcrun2013); umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#372000"
     },
     {
       "match": {
@@ -1029,6 +1483,17 @@
     },
     {
       "match": {
+        "steamAppId": 397540
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Borderlands 3: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#397540"
+    },
+    {
+      "match": {
         "steamAppId": 399810
       },
       "values": {
@@ -1046,6 +1511,17 @@
       },
       "reason": "The Uncertain: Last Quiet Day: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 40800
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Super Meat Boy: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+      "source": "umu-protonfixes#40800"
     },
     {
       "match": {
@@ -1171,6 +1647,28 @@
     },
     {
       "match": {
+        "steamAppId": 42890
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Sword of the Stars: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_42)",
+      "source": "umu-protonfixes#42890"
+    },
+    {
+      "match": {
+        "steamAppId": 43110
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Metro 2033: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42)",
+      "source": "umu-protonfixes#43110"
+    },
+    {
+      "match": {
         "steamAppId": 431930
       },
       "values": {
@@ -1288,6 +1786,17 @@
       },
       "reason": "Rick and Morty: Virtual Rick-ality: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 4730
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Outrun 2006: Coast 2 Coast: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+      "source": "umu-protonfixes#4730"
     },
     {
       "match": {
@@ -1434,6 +1943,17 @@
     },
     {
       "match": {
+        "steamAppId": 50620
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Darksiders: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#50620"
+    },
+    {
+      "match": {
         "steamAppId": 506510
       },
       "values": {
@@ -1564,6 +2084,28 @@
     },
     {
       "match": {
+        "steamAppId": 570940
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Dark Souls Remastered: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2017)",
+      "source": "umu-protonfixes#570940"
+    },
+    {
+      "match": {
+        "steamAppId": 601510
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Yu-Gi-Oh Duel Links needs vcrun2019: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#601510"
+    },
+    {
+      "match": {
         "steamAppId": 6020
       },
       "values": {
@@ -1584,6 +2126,17 @@
     },
     {
       "match": {
+        "steamAppId": 627270
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Injustice 2: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#627270"
+    },
+    {
+      "match": {
         "steamAppId": 633230
       },
       "values": {
@@ -1595,6 +2148,28 @@
       },
       "reason": "Naruto To Boruto: umu-protonfixes: bypass launcher NARUTO.exe -> NARUTO/Binaries/Win64/NARUTO-Win64-Shipping.exe; umu-protonfixes: launch argument -eac-nop-loaded",
       "source": "umu-protonfixes#633230"
+    },
+    {
+      "match": {
+        "steamAppId": 63700
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "BIT.TRIP BEAT: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43)",
+      "source": "umu-protonfixes#63700"
+    },
+    {
+      "match": {
+        "steamAppId": 63710
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "BIT.TRIP RUNNER: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43)",
+      "source": "umu-protonfixes#63710"
     },
     {
       "match": {
@@ -1625,6 +2200,17 @@
       },
       "reason": "Gothic 1 Classic: umu-protonfixes: DLL override *dsound=b",
       "source": "umu-protonfixes#65540"
+    },
+    {
+      "match": {
+        "steamAppId": 658150
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Skeleton Boomerang: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#658150"
     },
     {
       "match": {
@@ -1804,6 +2390,17 @@
     },
     {
       "match": {
+        "steamAppId": 813780
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Age of Empires II: DE: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#813780"
+    },
+    {
+      "match": {
         "steamAppId": 814380
       },
       "values": {
@@ -1928,6 +2525,17 @@
     },
     {
       "match": {
+        "steamAppId": 893180
+      },
+      "values": {},
+      "addons": [
+        "directx_jun2010"
+      ],
+      "reason": "Game fix Catherine Classic: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+      "source": "umu-protonfixes#893180"
+    },
+    {
+      "match": {
         "steamAppId": 9010
       },
       "values": {
@@ -1978,6 +2586,17 @@
     },
     {
       "match": {
+        "steamAppId": 963930
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Contractors VR: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+      "source": "umu-protonfixes#963930"
+    },
+    {
+      "match": {
         "steamAppId": 967390
       },
       "values": {
@@ -1998,6 +2617,28 @@
     },
     {
       "match": {
+        "steamAppId": 976310
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Mortal Kombat 11: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#976310"
+    },
+    {
+      "match": {
+        "steamAppId": 976730
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Halo:MCC: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#976730"
+    },
+    {
+      "match": {
         "steamAppId": 996580
       },
       "values": {
@@ -2005,6 +2646,17 @@
       },
       "reason": "Spyro Reignited Trilogy: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 997070
+      },
+      "values": {},
+      "addons": [
+        "vcrun2022"
+      ],
+      "reason": "Game fix Marvel's Avengers: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+      "source": "umu-protonfixes#997070"
     }
   ]
 }

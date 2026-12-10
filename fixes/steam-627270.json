@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 627270
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Injustice 2: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#627270"
+}

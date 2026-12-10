@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 223750
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Fixes for DCS World Steam Edition: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#223750"
+}

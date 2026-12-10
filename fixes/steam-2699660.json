@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 2699660
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "PowerWash Adventure: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+  "source": "umu-protonfixes#2699660"
+}

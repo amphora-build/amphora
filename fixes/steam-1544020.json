@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1544020
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "The Callisto Protocol: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+  "source": "umu-protonfixes#1544020"
+}

@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 40800
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Super Meat Boy: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact)",
+  "source": "umu-protonfixes#40800"
+}

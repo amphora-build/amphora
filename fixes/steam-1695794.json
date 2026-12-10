@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1695794
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Halo 3: ODST mod tools: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#1695794"
+}

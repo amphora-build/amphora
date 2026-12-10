@@ -37,8 +37,31 @@ from pathlib import Path
 from typing import Any
 
 # Categories for selective import.
-ALL_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini", "cpu-limit")
-DEFAULT_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini")
+ALL_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini", "addons", "cpu-limit")
+DEFAULT_CATEGORIES = ("catalog", "valve-env", "dll-override", "args", "exe-rewrite", "registry", "ini", "addons")
+
+# Supported Microsoft redistributable protontricks verbs -> RedistCatalog addon slugs.
+PROTONTRICKS_TO_ADDON: dict[str, str] = {
+    "vcrun2022": "vcrun2022",
+    "vcrun2019": "vcrun2022",
+    "vcrun2017": "vcrun2022",
+    "vcrun2015": "vcrun2022",
+    "ucrtbase2019": "vcrun2022",
+    "mfc140": "vcrun2022",
+    "vcrun2013": "vcrun2013",
+    "vcrun2010": "vcrun2010",
+    "d3dx9": "directx_jun2010",
+    "d3dx9_43": "directx_jun2010",
+    "d3dx9_42": "directx_jun2010",
+    "d3dx9_36": "directx_jun2010",
+    "d3dx10": "directx_jun2010",
+    "d3dx10_43": "directx_jun2010",
+    "d3dx11_43": "directx_jun2010",
+    "d3dcompiler_43": "directx_jun2010",
+    "d3dcompiler_42": "directx_jun2010",
+    "xact": "directx_jun2010",
+    "xact_x64": "directx_jun2010",
+}
 DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 EXCLUDED_REG_VENDORS = frozenset({"wine", "classes", "policies", "clients", "odbc", "mono", "khronos"})
 
@@ -197,6 +220,7 @@ class MergedFix:
     registry: list[dict[str, Any]] = field(default_factory=list)
     ini_patches: list[dict[str, Any]] = field(default_factory=list)
     exe_rewrite: dict[str, str] | None = None
+    addons: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     categories: set[str] = field(default_factory=set)
@@ -231,6 +255,10 @@ class MergedFix:
         elif entry.setting_id == "@exeRewrite":
             if self.exe_rewrite is None:
                 self.exe_rewrite = entry.value
+        elif entry.setting_id == "@addons":
+            slug = str(entry.value).strip()
+            if slug and slug not in self.addons:
+                self.addons.append(slug)
         else:
             # First source wins (Valve Proton is added before umu-protonfixes).
             self.values.setdefault(entry.setting_id, str(entry.value))
@@ -255,6 +283,8 @@ class MergedFix:
             out["iniPatches"] = self.ini_patches
         if self.exe_rewrite:
             out["exeRewrite"] = self.exe_rewrite
+        if self.addons:
+            out["addons"] = self.addons
         out["reason"] = reason
         out["source"] = "; ".join(self.sources)
         return out
@@ -632,6 +662,20 @@ def extract_from_umu(umu_dir: Path) -> list[ExtractedEntry]:
                             title,
                         )
                     )
+                else:
+                    addon_slug = PROTONTRICKS_TO_ADDON.get(verb)
+                    if addon_slug:
+                        entries.append(
+                            ExtractedEntry(
+                                appid,
+                                "addons",
+                                "@addons",
+                                addon_slug,
+                                f"umu-protonfixes: recommend Windows runtime {addon_slug} ({verb})",
+                                source_tag,
+                                title,
+                            )
+                        )
             elif (
                 fn == "util.set_environment"
                 and len(call.args) >= 2

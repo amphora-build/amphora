@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 50620
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Darksiders: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_42); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#50620"
+}

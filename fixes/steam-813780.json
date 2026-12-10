@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 813780
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Game fix Age of Empires II: DE: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#813780"
+}

@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 4730
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Outrun 2006: Coast 2 Coast: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9)",
+  "source": "umu-protonfixes#4730"
+}

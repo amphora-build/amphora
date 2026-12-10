@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 231430
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Company Of Heroes 2: umu-protonfixes: recommend Windows runtime vcrun2022 (ucrtbase2019)",
+  "source": "umu-protonfixes#231430"
+}

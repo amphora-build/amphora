@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 307780
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Mortal Kombat X: umu-protonfixes: recommend Windows runtime directx_jun2010 (xact_x64)",
+  "source": "umu-protonfixes#307780"
+}

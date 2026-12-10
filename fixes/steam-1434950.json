@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1434950
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Game fix HighFleet: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43)",
+  "source": "umu-protonfixes#1434950"
+}

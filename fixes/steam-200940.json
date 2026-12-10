@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 200940
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Sonic CD: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43)",
+  "source": "umu-protonfixes#200940"
+}

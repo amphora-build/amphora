@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 601510
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Yu-Gi-Oh Duel Links needs vcrun2019: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#601510"
+}

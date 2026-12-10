@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1259970
+  },
+  "values": {},
+  "addons": [
+    "vcrun2022"
+  ],
+  "reason": "Pes 2021: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2019)",
+  "source": "umu-protonfixes#1259970"
+}

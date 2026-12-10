@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 252430
+  },
+  "values": {},
+  "addons": [
+    "vcrun2010"
+  ],
+  "reason": "Dusty Revenge: Co-Op Edition: umu-protonfixes: recommend Windows runtime vcrun2010 (vcrun2010)",
+  "source": "umu-protonfixes#252430"
+}

@@ -1,0 +1,12 @@
+{
+  "match": {
+    "steamAppId": 1175730
+  },
+  "values": {},
+  "addons": [
+    "vcrun2013",
+    "vcrun2022"
+  ],
+  "reason": "Game fix Tree Of Savior: umu-protonfixes: recommend Windows runtime vcrun2013 (vcrun2013); umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2022)",
+  "source": "umu-protonfixes#1175730"
+}

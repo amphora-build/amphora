@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 215280
+  },
+  "values": {},
+  "addons": [
+    "directx_jun2010"
+  ],
+  "reason": "Secret World Legends: umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx9_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dx11_43); umu-protonfixes: recommend Windows runtime directx_jun2010 (d3dcompiler_43)",
+  "source": "umu-protonfixes#215280"
+}
