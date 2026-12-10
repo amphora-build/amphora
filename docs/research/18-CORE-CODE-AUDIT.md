@@ -87,25 +87,25 @@
 
 ### P1 高危
 
-4. **登录页切换扫码→密码或刷新二维码时冻结最多 3 分钟**（⏳ Batch 2）
+4. **登录页切换扫码→密码或刷新二维码时冻结最多 3 分钟**（✅ 已修复于 `depotcore` `5ceeba4`）
    - **位置**：`depotcore-steam/.../SteamSessionManager.kt`
    - **机理**：单线程 `callbackExecutor` 被 `pollingWaitForResult().get(180, SECONDS)` 占死，`ActiveQrLogin.cancel()` 未取消底层轮询 Future 与任务。
-   - **修复**：交互认证改用独立线程池，取消时同时中断 polling Future 与提交任务。
-5. **并发 `checkpoint()` 覆盖状态导致下载永久卡死 `PAUSED`/`WAITING_SINK`，且 `cancel()` 不等待 95s 重试线程退出**（⏳ Batch 2）
-   - **位置**：`depotcore-core/.../SteamDepotDownloader.kt`
-   - **修复**：改用单一 `baseStatus`（`RUNNING`/`VERIFYING`）；锁外回调 `listener.onStatus`；给 `downloadChunk` 传取消检查并在关闭 `writeSession` 前等待 worker 退出。
-6. **无超时 `runBlocking { .await() }` 死锁下载池 + 重试复用已断连 `session` + HTTP 状态码正则误匹配**（⏳ Batch 2）
+   - **修复**：交互认证改用独立线程池 `authExecutor`，取消时同时中断当前 `begin`/`poll` Future 与提交任务。
+5. **并发 `checkpoint()` 覆盖状态导致下载永久卡死 `PAUSED`/`WAITING_SINK`，且 `cancel()` 不等待 95s 重试线程退出**（✅ 已修复于 `depotcore` `5ceeba4`）
+   - **位置**：`depotcore-core/.../SteamDepotDownloader.kt`、`SteamDepotSource.kt`
+   - **修复**：改用单一 `baseStatus`（`QUEUED`/`RUNNING`/`VERIFYING`）；锁外回调 `listener.onStatus`；给 `downloadChunk` 传取消检查并在关闭 `writeSession` 前等待 worker 退出（`cancelAndDrain`）。
+6. **无超时 `runBlocking { .await() }` 死锁下载池 + 重试复用已断连 `session` + HTTP 状态码正则误匹配**（✅ 已修复于 `depotcore` `5ceeba4`）
    - **位置**：`depotcore-steam/.../JavaSteamDepotSource.kt`
-   - **修复**：所有 CM `.await()` 套 `withTimeout`；重试前刷新 `ensureLoggedIn()`；收紧 `HTTP_CODE_REGEX` 避免匹配端口号/长度数字。
+   - **修复**：所有 CM `.await()` 套 `withTimeout(CM_TIMEOUT_MS)`；重试与刷新 token 前刷新 `ensureLoggedIn()`；可取消分片等待与退避；收紧 `HTTP_CODE_REGEX` 要求 HTTP/status 上下文避免匹配端口号/长度数字。
 7. **PICS `depotfromapp` 共享 `visitedApps` 静默丢弃同父 App 的第 2+ 个 depot**（✅ 已修复于 `depotcore` `c93a4e2`）
    - **位置**：`depotcore-steam/.../SteamAppInfoParser.kt`
    - **修复**：移除跨 depot 共享的 `visitedApps`，改为按 depot 独立判断 `fromApp > 0 && fromApp != appId`。
-8. **`AmphoraInstallCoordinator` 竞态：并发 `attach()` 双开任务、`FORGET` 后 `onCancelled()` 幽灵复活、UIDT 启动顺序竞态、`LiveTask` 泄露**（⏳ Batch 2）
-   - **位置**：`depotcore/app/.../AmphoraInstallCoordinator.kt`
-   - **修复**：按 key 串行化 `start`/`attach`/`control`；先注册 `tasks[key]` 再启 anchor/job；标记 forgotten 阻止复活；终态及时清理 `tasks`。
-9. **`SteamSessionManager` 僵尸 pump 线程、OkHttp 连接池泄露、陈旧 client 快照与 Keystore 瞬时错误清空凭证库**（⏳ Batch 2）
-   - **位置**：`depotcore-steam/.../SteamSessionManager.kt`、`depotcore/app/.../SteamCredentialStore.kt`
-   - **修复**：每个 pump 独立 `AtomicBoolean`；复用单一 `OkHttpClient`；仅对永久加密失效异常清空 Keystore。
+8. **`AmphoraInstallCoordinator` 竞态：并发 `attach()` 双开任务、`FORGET` 后 `onCancelled()` 幽灵复活、UIDT 启动顺序竞态、`LiveTask` 泄露**（✅ 已修复于 `depotcore` `5ceeba4`）
+   - **位置**：`depotcore-amphora/.../AmphoraInstallCoordinator.kt`
+   - **修复**：按 `(callerUid, installId)` 串行化 `start`/`attach`/`control`；先注册 `tasks[key]` 再启 downloader 与 anchor；标记 `forgotten` 阻止复活；终态及时清理 `tasks`。
+9. **`SteamSessionManager` 僵尸 pump 线程、OkHttp 连接池泄露、陈旧 client 快照与 Keystore 瞬时错误清空凭证库**（✅ 已修复于 `depotcore` `5ceeba4`）
+   - **位置**：`depotcore-steam/.../SteamSessionManager.kt`、`SteamCredentialStore.kt`
+   - **修复**：每个 pump 独立 `AtomicBoolean`；回调校验 `client === c`；复用单一 `sharedHttpClient`；`ensureLoggedIn` 校验客户端一致；仅对永久加密/数据损坏异常清空 Keystore。
 
 ### P2 中等（⏳ Batch 4）
 
@@ -158,7 +158,7 @@
 
 ---
 
-## 四、`proton-wine` 自定义补丁（C 内存安全与并发，🔧 已落地本地整理分支 `amphora/exp-11.0-20261123b-clean`，待 CI 编译与真机回归）
+## 四、`proton-wine` 自定义补丁（C 内存安全与并发，✅ 已强推 `amphora/exp-11.0-20261123b` `7026335d367c` 并通过 `amphora-engine` CI 编译发布，待 Y700 真机回归）
 
 ### P0 / 高危项（经交叉核验校准）
 
@@ -198,7 +198,7 @@
 - **唯一 P0**：**DC-1**（`SteamPluginService` 无调用方校验泄露 `refreshToken`、游戏库、触发 `claimFreeLicense` 并踢掉 CM 会话）— **已修复**。
 - **新增 3 项 P1**：
   - **N1**（✅ 已修）：插件 `env` 键含 `=` / NUL 或值含 NUL 时 `ProcessBuilder.environment().put` 抛未捕获 `IllegalArgumentException` 崩 `:wine`。
-  - **N2**（⏳ Batch 3）：`device.c` `ioctl_set_cursor` 未限制光标尺寸，超 ~230×230 触发 SEQPACKET `EMSGSIZE` 走 `disconnected:` 直接 `NtTerminateProcess` 杀游戏。
+  - **N2**（✅ 已修于 `proton-wine` `d776c42b2c`）：`device.c` `ioctl_set_cursor` 限制光标最大 128×128，`android_ioctl` 遇 `EMSGSIZE` 直接返回错误不再杀游戏。
   - **N3**（已记录于 `TRACKING.md` & `17-PLUGIN-ARCHITECTURE.md`）：`depotcore` `ONLINE_DOCKHOST` 暂将一次性 `auth.bin` 写至 Amphora `sessionDir` 偏离 `17 §1-9④`（中期演进为 `ParcelFileDescriptor`/memfd 零落盘）。
 
 ### 2. 被纠正的 5 条修复方案（切勿按初稿硬改）
@@ -210,6 +210,6 @@
 
 ### 3. 4 批执行状态总览
 - **第一批 + SDK-1/SDK-2（✅ 已完成并过全量门禁）**：DC-1 `HostApprovals` + UI、SDK #4 `NonCancellable` 结案、DC-2① `.part` 截断/清理、depotcore #7 `depotfromapp`、PH-1 + N1 保留 env 与语法校验、PH-2 拒重 `installId`、SDK #6 ASCII header 与熔断隔离、SDK-1 `exit()` 锁与幂等、SDK-2 单调 `stage()` 与先赋值后销毁。
-- **第二批（`amphora-steam` 部分 ✅ 已完成；`depotcore` 待独立仓库跟进）**：`:plugin-host` #3/#4/#6/#7、`:sdk` #3/#5/#7/#8/#9（含 P2 #10 meta 响应上限）已落地并通过单测；`depotcore` #4/#5/#6/#8/#9 留待 `depotcore` 仓跟进。
-- **第三批（🔧 已落地至本地 `wine-arm64ec` 整理分支 `amphora/exp-11.0-20261123b-clean`，待 CI 编译 + Y700 `smoke.sh full` 回归）**：N2 大光标上限与 `EMSGSIZE` 不杀进程、proton #5 `present.c` 锁外收 AHB、PW-2 `bus_android.c` 先解锁再销毁、PW-3 `dequeueBuffer` 顺序与 FD/槽回收、PW-1 / #6 / #7 / #9 / #10 / #12 已叠在 26 个清晰分层 commit 之上。
+- **第二批（✅ 全部完成并通过全量门禁）**：`:sdk` #3/#5/#7/#8/#9（含 P2 #10 meta 上限，`amphora` `a10c78f`）、`:plugin-host` #3/#4/#6/#7（`amphora` `9ed6399`）、`depotcore` #4/#5/#6/#8/#9（`depotcore` `5ceeba4`）。
+- **第三批（✅ 已合入并发布 CI Runtime `amphora-wine-11.0-7026335d367c-fex-727948a-gfx-bdbb31e8`，待更新 `recipe.json` 与 Y700 `smoke.sh full` 回归）**：`amphora/exp-11.0-20261123b` 已整理为 26+2 共 28 个清晰分层 commit（旧基线留存标签 `archive/exp-11.0-20261123b-pre-reorg`），含 N2 / #5 / PW-1 / PW-2 / PW-3 / #6 / #7 / #9 / #10 / #12 全部加固并在 `amphora-engine` `f1d175c` 编译通过。
 - **第四批（⏳ P2 积压）**：DC-2② `doneChunks` 改 `offset` 键、DC-3 `SteamChunkCodec` 上限、plugin-host #5/#8、SDK/proton 其余 P2。
