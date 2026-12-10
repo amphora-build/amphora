@@ -89,10 +89,19 @@ public class PluginHost internal constructor(
     private val runtimeRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/runtime"),
     private val sessionsRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/sessions"),
 ) {
-    // Lock order: installMutex, then connectMutex, then mutex. Binder calls never run under mutex.
+    // Lock order: installLock(pluginId, sourceGameId), then attachLock(installId), then
+    // connectLock(pluginId), then mutex. Binder calls never run under mutex.
     private val mutex = Mutex()
-    private val connectMutex = Mutex()
-    private val installMutex = Mutex()
+    private val connectLocks = ConcurrentHashMap<String, Mutex>()
+    private val installLocks = ConcurrentHashMap<Pair<String, String>, Mutex>()
+    private val attachLocks = ConcurrentHashMap<String, Mutex>()
+
+    private fun connectLock(pluginId: String): Mutex = connectLocks.computeIfAbsent(pluginId) { Mutex() }
+
+    private fun installLock(pluginId: String, sourceGameId: String): Mutex =
+        installLocks.computeIfAbsent(pluginId to sourceGameId) { Mutex() }
+
+    private fun attachLock(installId: String): Mutex = attachLocks.computeIfAbsent(installId) { Mutex() }
 
     @Volatile private var loaded = false
 
@@ -189,27 +198,45 @@ public class PluginHost internal constructor(
     }
 
     /**
-     * Disables [packageName] (or only [pluginId] when provided): cancels its pending installs and
-     * unbinds it. With [removeInstalledFiles] its games are uninstalled first (see
-     * [uninstallManagedGame]); otherwise they stay playable.
+     * Disables [packageName] (or only [pluginId] when provided): removes it from `registry.json`
+     * first so no concurrent bind/install can start, cancels its pending installs, unbinds it, and
+     * removes its per-plugin `runtimeDir`. With [removeInstalledFiles] its games are uninstalled
+     * as well (see [uninstallManagedGame]); otherwise they stay playable.
      */
     public suspend fun disable(packageName: String, removeInstalledFiles: Boolean = false, pluginId: String? = null) {
         ensureLoaded()
-        val targets = registry.filter {
-            it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+        val targetIds =
+            mutex.withLock {
+                val targets = registry.filter {
+                    it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+                }
+                if (targets.isEmpty()) return
+                registry = registry.filterNot {
+                    it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+                }
+                withContext(io) { store.writeRegistry(registry) }
+                targets.map { it.pluginId }.toSet()
+            }
+        val liveSessions = targetIds.mapNotNull { id -> sessions[id]?.takeIf { it.isAlive }?.let { id to it } }.toMap()
+        val activeInstalls = _installs.value.filter { it.pluginId in targetIds && !it.isTerminal }
+        for (active in activeInstalls) {
+            val task = synchronized(tasks) { tasks[active.installId] }
+            task?.broker?.revoke()
+            liveSessions[active.pluginId]?.let { session ->
+                attempt { session.callWithWatchdog { it.controlInstall(active.installId, InstallAction.CANCEL) } }
+            }
+            val record = mutex.withLock { pending[active.installId] }
+            if (record != null) finish(record, task, InstallState.STATUS_CANCELLED, null)
         }
-        if (targets.isEmpty()) return
-        val targetIds = targets.map { it.pluginId }.toSet()
         if (removeInstalledFiles) {
             _managedGames.value.filterValues { it.pluginId in targetIds }.keys.forEach { uninstallManagedGame(it) }
         }
-        _installs.value.filter { it.pluginId in targetIds && !it.isTerminal }
-            .forEach { controlInstall(it.installId, InstallAction.CANCEL) }
-        mutex.withLock {
-            registry = registry.filterNot {
-                it.packageName == packageName && (pluginId == null || it.pluginId == pluginId)
+        liveSessions.values.forEach(::closeSession)
+        withContext(io) {
+            for (id in targetIds) {
+                runCatching { deleteTree(File(runtimeRoot, safeDirName(id))) }
+                    .onFailure { Log.w(TAG, "could not delete runtime dir for $id", it) }
             }
-            withContext(io) { store.writeRegistry(registry) }
         }
         refresh()
     }
@@ -221,7 +248,7 @@ public class PluginHost internal constructor(
      *
      * @throws PluginException when the handshake fails.
      */
-    public suspend fun connect(pluginId: String): PluginSession? = connectMutex.withLock {
+    public suspend fun connect(pluginId: String): PluginSession? = connectLock(pluginId).withLock {
         sessions[pluginId]?.takeIf { it.isAlive }?.let { return@withLock it }
         refresh()
         val plugin =
@@ -245,6 +272,8 @@ public class PluginHost internal constructor(
                 io = io,
                 handshaker = handshaker(plugin),
                 onDead = ::onSessionDied,
+                handshakeTimeoutMs = env.handshakeTimeoutMs,
+                controlTimeoutMs = env.controlTimeoutMs,
             )
         ref.set(session)
         try {
@@ -274,7 +303,7 @@ public class PluginHost internal constructor(
         allowMetered: Boolean = false,
         gamesRoot: File? = null,
         title: String? = null,
-    ): ActiveInstall = installMutex.withLock {
+    ): ActiveInstall = installLock(pluginId, sourceGameId).withLock {
         ensureLoaded()
         _installs.value.firstOrNull { it.pluginId == pluginId && it.sourceGameId == sourceGameId && !it.isTerminal }
             ?.let { return@withLock it }
@@ -304,7 +333,7 @@ public class PluginHost internal constructor(
         val callback = HostInstallCallback(session.plugin.uid, env.callingUid)
         val installId =
             try {
-                session.call<String?> { it.startInstall(request, broker, callback) }
+                session.callWithWatchdog<String?> { it.startInstall(request, broker, callback) }
                     ?.takeIf { it.isNotEmpty() }
                     ?: throw PluginException(pluginError(PluginError.CODE_CORRUPT, "The plugin returned no install id"))
             } catch (e: Throwable) {
@@ -368,7 +397,7 @@ public class PluginHost internal constructor(
         if (action == InstallAction.CANCEL) task?.broker?.revoke()
         val sent = attempt {
             val session = connect(active.pluginId) ?: throw PluginException(unavailable(active.pluginId))
-            session.call { it.controlInstall(installId, action) }
+            session.callWithWatchdog { it.controlInstall(installId, action) }
         }
         when (action) {
             InstallAction.CANCEL -> {
@@ -889,20 +918,24 @@ public class PluginHost internal constructor(
         }
         scope.launch {
             delay(env.reconnectDelayMs)
-            attempt { doReconnectPendingInstalls() }.onFailure { Log.w(TAG, "re-attach failed", it) }
+            attempt { doReconnectPendingInstalls(onlyPluginIds = setOf(pluginId)) }
+                .onFailure { Log.w(TAG, "re-attach failed", it) }
         }
     }
 
     private fun newBroker(gameDir: File, uid: Int): HostFileBroker =
         HostFileBroker(gameDir, uid, env.callingUid, env.opener, env.allocatable)
 
-    private suspend fun attach(session: PluginSession, record: InstallRecord) {
+    private suspend fun attach(session: PluginSession, record: InstallRecord) = attachLock(record.installId).withLock {
+        val stillPending = mutex.withLock { record.installId in pending }
+        if (!stillPending) return@withLock
+        if (synchronized(tasks) { tasks[record.installId] }?.session?.isAlive == true) return@withLock
         val broker = newBroker(File(record.gameDir), session.plugin.uid)
         val callback = HostInstallCallback(session.plugin.uid, env.callingUid)
         updateInstall(record.installId) { it.copy(error = null) }
         val task = startTask(record, session, broker, callback)
         try {
-            session.call { it.attachInstall(record.installId, broker, callback) }
+            session.callWithWatchdog { it.attachInstall(record.installId, broker, callback) }
         } catch (e: PluginException) {
             if (e.error.code == PluginError.CODE_NOT_FOUND) {
                 finish(record, task, InstallState.STATUS_FAILED, e.error)
@@ -934,45 +967,77 @@ public class PluginHost internal constructor(
     private suspend fun handle(record: InstallRecord, task: InstallTask, event: InstallEvent) {
         val id = record.installId
         when (event) {
-            is InstallEvent.Progress -> {
-                val p = event.progress
+            InstallEvent.ProgressSignal -> {
+                val p = task.callback.drainLatestProgress() ?: return
                 if (p.installId != null && p.installId != id) return
-                reconnectDeaths.remove(record.pluginId)
-                updateInstall(id) {
-                    it.copy(
-                        bytesDone = p.bytesDone,
-                        bytesTotal = p.bytesTotal,
-                        filesDone = p.filesDone,
-                        filesTotal = p.filesTotal,
-                        speedBps = p.speedBps,
-                        etaSeconds = p.etaSeconds,
-                    )
+                var progressed = false
+                _installs.update { list ->
+                    list.map { item ->
+                        if (item.installId != id) {
+                            item
+                        } else {
+                            progressed = p.bytesDone > item.bytesDone || p.filesDone > item.filesDone
+                            item.copy(
+                                bytesDone = p.bytesDone,
+                                bytesTotal = p.bytesTotal,
+                                filesDone = p.filesDone,
+                                filesTotal = p.filesTotal,
+                                speedBps = p.speedBps,
+                                etaSeconds = p.etaSeconds,
+                            )
+                        }
+                    }
                 }
+                if (progressed) reconnectDeaths.remove(record.pluginId)
             }
             is InstallEvent.State -> {
+                task.callback.onStateConsumed()
                 val s = event.state
                 if (s.installId != null && s.installId != id) return
-                reconnectDeaths.remove(record.pluginId)
                 when (s.status) {
-                    InstallState.STATUS_DONE -> complete(record, task, s.result)
-                    InstallState.STATUS_FAILED ->
+                    InstallState.STATUS_DONE -> {
+                        reconnectDeaths.remove(record.pluginId)
+                        complete(record, task, s.result)
+                    }
+                    InstallState.STATUS_FAILED -> {
+                        reconnectDeaths.remove(record.pluginId)
                         finish(
                             record,
                             task,
                             InstallState.STATUS_FAILED,
                             s.error ?: pluginError(PluginError.CODE_UNKNOWN, "Install failed"),
                         )
-                    InstallState.STATUS_CANCELLED -> finish(record, task, InstallState.STATUS_CANCELLED, null)
+                    }
+                    InstallState.STATUS_CANCELLED -> {
+                        reconnectDeaths.remove(record.pluginId)
+                        finish(record, task, InstallState.STATUS_CANCELLED, null)
+                    }
                     else -> updateInstall(id) { it.copy(status = s.status, error = null) }
                 }
+            }
+            InstallEvent.Overflow -> {
+                Log.w(TAG, "plugin ${record.pluginId} flooded state callbacks for install $id; terminating")
+                finish(
+                    record,
+                    task,
+                    InstallState.STATUS_FAILED,
+                    pluginError(PluginError.CODE_CORRUPT, "Plugin flooded install state callbacks"),
+                )
+                closeSession(task.session)
             }
         }
     }
 
-    private data class RegisteredInstall(val gameId: String, val launchTargets: List<StoredLaunchTarget>)
+    private data class RegisteredInstall(
+        val gameId: String,
+        val launchTargets: List<StoredLaunchTarget>,
+        val newlyAdded: Boolean,
+    )
 
-    /** `STATUS_DONE`: validate the result, add the game to the SDK library and record it in `games.json`. */
+    /** `STATUS_DONE`: revoke broker immediately, validate result, add to library and commit if still pending. */
     private suspend fun complete(record: InstallRecord, task: InstallTask, result: InstallResult?) {
+        task.broker.revoke()
+        if (task.ended) return
         val registered =
             try {
                 register(record, result)
@@ -997,17 +1062,31 @@ public class PluginHost internal constructor(
                 launchTargets = registered.launchTargets,
                 selectedLaunchIndex = preservedIndex,
             )
-        mutex.withLock {
-            val games =
-                _managedGames.value.filterValues {
-                    it.pluginId != record.pluginId || it.sourceGameId != record.sourceGameId
-                } + (gameId to managed)
-            withContext(io) { store.writeGames(games) }
-            _managedGames.value = games
-            pending.remove(record.installId)
-            saveInstalls()
-        }
+        val committed =
+            mutex.withLock {
+                if (record.installId !in pending || task.ended) {
+                    false
+                } else {
+                    val games =
+                        _managedGames.value.filterValues {
+                            it.pluginId != record.pluginId || it.sourceGameId != record.sourceGameId
+                        } + (gameId to managed)
+                    withContext(io) { store.writeGames(games) }
+                    _managedGames.value = games
+                    pending.remove(record.installId)
+                    saveInstalls()
+                    true
+                }
+            }
         endTask(record.installId, task)
+        attachLocks.remove(record.installId)
+        if (!committed) {
+            if (registered.newlyAdded) {
+                runCatching { library.remove(gameId) }
+                    .onFailure { Log.w(TAG, "rollback library.remove($gameId) failed", it) }
+            }
+            return
+        }
         updateInstall(record.installId) { it.copy(status = InstallState.STATUS_DONE, error = null, gameId = gameId) }
     }
 
@@ -1089,17 +1168,17 @@ public class PluginHost internal constructor(
         // Do not remove a previous library entry when an update renames the primary exe:
         // GameLibrary.remove deletes its Wine prefix and C:\users saves. Leaving the old entry
         // orphaned avoids irreversible save loss until :sdk 0.3 adds GameLibrary.retarget (17 §3.4).
-        val gameId =
+        val (gameId, newlyAdded) =
             when (val added = library.add(resolvedExe, gameDir, result.steamAppId.takeIf { it > 0L })) {
-                is AddResult.Added -> added.game.id
-                is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) }
+                is AddResult.Added -> added.game.id to true
+                is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) } to false
                 is AddResult.Rejected -> reject(added.reason)
             }
         val displayTitle = record.title?.ifBlank { null } ?: primary.label?.trim()?.ifEmpty { null }
         if (displayTitle != null) {
             library.rename(gameId, displayTitle)
         }
-        return RegisteredInstall(gameId, storedTargets)
+        return RegisteredInstall(gameId, storedTargets, newlyAdded)
     }
 
     private suspend fun finish(record: InstallRecord, task: InstallTask?, status: Int, error: PluginError?) {
@@ -1107,6 +1186,7 @@ public class PluginHost internal constructor(
             if (pending.remove(record.installId) != null) saveInstalls()
         }
         task?.let { endTask(record.installId, it) }
+        attachLocks.remove(record.installId)
         updateInstall(record.installId) { it.copy(status = status, error = error) }
     }
 
@@ -1115,6 +1195,7 @@ public class PluginHost internal constructor(
             if (pending.remove(active.installId) != null) saveInstalls()
         }
         task?.let { endTask(active.installId, it) }
+        attachLocks.remove(active.installId)
         _installs.update { list -> list.filterNot { it.installId == active.installId } }
         if (_managedGames.value.values.none { it.gameDir == active.gameDir.path }) {
             try {

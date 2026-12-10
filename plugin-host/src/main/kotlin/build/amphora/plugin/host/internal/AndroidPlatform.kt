@@ -128,7 +128,14 @@ internal class AndroidPluginConnector(private val context: Context) : PluginConn
 
                         override fun onServiceDisconnected(name: ComponentName) = reportDeath()
 
-                        override fun onBindingDied(name: ComponentName) = reportDeath()
+                        override fun onBindingDied(name: ComponentName) {
+                            if (cont.isActive) {
+                                runCatching { context.unbindService(this) }
+                                cont.resume(null)
+                            } else {
+                                reportDeath()
+                            }
+                        }
 
                         override fun onNullBinding(name: ComponentName) {
                             runCatching { context.unbindService(this) }

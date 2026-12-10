@@ -3,6 +3,7 @@ package build.amphora.plugin.host
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogPage
 import build.amphora.plugin.InstallAction
+import build.amphora.plugin.InstallProgress
 import build.amphora.plugin.InstallState
 import build.amphora.plugin.LaunchTargetSpec
 import build.amphora.plugin.PluginContract
@@ -381,17 +382,38 @@ class PluginHostOrchestrationTest {
             val id = f.host.install(PLUGIN_ID, "game-1", "windows").installId
             f.awaitStatus(id, InstallState.STATUS_RUNNING)
 
-            // Three normal LMK kills with healthy recovery in between all auto-reattach.
+            // Three normal LMK kills with real forward byte progress in between all auto-reattach.
             repeat(3) { i ->
                 f.connector.kill(PLUGIN_PKG)
                 withTimeout(5_000) { while (plugin.calls.count { it == "attach($id)" } <= i) delay(10) }
                 f.awaitStatus(id, InstallState.STATUS_RUNNING)
+                val targetBytes = (i + 1) * 1024L
+                plugin.callbacks.getValue(id).onProgress(
+                    InstallProgress().apply {
+                        installId = id
+                        bytesDone = targetBytes
+                        bytesTotal = 10_000L
+                    },
+                )
+                f.host.installs.await { list -> list.any { it.installId == id && it.bytesDone == targetBytes } }
             }
             val bindsBeforeCrashLoop = f.connector.binds.size
 
-            // Now attachInstall crashes the plugin before reporting any progress/state: trips after 3 deaths.
-            plugin.onAttach = { throw android.os.DeadObjectException("crash on attach") }
-            f.connector.kill(PLUGIN_PKG)
+            // Replaying STATUS_RUNNING without advancing bytesDone/filesDone must NOT reset reconnectDeaths:
+            // 3 consecutive crash-loops without real progress trip the circuit breaker.
+            repeat(PluginHost.MAX_AUTO_RECONNECT_DEATHS) { i ->
+                val expectedAttaches = plugin.calls.count { it == "attach($id)" } + 1
+                f.connector.kill(PLUGIN_PKG)
+                if (i < PluginHost.MAX_AUTO_RECONNECT_DEATHS - 1) {
+                    withTimeout(5_000) {
+                        while (plugin.calls.count { it == "attach($id)" } <
+                            expectedAttaches
+                        ) {
+                            delay(10)
+                        }
+                    }
+                }
+            }
             val errored =
                 f.host.installs.await { list ->
                     list.any { it.installId == id && it.error?.userMessage?.contains("stopped repeatedly") == true }
@@ -405,7 +427,6 @@ class PluginHostOrchestrationTest {
             assertEquals(bindsAtTrip, f.connector.binds.size)
 
             // Explicit manual reconnect resets the counter and recovers once the plugin stops crashing.
-            plugin.onAttach = null
             f.host.reconnectPendingInstalls()
             plugin.finish(id)
             f.awaitStatus(id, InstallState.STATUS_DONE)
@@ -546,4 +567,155 @@ class PluginHostOrchestrationTest {
             assertEquals(listOf("-vulkan", "-fullscreen"), direct.extras.args)
             f.host.cleanupLaunch(direct)
         }
+
+    @Test
+    fun `HostInstallCallback coalesces progress bursts, preserves DONE, and trips Overflow past 1000 states`() =
+        runBlocking<Unit> {
+            val cb = HostInstallCallback(PLUGIN_UID) { PLUGIN_UID }
+            repeat(10_000) { i ->
+                cb.onProgress(
+                    InstallProgress().apply {
+                        installId = "inst-1"
+                        bytesDone = (i + 1).toLong()
+                        bytesTotal = 10_000L
+                    },
+                )
+            }
+            cb.onState(state("inst-1", InstallState.STATUS_DONE))
+            cb.close()
+
+            val events = mutableListOf<InstallEvent>()
+            for (event in cb.events) events += event
+            assertEquals(2, events.size)
+            assertEquals(InstallEvent.ProgressSignal, events[0])
+            assertEquals(10_000L, cb.drainLatestProgress()?.bytesDone)
+            assertEquals(InstallState.STATUS_DONE, (events[1] as InstallEvent.State).state.status)
+
+            val flooded = HostInstallCallback(PLUGIN_UID) { PLUGIN_UID }
+            repeat(HostInstallCallback.MAX_QUEUED_STATES + 10) {
+                flooded.onState(state("inst-2", InstallState.STATUS_RUNNING))
+            }
+            val floodEvents = mutableListOf<InstallEvent>()
+            for (event in flooded.events) floodEvents += event
+            assertEquals(HostInstallCallback.MAX_QUEUED_STATES + 1, floodEvents.size)
+            assertEquals(InstallEvent.Overflow, floodEvents.last())
+        }
+
+    @Test
+    fun `hung handshake times out and unbinds without blocking healthy plugins`() = runBlocking<Unit> {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val hungPlugin = FakePlugin("hung.plugin").apply {
+            onHandshake = { gate.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+        val goodPlugin = FakePlugin("good.plugin")
+        val hungPkg = "com.example.hung"
+        val goodPkg = "com.example.good"
+        val f =
+            HostFixture(
+                dir = tmp.root,
+                plugin = hungPlugin,
+                packages =
+                FakePackages(
+                    pluginPackage(pkg = hungPkg, pluginId = "hung.plugin", uid = PLUGIN_UID),
+                    pluginPackage(pkg = goodPkg, pluginId = "good.plugin", uid = PLUGIN_UID + 1),
+                ),
+                extraPlugins = mapOf(hungPkg to hungPlugin, goodPkg to goodPlugin),
+                handshakeTimeoutMs = 150L,
+            ).also { fixtures += it }
+        f.host.enable(hungPkg, CERT)
+        f.host.enable(goodPkg, CERT)
+
+        val hungDeferred = async { runCatching { f.host.connect("hung.plugin") } }
+        // Give hung.plugin a moment to enter handshake(), then connect good.plugin concurrently.
+        delay(30)
+        val goodSession = withTimeout(500) { f.host.connect("good.plugin") }
+        assertTrue(goodSession != null && goodSession.isAlive)
+
+        val hungResult = withTimeout(1_000) { hungDeferred.await() }
+        assertTrue(hungResult.isFailure)
+        assertTrue(hungResult.exceptionOrNull() is PluginException)
+        assertTrue("hung session must be unbound on timeout", f.connector.unbinds.get() >= 1)
+        gate.countDown()
+    }
+
+    @Test
+    fun `CANCEL racing complete rolls back newly added library entry and disable cleans runtimeDir`() =
+        runBlocking<Unit> {
+            val library = FakeLibrary()
+            val enteredAdd = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val allowAddReturn = kotlinx.coroutines.CompletableDeferred<Unit>()
+            library.onAdd = {
+                enteredAdd.complete(Unit)
+                allowAddReturn.await()
+            }
+            val plugin = FakePlugin()
+            val f = enabledFixture(plugin, library)
+            val id = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+
+            // Trigger STATUS_DONE; complete() revokes broker immediately and enters library.add().
+            plugin.finish(id)
+            withTimeout(5_000) { enteredAdd.await() }
+            // Broker must already be revoked before library.add() returns.
+            assertThrows(SecurityException::class.java) { plugin.brokers.getValue(id).stat("") }
+
+            // User cancels while register() is mid-flight.
+            f.host.controlInstall(id, InstallAction.CANCEL)
+            allowAddReturn.complete(Unit)
+
+            withTimeout(5_000) { while (library.removed.isEmpty()) delay(10) }
+            assertEquals(listOf("game1"), library.removed)
+            assertTrue(f.host.managedGames.value.isEmpty())
+            assertTrue(f.store.readGames().isEmpty())
+
+            // disable() removes from registry and cleans per-plugin runtimeDir.
+            val rtDir = File(f.runtimeRoot, PLUGIN_ID).apply {
+                mkdirs()
+                File(this, "stale.bin").writeText("data")
+            }
+            assertTrue(rtDir.isDirectory)
+            f.host.disable(PLUGIN_PKG)
+            assertTrue(f.store.readRegistry().isEmpty())
+            assertFalse("runtimeDir must be removed on disable", rtDir.exists())
+        }
+
+    @Test
+    fun `onSessionDied only reconnects the dying plugin without touching unrelated plugins`() = runBlocking<Unit> {
+        val pluginA = FakePlugin("plugin.a").apply { fixedInstallId = "inst-a-1" }
+        val pluginB = FakePlugin("plugin.b").apply { fixedInstallId = "inst-b-1" }
+        val pkgA = "com.example.a"
+        val pkgB = "com.example.b"
+        val f =
+            HostFixture(
+                dir = tmp.root,
+                plugin = pluginA,
+                packages =
+                FakePackages(
+                    pluginPackage(pkg = pkgA, pluginId = "plugin.a", uid = PLUGIN_UID),
+                    pluginPackage(pkg = pkgB, pluginId = "plugin.b", uid = PLUGIN_UID),
+                ),
+                extraPlugins = mapOf(pkgA to pluginA, pkgB to pluginB),
+            ).also { fixtures += it }
+        f.host.enable(pkgA, CERT)
+        f.host.enable(pkgB, CERT)
+
+        val idA = f.host.install("plugin.a", "gA", "win").installId
+        val idB = f.host.install("plugin.b", "gB", "win").installId
+        // Leave plugin B detached with a pending install (exhausting its auto-reconnect breaker).
+        pluginB.onAttach = { throw android.os.DeadObjectException("b down") }
+        f.connector.kill(pkgB)
+        f.host.installs.await { list ->
+            list.any { it.installId == idB && it.error?.userMessage?.contains("stopped repeatedly") == true }
+        }
+        val bindsBBefore = f.connector.binds.count { it == pkgB }
+
+        // Killing plugin A must auto-reattach ONLY plugin A, never touching detached plugin B.
+        f.connector.kill(pkgA)
+        withTimeout(5_000) { while ("attach($idA)" !in pluginA.calls) delay(10) }
+        delay(50)
+        assertEquals(
+            "dying plugin A must not rebind unrelated plugin B",
+            bindsBBefore,
+            f.connector.binds.count { it == pkgB },
+        )
+    }
 }

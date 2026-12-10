@@ -40,19 +40,19 @@
 
 ### P1 高危
 
-3. **`oneway` `HostInstallCallback` 使用无界 `Channel.UNLIMITED` 存在堆 OOM DoS**（⏳ Batch 2）
+3. **`oneway` `HostInstallCallback` 使用无界 `Channel.UNLIMITED` 存在堆 OOM DoS**（✅ 已修复于 Batch 2）
    - **位置**：`plugin-host/.../internal/HostInstallCallback.kt`
    - **最终修复**：保留单 `UNLIMITED` 队列不丢 `DONE` 终态，仅用 `AtomicReference` + `pendingProgress` 合并 `InstallProgress`，`InstallState` 超 1000 条判插件异常并终止。
-4. **全局 `connectMutex` / `installMutex` 持有无超时同步 Binder 调用，单个挂死插件拖死全宿主**（⏳ Batch 2）
-   - **位置**：`plugin-host/.../PluginHost.kt`、`plugin-host/.../internal/AndroidPlatform.kt`
-   - **修复**：拆为按 `pluginId` / `(pluginId, sourceGameId)` 细粒度锁；`onBindingDied` 立即 resume `cont(null)`；为握手/启动增加看门狗超时解绑。
+4. **全局 `connectMutex` / `installMutex` 持有无超时同步 Binder 调用，单个挂死插件拖死全宿主**（✅ 已修复于 Batch 2）
+   - **位置**：`plugin-host/.../PluginHost.kt`、`plugin-host/.../PluginSession.kt`、`plugin-host/.../internal/AndroidPlatform.kt`
+   - **修复**：拆为按 `pluginId` / `(pluginId, sourceGameId)` 细粒度锁；`onBindingDied` 立即 resume `cont(null)`；为握手/控制/启动增加看门狗超时解绑（`callWithWatchdog`）。
 5. **`HostFileBroker` 并发大小写分裂、吊销 TOCTOU、`rename` 符号链接越狱与 `list()` 元数据泄露**（⏳ Batch 4 / P2）
    - **位置**：`plugin-host/.../internal/HostFileBroker.kt`、`plugin-host/.../internal/SandboxPath.kt`
    - **修复**：`HostFileBroker` 加 `ReentrantReadWriteLock`（`revoke`/`open(CREATE)`/`rename`/`delete` 持写锁）；`rename()` 拒绝 `Files.isSymbolicLink(from)`；`statOf()` 改用 `NOFOLLOW_LINKS`。
-6. **`complete()` 与 `CANCEL`/`FORGET`/`uninstallManagedGame()`/`disable()` 状态机竞态**（⏳ Batch 2）
+6. **`complete()` 与 `CANCEL`/`FORGET`/`uninstallManagedGame()`/`disable()` 状态机竞态**（✅ 已修复于 Batch 2）
    - **位置**：`plugin-host/.../PluginHost.kt`
-   - **修复**：`complete()` 入口即吊销 Broker，落盘前在 `mutex` 下复核 `installId in pending && !task.ended`（若被取消则回滚 `library.remove`）；`disable()` 先删 `registry` 再取消任务并清理 `runtimeDir`。
-7. **协议状态重放绕过 `MAX_AUTO_RECONNECT_DEATHS` 熔断（无限闪退重连风暴）+ `attach` 并发竞争**（⏳ Batch 2）
+   - **修复**：`complete()` 入口即吊销 Broker，落盘前在 `mutex` 下复核 `installId in pending && !task.ended`（若被取消则回滚新建的 `library.remove`）；`disable()` 先删 `registry` 再取消任务并清理 `runtimeDir`。
+7. **协议状态重放绕过 `MAX_AUTO_RECONNECT_DEATHS` 熔断（无限闪退重连风暴）+ `attach` 并发竞争**（✅ 已修复于 Batch 2）
    - **位置**：`plugin-host/.../PluginHost.kt`
    - **修复**：仅在 `bytesDone`/`filesDone` 严格增长或进入终态时清零 `reconnectDeaths`；`onSessionDied` 仅重连 `onlyPluginIds = setOf(pluginId)`；按 `installId` 串行化 `attach()`。
 8. **畸形 IPC 响应抛出未捕获 `NumberFormatException` / `NullPointerException` / 原始 `SecurityException`**（⏳ Batch 4 / P2）
@@ -129,25 +129,25 @@
 
 ### P1 高危
 
-3. **`FossilizeReplayer` 与 `ShaderCacheSync` 的 120 s 阻塞调用不响应取消，遗留孤儿进程并把 `SessionController` 卡死在 `Launching`**（⏳ Batch 2）
-   - **位置**：`sdk/.../internal/session/FossilizeReplayer.kt`、`ShaderCacheSync.kt`
-   - **修复**：200 ms 轮询 `waitFor` + `finally { destroyForcibly() }` 且不吞 `CancellationException`；为 `httpGetText`/`httpDownloadFoz` 注册取消时 `conn.disconnect()`。
+3. **`FossilizeReplayer` 与 `ShaderCacheSync` 的 120 s 阻塞调用不响应取消，遗留孤儿进程并把 `SessionController` 卡死在 `Launching`**（✅ 已修复于 `amphora` `a10c78f`）
+   - **位置**：`sdk/.../internal/session/FossilizeReplayer.kt`、`ShaderCacheSync.kt`、`ShaderCacheCoordinator.kt`
+   - **修复**：200 ms 轮询 `waitFor` + `finally { destroyForcibly() }` 且不吞 `CancellationException`；为 `httpGetText`/`httpDownloadFoz` 注册取消时 `conn.disconnect()`，并将 `httpGetText` 响应限制在 64 KiB 以内（顺手闭合 #10）。
 4. **`SessionController.observe()` 在结案中途被取消导致重复计入游玩时长与重复结案**（✅ 已修复于 `amphora` `150802e`）
    - **位置**：`sdk/.../session/SessionController.kt`
    - **修复**：确认 `!isAlive()` 后将 `finalizer.finalize(record)` + `records.delete()` + `removeSessionTask()` + `last.value = ended` 整体包进 `withContext(NonCancellable)`。
-5. **`SessionController.end()` 与 `launch()` 并发竞态，`end()` 的 `sweepProcesses` 误杀新启动的 Wine**（⏳ Batch 2）
+5. **`SessionController.end()` 与 `launch()` 并发竞态，`end()` 的 `sweepProcesses` 误杀新启动的 Wine**（✅ 已修复于 `amphora` `a10c78f`）
    - **位置**：`sdk/.../session/SessionController.kt`
-   - **修复**：`launch()` 检查 `ending.value` 或与 `end()` 共用 `lock` 串行。
+   - **修复**：新增 `lifecycleLock` 串行化 `launch()` 与 `end()`（锁序 `lifecycleLock -> lock`），防止 `end()` 的 `sweepProcesses` 与新会话启动交错。
 6. **非 ASCII `.exe` 文件名在 `X-Amphora-Exe` HTTP 头抛 `IllegalArgumentException` 并触发全局 6 小时云着色器熔断**（✅ 已修复于 `amphora` `150802e`）
    - **位置**：`sdk/.../internal/session/ShaderCacheSync.kt`
    - **修复**：新增 `sanitizeHeaderValue()`（可打印 ASCII `0x20..0x7e`，上限 96 字符，对齐 `amphora-cache/src/index.ts:170`）清洗 `X-Amphora-Exe`/`Runtime`/`Device`，客户端 `IllegalArgumentException`（`code = -3`）不计入全局熔断。
-7. **`ShaderUploadJobService.onDestroy()` 刚发起 disconnect 就取消 `disconnectScope`，及取消/上传竞态**（⏳ Batch 2）
-   - **位置**：`sdk/.../internal/session/ShaderUploadJobService.kt`、`ShaderCacheCoordinator.kt`
-   - **修复**：`onDestroy` 用独立不取消的 IO executor 断连；`running.remove(jobId, entry)`；`httpPostFile` 在 `activeConnection?.set(conn)` 后复核 `isCancelled()`。
-8. **`MonoManager.remove()` 锁外查 `sessionBusy()`、`RuntimeManager.uninstall()` 无互斥锁、非 `IOException` 卡死安装态**（⏳ Batch 2）
+7. **`ShaderUploadJobService.onDestroy()` 刚发起 disconnect 就取消 `disconnectScope`，及取消/上传竞态**（✅ 已修复于 `amphora` `a10c78f`）
+   - **位置**：`sdk/.../internal/session/ShaderUploadJobService.kt`、`ShaderCacheCoordinator.kt`、`ShaderCacheSync.kt`
+   - **修复**：`onDestroy` 改用 `Dispatchers.IO.dispatch` 断连（不受 `scope.cancel()` 影响）；`running.remove(jobId, entry)`；`httpPostFile`（及 `httpGetText`/`httpDownloadFoz`）在 `activeConnection?.set(conn)` 后复核 `isCancelled()`。
+8. **`MonoManager.remove()` 锁外查 `sessionBusy()`、`RuntimeManager.uninstall()` 无互斥锁、非 `IOException` 卡死安装态**（✅ 已修复于 `amphora` `a10c78f`）
    - **位置**：`sdk/.../engine/MonoManager.kt`、`RuntimeManager.kt`
-   - **修复**：`sessionBusy()` 移入锁内；`RuntimeManager` 补 `Mutex` 并先清 `_state` 再删目录；`runInstall` 捕获广义 `Exception`（保留 `CancellationException` 抛出）。
-9. **`WineBoot.killServer()` 不升级 `-k9` 且不杀超时 helper，导致 `PrefixTemplates` 清理 `.building-*` 失败残留**（⏳ Batch 2）
+   - **修复**：`sessionBusy()` 移入锁内；`RuntimeManager` 补 `uninstallMutex` + `uninstalling` 保护并在删目录前清空 `_state`；`runInstall` 捕获广义 `Exception`（保留 `CancellationException` 抛出）。
+9. **`WineBoot.killServer()` 不升级 `-k9` 且不杀超时 helper，导致 `PrefixTemplates` 清理 `.building-*` 失败残留**（✅ 已修复于 `amphora` `a10c78f`）
    - **位置**：`sdk/.../internal/container/WineBoot.kt`
    - **修复**：超时强杀 `wineserver -k` 并升级 `wineserver -k9`。
 
@@ -158,7 +158,7 @@
 
 ---
 
-## 四、`proton-wine` 自定义补丁（C 内存安全与并发，⏳ Batch 3）
+## 四、`proton-wine` 自定义补丁（C 内存安全与并发，🔧 已落地本地整理分支 `amphora/exp-11.0-20261123b-clean`，待 CI 编译与真机回归）
 
 ### P0 / 高危项（经交叉核验校准）
 
@@ -210,6 +210,6 @@
 
 ### 3. 4 批执行状态总览
 - **第一批 + SDK-1/SDK-2（✅ 已完成并过全量门禁）**：DC-1 `HostApprovals` + UI、SDK #4 `NonCancellable` 结案、DC-2① `.part` 截断/清理、depotcore #7 `depotfromapp`、PH-1 + N1 保留 env 与语法校验、PH-2 拒重 `installId`、SDK #6 ASCII header 与熔断隔离、SDK-1 `exit()` 锁与幂等、SDK-2 单调 `stage()` 与先赋值后销毁。
-- **第二批（⏳ 生命周期与并发 P1）**：plugin-host #4 细粒度 Mutex + `onBindingDied`、plugin-host #3 仅合并 Progress、逐项复核并修补剩余 P1（plugin-host #6/#7、depotcore #4/#5/#6/#8/#9、SDK #3/#5/#7/#8/#9）。
-- **第三批（⏳ `proton-wine`，随下一次 runtime 发布 + Y700 `smoke.sh full` 回归）**：N2 大光标上限与 `EMSGSIZE` 不杀进程、proton #5 `present.c` 锁外收 AHB、PW-2 `bus_android.c` 先解锁再销毁、PW-3 `dequeueBuffer` 顺序与 FD/槽回收、PW-1 / #6 / #10 顺手加固。
+- **第二批（`amphora-steam` 部分 ✅ 已完成；`depotcore` 待独立仓库跟进）**：`:plugin-host` #3/#4/#6/#7、`:sdk` #3/#5/#7/#8/#9（含 P2 #10 meta 响应上限）已落地并通过单测；`depotcore` #4/#5/#6/#8/#9 留待 `depotcore` 仓跟进。
+- **第三批（🔧 已落地至本地 `wine-arm64ec` 整理分支 `amphora/exp-11.0-20261123b-clean`，待 CI 编译 + Y700 `smoke.sh full` 回归）**：N2 大光标上限与 `EMSGSIZE` 不杀进程、proton #5 `present.c` 锁外收 AHB、PW-2 `bus_android.c` 先解锁再销毁、PW-3 `dequeueBuffer` 顺序与 FD/槽回收、PW-1 / #6 / #7 / #9 / #10 / #12 已叠在 26 个清晰分层 commit 之上。
 - **第四批（⏳ P2 积压）**：DC-2② `doneChunks` 改 `offset` 键、DC-3 `SteamChunkCodec` 上限、plugin-host #5/#8、SDK/proton 其余 P2。

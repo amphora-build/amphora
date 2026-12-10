@@ -125,8 +125,10 @@ internal class FakeLibrary : LibraryPort {
     val removed = CopyOnWriteArrayList<String>()
     val renamed = ConcurrentHashMap<String, String>()
     var rejectWith: String? = null
+    var onAdd: (suspend () -> Unit)? = null
 
     override suspend fun add(exe: File, rootDir: File, detectedAppId: Long?): AddResult {
+        onAdd?.invoke()
         rejectWith?.let { return AddResult.Rejected(it) }
         added += Add(exe, rootDir, detectedAppId)
         val game = Game(
@@ -170,6 +172,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     val callbacks = ConcurrentHashMap<String, IInstallCallback>()
     val terminal = ConcurrentHashMap<String, InstallState>()
     var onAttach: ((String) -> Unit)? = null
+    var onHandshake: (() -> Unit)? = null
     var onPrepareLaunch: ((LaunchPrepareRequest, IFileBroker, IFileBroker) -> LaunchPlan?)? = null
     var fixedInstallId: String? = null
     private val nextId = AtomicInteger()
@@ -177,6 +180,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     override fun handshake(host: HostInfo): PluginInfo {
         calls += "handshake"
         hosts += host
+        onHandshake?.invoke()
         return PluginInfo().apply {
             pluginId = this@FakePlugin.pluginId
             displayName = "Fake"
@@ -300,12 +304,15 @@ internal class HostFixture(
     val library: FakeLibrary = FakeLibrary(),
     creatorUid: (PendingIntent) -> Int = { PLUGIN_UID },
     extraPlugins: Map<String, IGameSourcePlugin> = emptyMap(),
+    handshakeTimeoutMs: Long = 15_000L,
+    controlTimeoutMs: Long = 30_000L,
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val connector = FakeConnector(mapOf(PLUGIN_PKG to plugin) + extraPlugins)
     val opener = RecordingOpener()
     val store = PluginStore(File(dir, "plugin-host"))
     val gamesRoot = File(dir, "games")
+    val runtimeRoot = File(dir, "plugin-host/runtime")
     val host = PluginHost(
         packages = packages,
         connector = connector,
@@ -321,9 +328,12 @@ internal class HostFixture(
             clock = { 1_000L },
             locale = { "en-US" },
             reconnectDelayMs = 10L,
+            handshakeTimeoutMs = handshakeTimeoutMs,
+            controlTimeoutMs = controlTimeoutMs,
         ),
         scope = scope,
         io = Dispatchers.IO,
+        runtimeRoot = runtimeRoot,
     )
 }
 

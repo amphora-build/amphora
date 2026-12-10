@@ -18,14 +18,21 @@ import build.amphora.plugin.host.internal.ParcelSize
 import build.amphora.plugin.host.internal.PluginConnection
 import build.amphora.plugin.pluginError
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * A bound, handshaken plugin, from [PluginHost.connect]. Catalog calls are data-plane: at most
@@ -42,6 +49,8 @@ public class PluginSession internal constructor(
     private val io: CoroutineContext,
     private val handshaker: (IGameSourcePlugin) -> HandshakeResult,
     private val onDead: (PluginSession) -> Unit,
+    private val handshakeTimeoutMs: Long = 15_000L,
+    private val controlTimeoutMs: Long = 30_000L,
 ) {
     private val alive = AtomicBoolean(true)
     private val _state = MutableStateFlow(handshake)
@@ -53,7 +62,8 @@ public class PluginSession internal constructor(
     public val isAlive: Boolean get() = alive.get()
 
     /** Handshakes again, e.g. after the plugin's setup activity returned; updates [state]. */
-    public suspend fun handshake(): HandshakeResult = call(handshaker).also { _state.value = it }
+    public suspend fun handshake(): HandshakeResult =
+        callWithWatchdog(handshakeTimeoutMs, handshaker).also { _state.value = it }
 
     /**
      * One catalog page. [pageSize] is clamped to `1..MAX_PAGE_SIZE`; a page whose estimated parcel
@@ -153,12 +163,12 @@ public class PluginSession internal constructor(
         sessionDir: IFileBroker,
     ): LaunchPlan? {
         requireCapability(Capability.LAUNCH_PREPARE)
-        return call { it.prepareLaunch(req, runtimeDir, sessionDir) }
+        return callWithWatchdog(controlTimeoutMs) { it.prepareLaunch(req, runtimeDir, sessionDir) }
     }
 
     internal suspend fun notifySessionEnded(sessionId: String, sourceGameId: String) {
         requireCapability(Capability.LAUNCH_PREPARE)
-        call { it.notifySessionEnded(sessionId, sourceGameId) }
+        callWithWatchdog(controlTimeoutMs) { it.notifySessionEnded(sessionId, sourceGameId) }
     }
 
     internal fun requireCapability(bit: Int) {
@@ -168,6 +178,55 @@ public class PluginSession internal constructor(
     }
 
     internal suspend fun <T> dataCall(block: (IGameSourcePlugin) -> T): T = dataPlane.withPermit { call(block) }
+
+    /**
+     * Runs a blocking Binder call with a watchdog timeout; if the remote plugin hangs beyond
+     * [timeoutMs], immediately closes/unbinds the session and throws a retryable [PluginException]
+     * without waiting for the hung Binder thread to return.
+     */
+    internal suspend fun <T> callWithWatchdog(timeoutMs: Long = controlTimeoutMs, block: (IGameSourcePlugin) -> T): T {
+        val result = CompletableDeferred<Result<T>>()
+        val dispatcher = (io[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO
+        dispatcher.dispatch(EmptyCoroutineContext) {
+            val outcome =
+                try {
+                    Result.success(block(connection.plugin))
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            result.complete(outcome)
+        }
+        val outcome =
+            try {
+                withTimeout(timeoutMs) { result.await() }
+            } catch (e: TimeoutCancellationException) {
+                close()
+                onDead(this)
+                throw PluginException(
+                    pluginError(
+                        PluginError.CODE_UNKNOWN,
+                        "Plugin ${plugin.pluginId} did not respond in time",
+                        retryable = true,
+                    ),
+                    e,
+                )
+            }
+        return outcome.getOrElse { e ->
+            when (e) {
+                is CancellationException -> throw e
+                is PluginException -> throw e
+                is RemoteException -> {
+                    onDead(this)
+                    throw PluginException(
+                        pluginError(PluginError.CODE_UNKNOWN, "The plugin stopped", retryable = true),
+                        e,
+                    )
+                }
+                is RuntimeException -> throw PluginException.fromRemote(e)
+                else -> throw e
+            }
+        }
+    }
 
     /** Runs a Binder call on [io], mapping remote failures to [PluginException]. */
     internal suspend fun <T> call(block: (IGameSourcePlugin) -> T): T = try {

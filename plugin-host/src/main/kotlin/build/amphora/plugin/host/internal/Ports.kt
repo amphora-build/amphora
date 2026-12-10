@@ -63,4 +63,6 @@ internal class HostEnvironment(
     val clock: () -> Long = System::currentTimeMillis,
     val locale: () -> String = { Locale.getDefault().toLanguageTag() },
     val reconnectDelayMs: Long = 1_000L,
+    val handshakeTimeoutMs: Long = 15_000L,
+    val controlTimeoutMs: Long = 30_000L,
 )
