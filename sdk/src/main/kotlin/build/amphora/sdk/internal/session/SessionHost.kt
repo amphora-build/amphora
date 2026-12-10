@@ -442,7 +442,13 @@ internal object SessionHost : WindowTree.Events {
         startedAt = System.currentTimeMillis()
         val log = SessionLog(File(spec.logFile)).also { this.log = it }
         val timeline = BootTimeline(spec.prepTimings).apply { markBegin() }
-        val diag = SessionDiagnostics(hostPackage = app.packageName, log = log::line, timeline = timeline)
+        val diag =
+            SessionDiagnostics(
+                hostPackage = app.packageName,
+                log = log::line,
+                timeline = timeline,
+                readVramMiB = WineDriver::vramStatsMiB,
+            )
         diagnostics = diag
         diagnosticsJob?.cancel()
         diagnosticsJob = null
@@ -1111,6 +1117,7 @@ internal object SessionHost : WindowTree.Events {
         if (exiting || sessionLock?.isHeld != true) return null
         val spec = spec ?: return null
         val records = records ?: return null
+        diagnostics?.refreshVram()
         val record =
             SessionRecord(
                 spec,

@@ -1,6 +1,7 @@
 package build.amphora.sdk.internal.session
 
 import android.os.PowerManager
+import build.amphora.sdk.internal.driver.WineDriver
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -221,6 +222,7 @@ class SessionDiagnosticsTest {
                 procDir = proc,
                 selfPid = 10,
                 clkTck = 100L,
+                readVramMiB = { WineDriver.VramStatsMiB(currentMiB = 1024L, peakMiB = 4280L) },
             )
 
         diag.sampleStart(PowerManager.THERMAL_STATUS_NONE)
@@ -242,7 +244,13 @@ class SessionDiagnosticsTest {
 
         val summary = diag.summaryLines()
         assertTrue(summary.any { it.startsWith("cpu-cap-summary:") && it.contains("oemCapped=true") })
-        assertTrue(summary.any { it.startsWith("memory-summary:") && it.contains("wineRssPeak=2048MiB") })
+        assertTrue(
+            summary.any {
+                it.startsWith("memory-summary:") &&
+                    it.contains("wineRssPeak=2048MiB") &&
+                    it.contains("gpuVramPeak=4280MiB")
+            },
+        )
         assertTrue(summary.any { it.startsWith("hot-threads: Game.exe(pid=301,thr=12)") })
         // boot-timeline already logged live, so summary should not duplicate it.
         assertFalse(summary.any { it.startsWith("boot-timeline:") })

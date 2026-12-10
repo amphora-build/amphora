@@ -81,7 +81,12 @@ internal object WineDriver {
 
     @Volatile private var clipboardProbe: Boolean? = null
 
+    @Volatile private var vramStatsProbe: Boolean? = null
+
     private val emptyTimestamps = LongArray(0)
+
+    /** Current and peak Vulkan GPU memory allocated across active Wine processes, in MiB. */
+    internal data class VramStatsMiB(val currentMiB: Long, val peakMiB: Long)
 
     /**
      * Loads the driver's Unix libraries from [unixLibDir]. Blocking; call off
@@ -155,6 +160,8 @@ internal object WineDriver {
     private external fun wine_pointer_event(hwnd: Int, type: Int, arg1: Int, arg2: Int): Boolean
 
     private external fun wine_clipboard_changed(text: String?)
+
+    private external fun wine_get_vram_stats(outBytes: LongArray): Boolean
 
     /** True when the loaded `wineandroid.so` exposes bidirectional clipboard syncing. */
     internal fun supportsClipboard(): Boolean {
@@ -231,6 +238,30 @@ internal object WineDriver {
             nativePresentsProbe = false
             0
         }
+    }
+
+    /**
+     * Reads current and session-peak Vulkan GPU memory allocations (MiB) reported by
+     * `wineandroid.drv`'s `vkAllocateMemory`/`vkFreeMemory` tracker, or null when unsupported
+     * or no Vulkan memory has been allocated yet.
+     */
+    internal fun vramStatsMiB(): VramStatsMiB? {
+        if (!loaded || vramStatsProbe == false) return null
+        val buf = LongArray(2)
+        val active =
+            try {
+                val ok = wine_get_vram_stats(buf)
+                vramStatsProbe = true
+                ok
+            } catch (_: UnsatisfiedLinkError) {
+                vramStatsProbe = false
+                return null
+            }
+        if (!active && buf[0] <= 0L && buf[1] <= 0L) return null
+        return VramStatsMiB(
+            currentMiB = buf[0].coerceAtLeast(0L) / (1024L * 1024L),
+            peakMiB = buf[1].coerceAtLeast(0L) / (1024L * 1024L),
+        )
     }
 
     // Callbacks, looked up by name and signature by wine_init.

@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.amphora.sdk.R
+import build.amphora.sdk.internal.driver.WineDriver
 import build.amphora.sdk.internal.window.PresentMetrics
 import build.amphora.sdk.internal.window.ScaleMode
 import build.amphora.sdk.internal.window.SurfaceTransform
@@ -130,6 +131,7 @@ private data class HudSample(
     val fpsHistory: List<Float> = emptyList(),
     val battery: BatteryTelemetry = BatteryTelemetry(),
     val rssMiB: Long? = null,
+    val vramMiB: Long? = null,
     val clock: String = "",
 )
 
@@ -150,6 +152,7 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
         var lastSlowAt = 0L
         var cachedBattery = BatteryTelemetry()
         var cachedRss: Long? = null
+        var cachedVram: Long? = null
         while (isActive) {
             val metrics = presentMetrics()
             if (metrics.active && metrics.fps >= 0.5f) {
@@ -168,6 +171,12 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
                         BatteryTelemetry()
                     }
                 cachedRss = if (detail) withContext(Dispatchers.IO) { readWineRssMiB(hostPackage = pkg) } else null
+                cachedVram =
+                    if (detail) {
+                        withContext(Dispatchers.IO) { WineDriver.vramStatsMiB()?.currentMiB?.takeIf { it > 0L } }
+                    } else {
+                        null
+                    }
             }
             val clock = if (detail) DateFormat.getTimeFormat(context).format(Date()) else ""
             value = HudSample(
@@ -175,6 +184,7 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
                 fpsHistory = history.toList(),
                 battery = cachedBattery,
                 rssMiB = cachedRss,
+                vramMiB = cachedVram,
                 clock = clock,
             )
             delay(pollMs)
@@ -356,7 +366,7 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
             add("$pct%" to batteryColor(pct, sample.battery.onAc))
         }
     }
-    val hasMetaRow = sample.rssMiB != null || sample.clock.isNotEmpty()
+    val hasMetaRow = sample.rssMiB != null || sample.vramMiB != null || sample.clock.isNotEmpty()
     if (!showFpsSection && deviceParts.isEmpty() && !hasMetaRow) return
 
     Column(
@@ -454,8 +464,16 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val memLabel =
+                    when {
+                        sample.rssMiB != null && sample.vramMiB != null ->
+                            "${sample.rssMiB}M · GPU ${sample.vramMiB}M"
+                        sample.rssMiB != null -> "${sample.rssMiB} MiB"
+                        sample.vramMiB != null -> "GPU ${sample.vramMiB} MiB"
+                        else -> ""
+                    }
                 Text(
-                    text = sample.rssMiB?.let { "$it MiB" }.orEmpty(),
+                    text = memLabel,
                     style = Amphora.type.monoSmall.copy(fontSize = 9.5.sp, shadow = shadow),
                     color = colors.textFaint,
                     maxLines = 1,

@@ -172,6 +172,7 @@ class WineDriverKeepRulesTest {
             NativeEntry("wine_drain_presents", "([J)I", listOf(LONG_ARRAY), INT),
             NativeEntry("wine_pointer_event", "(IIII)Z", ints(4), BOOLEAN),
             NativeEntry("wine_clipboard_changed", "(Ljava/lang/String;)V", listOf(STRING), VOID),
+            NativeEntry("wine_get_vram_stats", "([J)Z", listOf(LONG_ARRAY), BOOLEAN),
         )
 
         /** Every `load_java_method` call site in `device.c`. */

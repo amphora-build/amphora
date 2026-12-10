@@ -6,6 +6,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import build.amphora.sdk.internal.driver.WineDriver
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -209,6 +210,7 @@ internal class SessionDiagnostics(
     private val procDir: File = File("/proc"),
     private val selfPid: Int = safeMyPid(),
     private val clkTck: Long = safeClkTck(),
+    private val readVramMiB: () -> WineDriver.VramStatsMiB? = { null },
 ) {
     private var lastLoggedPrimePercent: Int = -1
     private var lowestCap: CpuCapSnapshot? = null
@@ -225,6 +227,7 @@ internal class SessionDiagnostics(
     private var peakWinePssMiB: Long = 0L
     private var hasPssSample: Boolean = false
     private var peakWineSwapPssMiB: Long = 0L
+    private var peakGpuVramMiB: Long = 0L
     private var peakReadBytes: Long = 0L
     private var peakWriteBytes: Long = 0L
     private var lastPrimaryName: String? = null
@@ -246,6 +249,17 @@ internal class SessionDiagnostics(
 
     /** Immutable end-of-session summary lines mirrored into [SessionRecord.diagnostics]. */
     fun summaryLines(): List<String> = cachedSummary
+
+    /** Fast JNI-only VRAM peak refresh (safe to invoke before writing a session record). */
+    @Synchronized
+    fun refreshVram() {
+        val vram = readVramMiB() ?: return
+        val nextPeak = maxOf(peakGpuVramMiB, vram.currentMiB, vram.peakMiB)
+        if (nextPeak != peakGpuVramMiB) {
+            peakGpuVramMiB = nextPeak
+            rebuildSummary()
+        }
+    }
 
     /** Initial baseline sample when `:wine` starts (call on IO dispatcher). */
     @Synchronized
@@ -322,6 +336,9 @@ internal class SessionDiagnostics(
                     }
                 }
             }
+        }
+        readVramMiB()?.let { vram ->
+            peakGpuVramMiB = maxOf(peakGpuVramMiB, vram.currentMiB, vram.peakMiB)
         }
         rebuildSummary()
     }
@@ -402,12 +419,13 @@ internal class SessionDiagnostics(
         if (summaryCap != null) {
             lines += summaryCap.toLogLine("cpu-cap-summary", summaryThermal, oemCapped = sustainedOem)
         }
-        if (peakWineRssMiB > 0L || minSysAvailMiB < Long.MAX_VALUE) {
+        if (peakWineRssMiB > 0L || peakGpuVramMiB > 0L || minSysAvailMiB < Long.MAX_VALUE) {
             lines += buildString {
                 append("memory-summary:")
                 if (peakWineRssMiB > 0L) append(" wineRssPeak=").append(peakWineRssMiB).append("MiB")
                 if (hasPssSample) append(" winePssPeak=").append(peakWinePssMiB).append("MiB")
                 if (peakWineSwapPssMiB > 0L) append(" wineSwapPeak=").append(peakWineSwapPssMiB).append("MiB")
+                if (peakGpuVramMiB > 0L) append(" gpuVramPeak=").append(peakGpuVramMiB).append("MiB")
                 if (minSysAvailMiB < Long.MAX_VALUE) {
                     append(" sysAvailMin=").append(minSysAvailMiB)
                     if (sysMemTotalMiB > 0L) append('/').append(sysMemTotalMiB)
