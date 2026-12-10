@@ -16,7 +16,9 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +42,6 @@ internal class ShaderUploadJobService : JobService() {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val disconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<Int, RunningUpload>()
 
     override fun onStartJob(params: JobParameters): Boolean {
@@ -51,8 +52,9 @@ internal class ShaderUploadJobService : JobService() {
         }
         val cancelled = AtomicBoolean(false)
         val activeConn = AtomicReference<HttpURLConnection?>(null)
+        lateinit var entry: RunningUpload
         val job =
-            scope.launch {
+            scope.launch(start = CoroutineStart.LAZY) {
                 var reschedule = false
                 try {
                     val outcome =
@@ -82,41 +84,43 @@ internal class ShaderUploadJobService : JobService() {
                         reschedule = true
                     }
                 } finally {
-                    running.remove(params.jobId)
+                    running.remove(params.jobId, entry)
                     if (!cancelled.get()) {
                         jobFinished(params, reschedule)
                     }
                 }
             }
-        running[params.jobId] = RunningUpload(job, cancelled, activeConn)
+        entry = RunningUpload(job, cancelled, activeConn)
+        running.put(params.jobId, entry)?.let(::abortEntry)
+        job.start()
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         val current = running.remove(params.jobId) ?: return false
-        current.cancelled.set(true)
-        val conn = current.activeConn.getAndSet(null)
-        if (conn != null) {
-            disconnectScope.launch { runCatching { conn.disconnect() } }
-        }
-        current.job.cancel()
+        abortEntry(current)
         AmphoraLog.i("shader-cache-upload job ${params.jobId} stopped by system; rescheduling")
         return true
     }
 
     override fun onDestroy() {
-        for (entry in running.values) {
-            entry.cancelled.set(true)
-            val conn = entry.activeConn.getAndSet(null)
-            if (conn != null) {
-                disconnectScope.launch { runCatching { conn.disconnect() } }
-            }
-            entry.job.cancel()
-        }
+        val entries = running.values.toList()
         running.clear()
+        entries.forEach(::abortEntry)
         scope.cancel()
-        disconnectScope.cancel()
         super.onDestroy()
+    }
+
+    private fun abortEntry(entry: RunningUpload) {
+        entry.cancelled.set(true)
+        val conn = entry.activeConn.getAndSet(null)
+        if (conn != null) {
+            // Dispatch on non-cancelled Dispatchers.IO so onDestroy() does not cancel socket teardown.
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) {
+                runCatching { conn.disconnect() }
+            }
+        }
+        entry.job.cancel()
     }
 
     companion object {

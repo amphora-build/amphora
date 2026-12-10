@@ -133,13 +133,13 @@ public class MonoManager internal constructor(
     /** Deletes Wine Mono and any partial download, and unlinks it from every prefix. */
     public suspend fun remove() {
         val artifact = artifact ?: return
-        check(!sessionBusy()) {
-            context.sdkString(
-                R.string.amphora_err_mono_busy_remove,
-                "Cannot remove Wine Mono while a session is running",
-            )
-        }
         lock.withLock {
+            check(!sessionBusy()) {
+                context.sdkString(
+                    R.string.amphora_err_mono_busy_remove,
+                    "Cannot remove Wine Mono while a session is running",
+                )
+            }
             withContext(io) {
                 moveToTrashAndDelete(paths.monoAddons, paths.trash)
                 runCatching { deleteTree(paths.addonDownloads) }
@@ -240,6 +240,10 @@ public class MonoManager internal constructor(
             runCatching { deleteTree(staging) }
             AmphoraLog.w("wine-mono install failed", e)
             AddonResult.Failed(failure(e, downloading, part))
+        } catch (e: Exception) {
+            runCatching { deleteTree(staging) }
+            AmphoraLog.w("wine-mono install failed unexpectedly", e)
+            AddonResult.Failed(RuntimeError.Io(e.message ?: e.javaClass.simpleName))
         }
     }
 

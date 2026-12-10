@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -55,8 +57,10 @@ public class RuntimeManager internal constructor(
     public val state: StateFlow<RuntimeState> = _state.asStateFlow()
 
     private val lock = Any()
+    private val uninstallMutex = Mutex()
     private var job: Job? = null
     private var installing: Boolean = false
+    private var uninstalling: Boolean = false
 
     /** The installed runtime, if ready. */
     public val current: InstalledRuntime? get() = (state.value as? RuntimeState.Ready)?.runtime
@@ -65,19 +69,19 @@ public class RuntimeManager internal constructor(
         refresh()
     }
 
-    /** Re-reads the disk. Does nothing while an install is running. */
+    /** Re-reads the disk. Does nothing while an install or uninstall is running. */
     public fun refresh() {
         synchronized(lock) {
-            if (job?.isActive == true) return
+            if (uninstalling || job?.isActive == true) return
             installing = false
             job = scope.launch { _state.value = withContext(io) { inspect() } }
         }
     }
 
-    /** Starts (or resumes) installing. Idempotent while running or ready. */
+    /** Starts (or resumes) installing. Idempotent while running, uninstalling, or ready. */
     public fun install() {
         synchronized(lock) {
-            if (installing || state.value is RuntimeState.Ready) return
+            if (uninstalling || installing || state.value is RuntimeState.Ready) return
             val prior = job
             installing = true
             job = scope.launch {
@@ -98,23 +102,39 @@ public class RuntimeManager internal constructor(
 
     /** Deletes the installed runtime and any downloads. Prefixes stay. */
     public suspend fun uninstall() {
-        check(!sessionBusy()) {
-            context.sdkString(
-                R.string.amphora_err_runtime_busy_uninstall,
-                "Cannot uninstall runtime while a session is running",
-            )
-        }
-        val active =
-            synchronized(lock) {
-                job?.cancel()
-                job
+        uninstallMutex.withLock {
+            check(!sessionBusy()) {
+                context.sdkString(
+                    R.string.amphora_err_runtime_busy_uninstall,
+                    "Cannot uninstall runtime while a session is running",
+                )
             }
-        active?.join()
-        withContext(io) {
-            runCatching { deleteTree(paths.runtimes) }.onFailure { AmphoraLog.w("uninstall runtime", it) }
-            runCatching { deleteTree(paths.downloads) }
+            val active =
+                synchronized(lock) {
+                    uninstalling = true
+                    val prev = job
+                    job?.cancel()
+                    prev
+                }
+            try {
+                active?.join()
+                check(!sessionBusy()) {
+                    context.sdkString(
+                        R.string.amphora_err_runtime_busy_uninstall,
+                        "Cannot uninstall runtime while a session is running",
+                    )
+                }
+                // Clear Ready state before deleting files so concurrent launches never observe a deleted runtime.
+                _state.value = RuntimeState.Checking
+                withContext(io) {
+                    runCatching { deleteTree(paths.runtimes) }.onFailure { AmphoraLog.w("uninstall runtime", it) }
+                    runCatching { deleteTree(paths.downloads) }
+                }
+                _state.value = withContext(io) { inspect() }
+            } finally {
+                synchronized(lock) { uninstalling = false }
+            }
         }
-        refresh()
     }
 
     /** Deep check of the installed tree: every file present, totals as the manifest says. */
@@ -244,6 +264,9 @@ public class RuntimeManager internal constructor(
                     RuntimeError.Io(e.message ?: e.javaClass.simpleName)
                 }
             RuntimeState.Failed(artifact, error)
+        } catch (e: Exception) {
+            AmphoraLog.w("runtime install failed unexpectedly in ${meter.phase}", e)
+            RuntimeState.Failed(artifact, RuntimeError.Io(e.message ?: e.javaClass.simpleName))
         }
     }
 

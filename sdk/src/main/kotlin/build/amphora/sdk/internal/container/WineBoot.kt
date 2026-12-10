@@ -157,11 +157,26 @@ internal class WineBoot(private val paths: AmphoraPaths, private val context: Co
     }
 
     private fun killServer(prefix: File, runtime: InstalledRuntime, env: Map<String, String>, log: File) {
-        runCatching {
-            run(listOf(SessionSpec.LINKER, runtime.server.path, "-k"), prefix, env, log)
-                .waitFor(KILL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        if (!runServerKill(prefix, runtime, env, log, "-k")) {
+            runServerKill(prefix, runtime, env, log, "-k9")
         }
     }
+
+    private fun runServerKill(
+        prefix: File,
+        runtime: InstalledRuntime,
+        env: Map<String, String>,
+        log: File,
+        flag: String,
+    ): Boolean = runCatching {
+        val proc = run(listOf(SessionSpec.LINKER, runtime.server.path, flag), prefix, env, log)
+        val finished = proc.waitFor(KILL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            proc.waitFor(1_000L, TimeUnit.MILLISECONDS)
+        }
+        finished
+    }.getOrDefault(false)
 
     private fun run(command: List<String>, prefix: File, env: Map<String, String>, log: File): Process =
         ProcessBuilder(command)

@@ -286,6 +286,63 @@ class SessionControllerTest {
     }
 
     @Test
+    fun `launch waits for an in-flight end sweep instead of letting end kill the new session`() = runTest {
+        var alive = false
+        val endSweepEntered = CompletableDeferred<Unit>()
+        val allowEndSweepFinish = CompletableDeferred<Unit>()
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var launches = 0
+        val env =
+            harness(
+                backgroundScope,
+                isAlive = { alive },
+                startSession = { spec ->
+                    launches++
+                    events += "start:$launches"
+                    alive = true
+                    SessionRecords(paths.currentSession).write(
+                        SessionRecord(
+                            spec = spec,
+                            pid = 9000 + launches,
+                            startedAt = 1_000L,
+                            lastSeen = 2_000L,
+                            phase = SessionPhase.Running,
+                        ),
+                    )
+                },
+                killServer = { /* hung */ },
+                killServerForce = { /* triggers sweep */ },
+                killPid = { alive = false },
+                sweepProcesses = { drainMs, log ->
+                    if (log != null && drainMs == 0L) {
+                        // Force-sweep inside end(); process already died right as sweep begins.
+                        alive = false
+                        events += "end-sweep-begin"
+                        endSweepEntered.complete(Unit)
+                        allowEndSweepFinish.await()
+                        events += "end-sweep-done"
+                    }
+                },
+            )
+
+        assertTrue(env.controller.launch(LaunchTarget.Tool(BuiltinTool.Notepad)) is LaunchResult.Started)
+        val endJob = launch { env.controller.end() }
+        endSweepEntered.await()
+
+        // Concurrent launch while end() is mid-sweep must serialize behind lifecycleLock.
+        val relaunchJob = launch {
+            assertTrue(env.controller.launch(LaunchTarget.Tool(BuiltinTool.Notepad)) is LaunchResult.Started)
+        }
+        // Release end()'s sweep and verify start:2 only runs after end-sweep-done.
+        allowEndSweepFinish.complete(Unit)
+        endJob.join()
+        relaunchJob.join()
+        val endDoneIdx = events.indexOf("end-sweep-done")
+        val secondStartIdx = events.indexOf("start:2")
+        assertTrue("expected start:2 after end-sweep-done, got $events", endDoneIdx in 0 until secondStartIdx)
+    }
+
+    @Test
     fun `idle housekeeping sweeps orphaned processes when no session is live`() = runTest {
         val sweeps = mutableListOf<Long>()
         val env =

@@ -5,6 +5,7 @@ import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * Manages per-game Fossilize pipeline databases under `<cacheDir>/fossilize/`:
@@ -28,6 +29,7 @@ internal object FossilizeReplayer {
     private const val MIN_FOZ_BYTES = 64L
     private const val LINKER64 = "/system/bin/linker64"
     private const val MAX_REPLAY_SECONDS = 120L
+    private const val POLL_MS = 200L
 
     private val PROGRESS_REGEX = Regex("""Overall\s+(\d+)\s*/\s*(\d+)""")
 
@@ -103,7 +105,10 @@ internal object FossilizeReplayer {
         cacheDir: File,
         sessionEnv: Map<String, String>,
         onStart: () -> Unit = {},
-        runner: (List<String>, Map<String, String>) -> ReplayOutcome = ::execReplayer,
+        isCancelled: () -> Boolean = { false },
+        runner: (List<String>, Map<String, String>) -> ReplayOutcome = { cmd, env ->
+            execReplayer(cmd, env, isCancelled)
+        },
     ): ReplayOutcome {
         val fozInfo = runtime.manifest.fossilize ?: return ReplayOutcome(ran = false, reason = "no fossilize")
         val mesa = runtime.manifest.mesa ?: return ReplayOutcome(ran = false, reason = "no mesa")
@@ -158,12 +163,16 @@ internal object FossilizeReplayer {
                 }
             }
 
+        if (isCancelled()) throw CancellationException("fossilize-replay cancelled")
         val outcome =
-            runCatching { runner(cmd, env) }
-                .getOrElse { e ->
-                    AmphoraLog.w("fossilize-replay failed (non-fatal): ${e.message}")
-                    ReplayOutcome(ran = true, replayedFiles = pending.size, exitCode = -1, reason = e.message.orEmpty())
-                }
+            try {
+                runner(cmd, env)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AmphoraLog.w("fossilize-replay failed (non-fatal): ${e.message}")
+                ReplayOutcome(ran = true, replayedFiles = pending.size, exitCode = -1, reason = e.message.orEmpty())
+            }
 
         if (outcome.exitCode == 0) {
             runCatching { writeStamps(cacheDir, stampKey, poolFiles) }
@@ -175,7 +184,11 @@ internal object FossilizeReplayer {
         return outcome.copy(replayedFiles = pending.size)
     }
 
-    private fun execReplayer(cmd: List<String>, env: Map<String, String>): ReplayOutcome {
+    private fun execReplayer(
+        cmd: List<String>,
+        env: Map<String, String>,
+        isCancelled: () -> Boolean = { false },
+    ): ReplayOutcome {
         val t0 = System.currentTimeMillis()
         val pb = ProcessBuilder(cmd).redirectErrorStream(true)
         pb.environment().putAll(env)
@@ -194,12 +207,31 @@ internal object FossilizeReplayer {
                 }
             }.apply { start() }
 
-        val finished = proc.waitFor(MAX_REPLAY_SECONDS, TimeUnit.SECONDS)
-        if (!finished) {
-            proc.destroyForcibly()
-            proc.waitFor(5, TimeUnit.SECONDS)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(MAX_REPLAY_SECONDS)
+        var finished = false
+        try {
+            while (true) {
+                if (isCancelled() || Thread.currentThread().isInterrupted) {
+                    throw CancellationException("fossilize-replay cancelled")
+                }
+                val remainingNs = deadline - System.nanoTime()
+                if (remainingNs <= 0L) break
+                val stepMs = minOf(POLL_MS, TimeUnit.NANOSECONDS.toMillis(remainingNs).coerceAtLeast(1L))
+                if (proc.waitFor(stepMs, TimeUnit.MILLISECONDS)) {
+                    finished = true
+                    break
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("fossilize-replay interrupted")
+        } finally {
+            if (!finished) {
+                proc.destroyForcibly()
+                runCatching { proc.waitFor(5, TimeUnit.SECONDS) }
+            }
+            runCatching { readerThread.join(2_000L) }
         }
-        readerThread.join(2_000L)
         val exitCode = if (finished) proc.exitValue() else 124
         return ReplayOutcome(
             ran = true,

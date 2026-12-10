@@ -10,10 +10,14 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -55,6 +59,7 @@ internal class ShaderCacheCoordinator(
             sessionEnv: Map<String, String>,
             onStart: () -> Unit,
             isCancelled: () -> Boolean,
+            activeConnection: AtomicReference<HttpURLConnection?>? = null,
         ): ShaderCacheSync.SyncOutcome
 
         fun replay(
@@ -62,6 +67,7 @@ internal class ShaderCacheCoordinator(
             cacheDir: File,
             sessionEnv: Map<String, String>,
             onStart: () -> Unit,
+            isCancelled: () -> Boolean = { false },
         ): FossilizeReplayer.ReplayOutcome
 
         fun inspectUpload(
@@ -96,6 +102,7 @@ internal class ShaderCacheCoordinator(
             sessionEnv: Map<String, String>,
             onStart: () -> Unit,
             isCancelled: () -> Boolean,
+            activeConnection: AtomicReference<HttpURLConnection?>?,
         ) = ShaderCacheSync.syncBeforeLaunch(
             baseUrl = baseUrl,
             mode = mode,
@@ -106,6 +113,7 @@ internal class ShaderCacheCoordinator(
             onStart = onStart,
             isMetered = { ShaderCacheSync.isMeteredNetwork(context) },
             isCancelled = isCancelled,
+            activeConnection = activeConnection,
         )
 
         override fun replay(
@@ -113,11 +121,13 @@ internal class ShaderCacheCoordinator(
             cacheDir: File,
             sessionEnv: Map<String, String>,
             onStart: () -> Unit,
+            isCancelled: () -> Boolean,
         ) = FossilizeReplayer.prepareIfNeeded(
             runtime = runtime,
             cacheDir = cacheDir,
             sessionEnv = sessionEnv,
             onStart = onStart,
+            isCancelled = isCancelled,
         )
 
         override fun inspectUpload(
@@ -176,16 +186,29 @@ internal class ShaderCacheCoordinator(
     suspend fun beforeLaunch(plan: Plan, runtime: InstalledRuntime, game: Game, onStart: () -> Unit): Prepared {
         cancelUploads(game.id)
         val context = currentCoroutineContext()
+        val activeConn = AtomicReference<HttpURLConnection?>(null)
+        val abort =
+            context[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    activeConn.getAndSet(null)?.let(::disconnectAsync)
+                }
+            }
         val sync =
-            backend.sync(
-                baseUrl,
-                plan.config.shaderCloud,
-                runtime,
-                game,
-                plan.cacheDir,
-                plan.spec.env,
-                onStart,
-            ) { !context.isActive }
+            try {
+                backend.sync(
+                    baseUrl = baseUrl,
+                    mode = plan.config.shaderCloud,
+                    runtime = runtime,
+                    game = game,
+                    cacheDir = plan.cacheDir,
+                    sessionEnv = plan.spec.env,
+                    onStart = onStart,
+                    isCancelled = { !context.isActive },
+                    activeConnection = activeConn,
+                )
+            } finally {
+                abort?.dispose()
+            }
         context.ensureActive()
         val readOnly = FossilizeReplayer.readOnlyPoolPaths(plan.cacheDir)
         val spec =
@@ -196,7 +219,9 @@ internal class ShaderCacheCoordinator(
             } else {
                 plan.spec.copy(env = plan.spec.env - "FOSSILIZE_DUMP_PATH_READ_ONLY")
             }
-        return Prepared(spec, sync, backend.replay(runtime, plan.cacheDir, spec.env, onStart))
+        val replay = backend.replay(runtime, plan.cacheDir, spec.env, onStart) { !context.isActive }
+        context.ensureActive()
+        return Prepared(spec, sync, replay)
     }
 
     /**
@@ -220,9 +245,19 @@ internal class ShaderCacheCoordinator(
                 }
             }
         val upload = Upload(job, connection)
-        uploads.put(gameId, upload)?.job?.cancel()
+        uploads.put(gameId, upload)?.let { previous ->
+            previous.job.cancel()
+            previous.connection.getAndSet(null)?.let(::disconnectAsync)
+        }
         job.invokeOnCompletion { uploads.remove(gameId, upload) }
         job.start()
+    }
+
+    private fun disconnectAsync(conn: HttpURLConnection) {
+        val dispatcher = (io[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO
+        dispatcher.dispatch(EmptyCoroutineContext) {
+            runCatching { conn.disconnect() }
+        }
     }
 
     /**

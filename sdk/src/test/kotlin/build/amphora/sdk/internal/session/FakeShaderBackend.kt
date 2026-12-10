@@ -29,6 +29,7 @@ internal class FakeShaderBackend(
         sessionEnv: Map<String, String>,
         onStart: () -> Unit,
         isCancelled: () -> Boolean,
+        activeConnection: AtomicReference<HttpURLConnection?>?,
     ): ShaderCacheSync.SyncOutcome {
         events += "sync:${game.id}"
         return sync(onStart, isCancelled)
@@ -39,6 +40,7 @@ internal class FakeShaderBackend(
         cacheDir: File,
         sessionEnv: Map<String, String>,
         onStart: () -> Unit,
+        isCancelled: () -> Boolean,
     ): FossilizeReplayer.ReplayOutcome {
         events += "replay"
         return replay(onStart)

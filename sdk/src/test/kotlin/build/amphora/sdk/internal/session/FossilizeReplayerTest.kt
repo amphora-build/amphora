@@ -188,4 +188,26 @@ class FossilizeReplayerTest {
 
         assertEquals(listOf(poolFoz.path, recFoz.path), FossilizeReplayer.readOnlyPoolPaths(cacheDir))
     }
+
+    @Test
+    fun `prepareIfNeeded propagates CancellationException and skips writing stamps`() {
+        val rt = runtime("rt-v1")
+        FossilizeReplayer.ensureDirs(cacheDir)
+        File(FossilizeReplayer.poolDir(cacheDir), "local.foz").writeBytes(ByteArray(512))
+
+        var threw = false
+        try {
+            FossilizeReplayer.prepareIfNeeded(
+                runtime = rt,
+                cacheDir = cacheDir,
+                sessionEnv = mapOf("MESA_DISK_CACHE_DATABASE" to "1"),
+                isCancelled = { false },
+                runner = { _, _ -> throw kotlinx.coroutines.CancellationException("cancelled") },
+            )
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            threw = true
+        }
+        assertTrue("CancellationException must not be swallowed", threw)
+        assertFalse(File(FossilizeReplayer.rootDir(cacheDir), "pool.stamp").exists())
+    }
 }

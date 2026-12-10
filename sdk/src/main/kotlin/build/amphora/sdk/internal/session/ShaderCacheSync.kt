@@ -45,6 +45,7 @@ internal object ShaderCacheSync {
     private const val CIRCUIT_FILE = "shader_cloud_circuit.txt"
 
     private const val MIN_FOZ_BYTES = 64L
+    private const val MAX_META_BYTES = 64 * 1024
     private const val MAX_UPLOAD_BYTES = 95L * 1024L * 1024L
     private const val MAX_DOWNLOAD_BYTES = 256L * 1024L * 1024L
     internal const val METERED_DOWNLOAD_CAP_BYTES = 4L * 1024L * 1024L
@@ -241,6 +242,7 @@ internal object ShaderCacheSync {
         trustedPublicKeys: Map<String, ByteArray> = TRUSTED_PUBLIC_KEYS,
         isMetered: () -> Boolean = { false },
         isCancelled: () -> Boolean = { false },
+        activeConnection: AtomicReference<HttpURLConnection?>? = null,
     ): SyncOutcome {
         val t0 = System.currentTimeMillis()
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
@@ -289,7 +291,7 @@ internal object ShaderCacheSync {
 
         return runCatching {
             val metaUrl = "$cleanBase/v1/foz/$bucket/$gameKey.meta.json"
-            val (code, body) = httpGetText(metaUrl, META_READ_TIMEOUT_MS, cancelled)
+            val (code, body) = httpGetText(metaUrl, META_READ_TIMEOUT_MS, cancelled, activeConnection)
             val elapsed = { System.currentTimeMillis() - t0 }
             if (code == 404) {
                 resetCircuit(circuitFile)
@@ -377,7 +379,7 @@ internal object ShaderCacheSync {
             onStart()
             val fozUrl = "$cleanBase/v1/foz/$bucket/$gameKey.foz"
             val tmp = File(poolDir, "$CLOUD_FOZ.tmp")
-            val downloaded = httpDownloadFoz(fozUrl, tmp, expectedSha, meta.size, cancelled)
+            val downloaded = httpDownloadFoz(fozUrl, tmp, expectedSha, meta.size, cancelled, activeConnection)
             if (downloaded <= 0L) {
                 AmphoraLog.w("shader-cache-sync: $bucket/${gameKey.take(12)} download failed ${elapsed()}ms")
                 return@runCatching SyncOutcome("download_failed", bucket = bucket, durationMs = elapsed())
@@ -830,7 +832,12 @@ internal object ShaderCacheSync {
         if (file.isFile) runCatching { file.delete() }
     }
 
-    private fun httpGetText(url: String, readTimeoutMs: Int, isCancelled: () -> Boolean): Pair<Int, String?> {
+    private fun httpGetText(
+        url: String,
+        readTimeoutMs: Int,
+        isCancelled: () -> Boolean,
+        activeConnection: AtomicReference<HttpURLConnection?>? = null,
+    ): Pair<Int, String?> {
         val conn =
             (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -838,18 +845,25 @@ internal object ShaderCacheSync {
                 readTimeout = readTimeoutMs
                 setRequestProperty("User-Agent", "Amphora-SDK/1")
             }
+        activeConnection?.set(conn)
         return try {
+            if (isCancelled()) throw InterruptedIOException("request cancelled")
             val code = conn.responseCode
             if (isCancelled()) throw InterruptedIOException("request cancelled")
             val body =
                 if (code in 200..299) {
                     val out = ByteArrayOutputStream()
                     val buf = ByteArray(8 * 1024)
+                    var total = 0
                     conn.inputStream.use { input ->
                         while (true) {
                             if (isCancelled()) throw InterruptedIOException("request cancelled")
                             val n = input.read(buf)
                             if (n < 0) break
+                            total += n
+                            if (total > MAX_META_BYTES) {
+                                throw InterruptedIOException("meta response exceeds $MAX_META_BYTES bytes")
+                            }
                             out.write(buf, 0, n)
                         }
                     }
@@ -859,6 +873,7 @@ internal object ShaderCacheSync {
                 }
             code to body
         } finally {
+            activeConnection?.compareAndSet(conn, null)
             conn.disconnect()
         }
     }
@@ -869,6 +884,7 @@ internal object ShaderCacheSync {
         expectedSha256: String,
         expectedSize: Long,
         isCancelled: () -> Boolean,
+        activeConnection: AtomicReference<HttpURLConnection?>? = null,
     ): Long {
         val conn =
             (URL(url).openConnection() as HttpURLConnection).apply {
@@ -877,8 +893,10 @@ internal object ShaderCacheSync {
                 readTimeout = TRANSFER_READ_TIMEOUT_MS
                 setRequestProperty("User-Agent", "Amphora-SDK/1")
             }
+        activeConnection?.set(conn)
         var ok = false
         return try {
+            if (isCancelled()) throw InterruptedIOException("download cancelled")
             if (conn.responseCode != 200) return -1L
             val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(32 * 1024)
@@ -913,6 +931,7 @@ internal object ShaderCacheSync {
             ok = true
             total
         } finally {
+            activeConnection?.compareAndSet(conn, null)
             if (!ok) target.delete()
             conn.disconnect()
         }
@@ -939,6 +958,7 @@ internal object ShaderCacheSync {
             }
         activeConnection?.set(conn)
         return try {
+            if (isCancelled()) throw InterruptedIOException("upload cancelled")
             val buf = ByteArray(32 * 1024)
             var remaining = expectedLength
             file.inputStream().use { input ->

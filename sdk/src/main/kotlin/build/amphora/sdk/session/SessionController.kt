@@ -146,6 +146,9 @@ public class SessionController internal constructor(
             detectProblem = detectProblem,
             shaders = shaders,
         )
+
+    // Lock order: lifecycleLock (serializes launch vs end), then lock (guards observe/records).
+    private val lifecycleLock = Mutex()
     private val lock = Mutex()
     private val launching = MutableStateFlow<SessionState.Launching?>(null)
     private val ending = MutableStateFlow(false)
@@ -216,23 +219,27 @@ public class SessionController internal constructor(
             )
         }
         return try {
-            // Pre-launch hygiene: sweep any orphaned Wine processes or multi-thread zombie ghosts
-            // left by a prior crash/OOM before preparing the prefix or starting the new session.
-            lock.withLock {
-                if (!isAlive()) {
-                    withContext(io) { sweepProcesses(0L, null) }
+            lifecycleLock.withLock {
+                if (runtime.current == null) return LaunchResult.RuntimeNotReady
+                observe()?.let { return LaunchResult.Busy(it) }
+                // Pre-launch hygiene: sweep any orphaned Wine processes or multi-thread zombie ghosts
+                // left by a prior crash/OOM before preparing the prefix or starting the new session.
+                lock.withLock {
+                    if (!isAlive()) {
+                        withContext(io) { sweepProcesses(0L, null) }
+                    }
                 }
+                // Start the session process now, beside the preparer, so it is warm when the activity starts.
+                if (startSession == null) context?.let(SessionWarmup::bind)
+                val prepared = preparer.prepare(target, extras, ::step)
+                step(LaunchStep.Starting)
+                presentation.awaitReadyToPresent?.invoke()
+                start(prepared.spec, presentation)
+                AmphoraLog.i("session ${prepared.spec.id}: ${prepared.spec.argv()}")
+                // Stay "launching" until the session process reports in, so the UI does not flash idle.
+                awaitRecord(prepared.spec.id)
+                LaunchResult.Started(prepared.spec.id, prepared.warnings)
             }
-            // Start the session process now, beside the preparer, so it is warm when the activity starts.
-            if (startSession == null) context?.let(SessionWarmup::bind)
-            val prepared = preparer.prepare(target, extras, ::step)
-            step(LaunchStep.Starting)
-            presentation.awaitReadyToPresent?.invoke()
-            start(prepared.spec, presentation)
-            AmphoraLog.i("session ${prepared.spec.id}: ${prepared.spec.argv()}")
-            // Stay "launching" until the session process reports in, so the UI does not flash idle.
-            awaitRecord(prepared.spec.id)
-            LaunchResult.Started(prepared.spec.id, prepared.warnings)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -257,25 +264,28 @@ public class SessionController internal constructor(
      * is killed only if it is still there afterwards.
      */
     public suspend fun end() {
-        val record = withContext(io) { records.read() } ?: return
+        if (withContext(io) { records.read() } == null) return
         if (!ending.compareAndSet(false, true)) return
         try {
-            withContext(io) {
-                val sessionLog = SessionLog(File(record.spec.logFile))
-                sessionLog.line("end requested from the app")
-                killServer(record.spec)
-                if (!waitForExit(endGraceMs)) {
-                    sessionLog.line("session still alive after wineserver -k; forcing wineserver -k9 and sweep")
-                    killServerForce(record.spec)
-                    sweepProcesses(0L, sessionLog::line)
-                    if (isAlive()) {
-                        sessionLog.line("session process still alive, killing pid ${record.pid}")
-                        killPid(record.pid)
-                        waitForExit(killGraceMs)
+            lifecycleLock.withLock {
+                val record = withContext(io) { records.read() } ?: return@withLock
+                withContext(io) {
+                    val sessionLog = SessionLog(File(record.spec.logFile))
+                    sessionLog.line("end requested from the app")
+                    killServer(record.spec)
+                    if (!waitForExit(endGraceMs)) {
+                        sessionLog.line("session still alive after wineserver -k; forcing wineserver -k9 and sweep")
+                        killServerForce(record.spec)
+                        sweepProcesses(0L, sessionLog::line)
+                        if (isAlive()) {
+                            sessionLog.line("session process still alive, killing pid ${record.pid}")
+                            killPid(record.pid)
+                            waitForExit(killGraceMs)
+                        }
                     }
                 }
+                observe()
             }
-            observe()
         } finally {
             ending.value = false
         }
