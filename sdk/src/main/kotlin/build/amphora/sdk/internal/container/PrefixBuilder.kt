@@ -1,6 +1,7 @@
 package build.amphora.sdk.internal.container
 
 import build.amphora.sdk.container.PrefixRecord
+import build.amphora.sdk.engine.RedistManager
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
@@ -82,6 +83,11 @@ internal class PrefixBuilder(
                 File(staging, PrefixRecord.FILE),
                 AmphoraJson.encodeToString(PrefixRecord.serializer(), record),
             )
+            if (old?.thin == true) {
+                File(dir, RedistManager.MARKER_FILE).readTextOrNull()?.let { redistsJson ->
+                    writeTextAtomically(File(staging, RedistManager.MARKER_FILE), redistsJson)
+                }
+            }
             beforeCommit(staging)
             val trashed = renameIntoTrash(dir, paths.trash)
             if (trashed == null && (dir.exists() || Files.isSymbolicLink(dir.toPath()))) {

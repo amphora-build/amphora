@@ -467,6 +467,74 @@ class EffectiveConfigTest {
         assertEquals("0", build(game = mapOf("wine.largeAddressAware" to "off")).envMap()["WINE_LARGE_ADDRESS_AWARE"])
     }
 
+    @Test
+    fun `VKD3D_CONFIG merges setting and user tokens while protecting mutually exclusive dxr and nodxr`() {
+        val withVkd3d = setOf(Component.Wine, Component.Vkd3d)
+        val merged =
+            build(
+                game =
+                mapOf(
+                    "d3d12.raytracing" to "off",
+                    SettingsCatalog.ENV to "VKD3D_CONFIG=transfer_queue,force_static_cbv",
+                ),
+                components = withVkd3d,
+            )
+        assertEquals(emptyList<ConfigEntry>(), merged.rejectedEnv)
+        assertEquals("nodxr,transfer_queue,force_static_cbv", merged.envMap()["VKD3D_CONFIG"])
+        assertEquals(
+            "d3d12.raytracing+${SettingsCatalog.ENV}",
+            merged.env.single { it.name == "VKD3D_CONFIG" }.origin,
+        )
+
+        val conflicted =
+            build(
+                game =
+                mapOf(
+                    "d3d12.raytracing" to "off",
+                    SettingsCatalog.ENV to "VKD3D_CONFIG=dxr,transfer_queue",
+                ),
+                components = withVkd3d,
+            )
+        assertEquals("nodxr,transfer_queue", conflicted.envMap()["VKD3D_CONFIG"])
+        assertEquals(
+            listOf(ConfigEntry("VKD3D_CONFIG", "dxr", SettingsCatalog.ENV)),
+            conflicted.rejectedEnv,
+        )
+
+        val blankClear =
+            build(
+                game = mapOf("d3d12.raytracing" to "force", SettingsCatalog.ENV to "VKD3D_CONFIG=   "),
+                components = withVkd3d,
+            )
+        assertEquals("dxr", blankClear.envMap()["VKD3D_CONFIG"])
+        assertEquals(listOf("VKD3D_CONFIG"), blankClear.rejectedEnv.map { it.name })
+    }
+
+    @Test
+    fun `DXVK_HUD merges catalog HUD, launch extraEnv, and user flags without duplicates`() {
+        val withDxvk = setOf(Component.Wine, Component.Dxvk)
+        val resolved =
+            SettingsResolver.resolve(
+                SettingsCatalog.all,
+                withDxvk,
+                mapOf("wine.locale" to "en_US", SettingsCatalog.HUD to "fps"),
+                GameLayer("g1", mapOf(SettingsCatalog.ENV to "DXVK_HUD=fps,compiler"), emptyList()),
+            )
+        val config =
+            EffectiveConfig.build(
+                resolved = resolved,
+                engineEnv = ENGINE_ENV,
+                detectedAppId = null,
+                extraEnv = mapOf("DXVK_HUD" to "devinfo"),
+            )
+        assertEquals(emptyList<ConfigEntry>(), config.rejectedEnv)
+        assertEquals("fps,devinfo,compiler", config.envMap()["DXVK_HUD"])
+        assertEquals(
+            "${SettingsCatalog.HUD}+launch+${SettingsCatalog.ENV}",
+            config.env.single { it.name == "DXVK_HUD" }.origin,
+        )
+    }
+
     private fun build(
         global: Map<String, String> = emptyMap(),
         game: Map<String, String> = emptyMap(),

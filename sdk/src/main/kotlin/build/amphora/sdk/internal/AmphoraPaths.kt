@@ -10,6 +10,7 @@ import java.io.File
  * files/amphora/
  * ├── runtimes/<name>/            installed runtime (read-only once installed)
  * ├── addons/mono/<version>/      Wine Mono, installed on demand (read-only); prefixes link to it
+ * ├── redist/                     cached official Windows redistributable installers
  * ├── templates/<recipe>/         the prefix every prefix is made from, built once per runtime
  * ├── prefixes/<id>/              Wine prefixes: links into the runtime, own registry
  * ├── userdata/<prefix-id>/       C:\users of a prefix, kept when the prefix is rebuilt
@@ -47,6 +48,7 @@ internal class AmphoraPaths(
     val runtimes: File = File(root, "runtimes")
     val addons: File = File(root, "addons")
     val monoAddons: File = File(addons, "mono")
+    val redist: File = File(root, "redist")
     val templates: File = File(root, "templates")
     val prefixes: File = File(root, "prefixes")
     val userdata: File = File(root, "userdata")

@@ -212,6 +212,19 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 }
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Official Windows redistributable IDs cleanly installed into this game's prefix. */
+    val installedRedists: StateFlow<Set<String>> =
+        combine(
+            game.map { (it as? GameLookup.Found)?.game }.distinctUntilChanged(),
+            session.map { it is SessionState.Idle }.distinctUntilChanged(),
+            sdk.redist.state,
+            prefixChanged,
+        ) { found, _, _, _ -> found }
+            .mapLatest { found ->
+                found?.let { runCatching { sdk.redist.installedFor(it) }.getOrDefault(emptySet()) }.orEmpty()
+            }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     /** Deletes the prefix; the next launch makes a fresh one. `C:\\users` stays. */
     fun resetPrefix() = prefixAction(R.string.msg_prefix_reset) { sdk.prefixes.reset(it) }
 

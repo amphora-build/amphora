@@ -165,6 +165,7 @@
     <string name="redist_started">已开始在前缀中安装 %1$s</string>
     <string name="redist_failed">运行库安装失败：%1$s</string>
     <string name="redist_recommended_tag">推荐</string>
+    <string name="redist_installed_tag">已安装</string>
     <string name="redist_recommended_hint">建议为本游戏安装：%1$s（来源：%2$s）</string>
     <string name="redist_source_installscript">installscript.vdf</string>
     <string name="redist_source_fix">推荐兼容规则</string>

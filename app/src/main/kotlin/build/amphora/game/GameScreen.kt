@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
@@ -190,6 +191,7 @@ private fun GameContent(
     val overrideCount by model.overrideCount.collectAsStateWithLifecycle()
     val recommendedFixCount by model.recommendedFixCount.collectAsStateWithLifecycle()
     val recommendedRedists by model.recommendedRedists.collectAsStateWithLifecycle()
+    val installedRedists by model.installedRedists.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
@@ -335,6 +337,7 @@ private fun GameContent(
                             game = game,
                             info = prefix,
                             recommendedRedists = recommendedRedists,
+                            installedRedists = installedRedists,
                             idle = session is SessionState.Idle && !backupBusy,
                             onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
                             onImportSaves = { confirmImport = true },
@@ -351,6 +354,7 @@ private fun GameContent(
                         game = game,
                         info = prefix,
                         recommendedRedists = recommendedRedists,
+                        installedRedists = installedRedists,
                         idle = session is SessionState.Idle && !backupBusy,
                         onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
                         onImportSaves = { confirmImport = true },
@@ -1177,6 +1181,7 @@ private fun PrefixPanel(
     game: Game,
     info: PrefixInfo?,
     recommendedRedists: List<RedistRecommendation>,
+    installedRedists: Set<String>,
     idle: Boolean,
     onExportSaves: () -> Unit,
     onImportSaves: () -> Unit,
@@ -1187,6 +1192,9 @@ private fun PrefixPanel(
     val colors = Amphora.colors
     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
     val shared = game.prefixId != game.id
+    val pendingRecommended = remember(recommendedRedists, installedRedists) {
+        recommendedRedists.filter { it.pack.id !in installedRedists }
+    }
     val summary = when {
         info == null -> stringResource(R.string.prefix_summary_measuring)
         info.stale || info.initialized -> Formats.bytes(info.bytes)
@@ -1198,7 +1206,7 @@ private fun PrefixPanel(
         summary = summary,
         modifier = modifier,
         headerTrailing = {
-            if (recommendedRedists.isNotEmpty()) {
+            if (pendingRecommended.isNotEmpty()) {
                 Tag(stringResource(R.string.redist_recommended_tag), tone = Tone.Ok)
             }
             when {
@@ -1245,7 +1253,12 @@ private fun PrefixPanel(
             KeyValueRow(stringResource(R.string.kv_created), date.format(Date(record.createdAt)), mono = false)
         }
         Spacer(Modifier.height(14.dp))
-        CommonRedistSection(game = game, recommended = recommendedRedists, idle = idle)
+        CommonRedistSection(
+            game = game,
+            recommended = recommendedRedists,
+            installedIds = installedRedists,
+            idle = idle,
+        )
         Spacer(Modifier.height(14.dp))
         Hairline()
         Spacer(Modifier.height(14.dp))
@@ -1283,11 +1296,19 @@ private fun PrefixPanel(
 }
 
 @Composable
-private fun CommonRedistSection(game: Game, recommended: List<RedistRecommendation>, idle: Boolean) {
+private fun CommonRedistSection(
+    game: Game,
+    recommended: List<RedistRecommendation>,
+    installedIds: Set<String>,
+    idle: Boolean,
+) {
     val graph = LocalAppGraph.current
     val colors = Amphora.colors
     val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
-    val recommendedIds = remember(recommended) { recommended.map { it.pack.id }.toSet() }
+    val pendingRecommended = remember(recommended, installedIds) {
+        recommended.filter { it.pack.id !in installedIds }
+    }
+    val pendingRecommendedIds = remember(pendingRecommended) { pendingRecommended.map { it.pack.id }.toSet() }
     val packs = remember(game.arch, recommended) {
         val ordered = LinkedHashMap<String, build.amphora.sdk.engine.RedistPackage>()
         recommended.forEach { ordered[it.pack.id] = it.pack }
@@ -1312,7 +1333,7 @@ private fun CommonRedistSection(game: Game, recommended: List<RedistRecommendati
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SectionLabel(stringResource(R.string.redist_section_label))
-            if (recommended.isNotEmpty()) {
+            if (pendingRecommended.isNotEmpty()) {
                 Tag(stringResource(R.string.redist_recommended_tag), tone = Tone.Ok)
             }
         }
@@ -1321,10 +1342,10 @@ private fun CommonRedistSection(game: Game, recommended: List<RedistRecommendati
             style = MaterialTheme.typography.bodySmall,
             color = colors.textMuted,
         )
-        if (recommended.isNotEmpty()) {
-            val names = recommended.joinToString(", ") { it.pack.shortTitle }
-            val hasScript = recommended.any { r -> r.sources.any { it is RedistSource.InstallScript } }
-            val hasFix = recommended.any { r -> r.sources.any { it is RedistSource.MaintainedFix } }
+        if (pendingRecommended.isNotEmpty()) {
+            val names = pendingRecommended.joinToString(", ") { it.pack.shortTitle }
+            val hasScript = pendingRecommended.any { r -> r.sources.any { it is RedistSource.InstallScript } }
+            val hasFix = pendingRecommended.any { r -> r.sources.any { it is RedistSource.MaintainedFix } }
             val sourceLabel =
                 buildList {
                     if (hasScript) add(stringResource(R.string.redist_source_installscript))
@@ -1370,13 +1391,20 @@ private fun CommonRedistSection(game: Game, recommended: List<RedistRecommendati
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             packs.forEach { pack ->
-                val isRec = pack.id in recommendedIds
+                val installed = pack.id in installedIds
+                val isRec = pack.id in pendingRecommendedIds
+                val label =
+                    if (installed) {
+                        "${pack.shortTitle} · ${stringResource(R.string.redist_installed_tag)}"
+                    } else {
+                        "${pack.shortTitle} · ${Formats.bytes(pack.size)}"
+                    }
                 AmphoraButton(
-                    "${pack.shortTitle} · ${Formats.bytes(pack.size)}",
+                    label,
                     { graph.installRedist(game, pack) },
                     kind = if (isRec) ButtonKind.Primary else ButtonKind.Secondary,
                     size = ButtonSize.Compact,
-                    icon = Icons.Outlined.Download,
+                    icon = if (installed) Icons.Outlined.Check else Icons.Outlined.Download,
                     enabled = idle && !busy,
                 )
             }

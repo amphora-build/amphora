@@ -86,12 +86,13 @@ public class AmphoraSdk private constructor(context: Context) {
     /** Official Microsoft Windows redistributables downloaded on demand and installed per prefix. */
     public val redist: RedistManager =
         RedistManager(
-            cacheDir = File(paths.root, "redist"),
+            paths = paths,
             scope = scope,
             io = io,
+            downloader = downloader,
             settings = settings,
-            sessions = { sessions },
-            userAgent = userAgent(app),
+            launchSession = { target, extras -> sessions.launch(target, extras = extras) },
+            sessionState = { sessions.state },
         )
 
     /** Wine prefixes: inspect, reset and delete; building one is part of launching (12 §3.3). */

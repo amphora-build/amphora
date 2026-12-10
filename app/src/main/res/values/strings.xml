@@ -175,6 +175,7 @@
     <string name="redist_started">Started installing %1$s into prefix</string>
     <string name="redist_failed">Runtime install failed: %1$s</string>
     <string name="redist_recommended_tag">Recommended</string>
+    <string name="redist_installed_tag">Installed</string>
     <string name="redist_recommended_hint">Recommended for this game: %1$s (from %2$s)</string>
     <string name="redist_source_installscript">installscript.vdf</string>
     <string name="redist_source_fix">compatibility rules</string>

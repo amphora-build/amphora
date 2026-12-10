@@ -64,6 +64,61 @@ public data class EffectiveConfig(
 
         private val VALID_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
 
+        /**
+         * Comma-separated flag variables that a catalog setting may populate (e.g. `d3d12.raytracing`
+         * -> `VKD3D_CONFIG=nodxr`, `display.hud` -> `DXVK_HUD=fps`) while per-game fixes or user
+         * `wine.env` safely append orthogonal tokens (e.g. `VKD3D_CONFIG=transfer_queue`,
+         * `DXVK_HUD=compiler`).
+         */
+        internal val COMMA_MERGE_ENV_KEYS: Set<String> = setOf("VKD3D_CONFIG", "DXVK_HUD")
+
+        /** Mutually exclusive token groups within a comma-merged variable; existing setting wins. */
+        private val COMMA_MERGE_EXCLUSIVES: Map<String, List<Set<String>>> =
+            mapOf("VKD3D_CONFIG" to listOf(setOf("dxr", "nodxr")))
+
+        private fun mergeOrigin(existing: String, added: String): String =
+            if (added in existing.split('+')) existing else "$existing+$added"
+
+        private fun mergeCommaEnv(
+            name: String,
+            existing: ConfigEntry,
+            incomingValue: String,
+            incomingOrigin: String,
+        ): Pair<ConfigEntry, ConfigEntry?> {
+            val existingTokens = existing.value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val incomingTokens = incomingValue.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (incomingTokens.isEmpty()) {
+                return existing to ConfigEntry(name, incomingValue, incomingOrigin)
+            }
+            val exclusives = COMMA_MERGE_EXCLUSIVES[name].orEmpty()
+            val merged = LinkedHashSet(existingTokens)
+            val conflicts = ArrayList<String>()
+            var added = false
+            for (token in incomingTokens) {
+                if (token in merged) continue
+                val conflict = exclusives.any { group -> token in group && group.any { it in merged } }
+                if (conflict) {
+                    conflicts += token
+                } else {
+                    merged += token
+                    added = true
+                }
+            }
+            val next =
+                if (added) {
+                    ConfigEntry(name, merged.joinToString(","), mergeOrigin(existing.origin, incomingOrigin))
+                } else {
+                    existing
+                }
+            val rejected =
+                if (conflicts.isNotEmpty()) {
+                    ConfigEntry(name, conflicts.joinToString(","), incomingOrigin)
+                } else {
+                    null
+                }
+            return next to rejected
+        }
+
         private val RESERVED_ENGINE_PREFIXES =
             listOf(
                 "LD_",
@@ -166,24 +221,38 @@ public data class EffectiveConfig(
             engineEnv.forEach { (name, value) -> env[name] = ConfigEntry(name, value, ConfigEntry.ENGINE) }
             // The engine's variables stay: a setting cannot move the prefix or the libraries.
             builder.env.forEach { (name, entry) -> env.putIfAbsent(name, entry) }
+            val engineKeys = engineEnv.keys.toSet()
             val protected = env.keys.toSet()
             val rejected = ArrayList<ConfigEntry>()
+
+            fun applyOverlay(name: String, value: String, origin: String, ignoreExactMatch: Boolean) {
+                val entry = ConfigEntry(name, value, origin)
+                if (!isValidEnvEntry(name, value) || isReservedEngineEnv(name) || name in engineKeys) {
+                    if (!ignoreExactMatch || env[name]?.value != value) rejected += entry
+                    return
+                }
+                val existing = env[name]
+                if (name in COMMA_MERGE_ENV_KEYS && existing != null &&
+                    (name in protected || existing.origin != origin)
+                ) {
+                    val (merged, conflict) = mergeCommaEnv(name, existing, value, origin)
+                    env[name] = merged
+                    if (conflict != null) rejected += conflict
+                    return
+                }
+                if (name in protected) {
+                    if (!ignoreExactMatch || existing?.value != value) rejected += entry
+                    return
+                }
+                env[name] = entry
+            }
+
             for ((name, value) in extraEnv) {
                 if (name.isEmpty()) continue
-                val entry = ConfigEntry(name, value, LAUNCH_ORIGIN)
-                if (!isValidEnvEntry(name, value) || name in protected || isReservedEngineEnv(name)) {
-                    if (env[name]?.value != value) rejected += entry
-                } else {
-                    env[name] = entry
-                }
+                applyOverlay(name, value, LAUNCH_ORIGIN, ignoreExactMatch = true)
             }
             for ((name, value) in builder.userEnv) {
-                val entry = ConfigEntry(name, value, SettingsCatalog.ENV)
-                if (!isValidEnvEntry(name, value) || name in protected || isReservedEngineEnv(name)) {
-                    rejected += entry
-                } else {
-                    env[name] = entry
-                }
+                applyOverlay(name, value, SettingsCatalog.ENV, ignoreExactMatch = false)
             }
             return EffectiveConfig(
                 env = env.values.toList(),

@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:0f7f1cdc32d22b3d0dead4f99edc54c92d2f14faae6c3054cf20f7bd9c6ef65c
+sha256:e520e7affa81c1d0d601c0e4d237f436065547bd8a9d0629f25042b2985e7389
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -740,14 +740,18 @@ public final class build.amphora.sdk.engine.RedistInstallState$Verifying impleme
   public static build.amphora.sdk.engine.RedistInstallState$Verifying copy$default(build.amphora.sdk.engine.RedistInstallState$Verifying, build.amphora.sdk.engine.RedistPackage, java.lang.String, int, java.lang.Object);
 }
 public final class build.amphora.sdk.engine.RedistManager {
-  public build.amphora.sdk.engine.RedistManager(java.io.File, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.settings.SettingsRepository, kotlin.jvm.functions.Function0<build.amphora.sdk.session.SessionController>, java.lang.String);
+  public build.amphora.sdk.engine.RedistManager(build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.settings.SettingsRepository, kotlin.jvm.functions.Function3<? super build.amphora.sdk.session.LaunchTarget, ? super build.amphora.sdk.session.LaunchExtras, ? super kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchResult>, ? extends java.lang.Object>, kotlin.jvm.functions.Function0<? extends kotlinx.coroutines.flow.StateFlow<? extends build.amphora.sdk.session.SessionState>>);
   public final boolean isBusy();
+  public final java.lang.Object installedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.Set<java.lang.String>>);
   public final java.lang.Object recommendedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.engine.RedistRecommendation>>);
   public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RedistInstallState> getState();
   public final void install(build.amphora.sdk.library.Game, build.amphora.sdk.engine.RedistPackage, kotlin.jvm.functions.Function2<? super build.amphora.sdk.session.LaunchResult, ? super java.lang.String, kotlin.Unit>);
-  public static final int CONNECT_TIMEOUT_MS = 10000;
-  public static final int READ_TIMEOUT_MS = 30000;
+  public static final build.amphora.sdk.engine.RedistManager$Companion Companion;
+  public static final java.lang.String MARKER_FILE = ".amphora/redists.json";
   public static void install$default(build.amphora.sdk.engine.RedistManager, build.amphora.sdk.library.Game, build.amphora.sdk.engine.RedistPackage, kotlin.jvm.functions.Function2, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RedistManager$Companion {
+  public build.amphora.sdk.engine.RedistManager$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
 }
 public final class build.amphora.sdk.engine.RedistPackage {
   public boolean equals(java.lang.Object);
