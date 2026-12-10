@@ -64,6 +64,26 @@ class DiagnosticReportTest {
             "amphora: session 20261203-170000-ok · Ok\namphora: wine exited with code 0",
         )
         assertTrue(clean.contains("- None (all defaults)"))
+        assertFalse(clean.contains("## Runtime Diagnostics"))
         assertTrue(clean.contains("## Key Error Lines (0)\nNone."))
+    }
+
+    @Test
+    fun `renders runtime diagnostics section when structured telemetry lines are present`() {
+        val log = """
+            amphora: session 20261211-013000-dsp · DSP
+            amphora: cache-summary: fex=93.2MiB(2) mesa=48.5MiB(2) foz=1.4MiB(1) storage=shared-fuse
+            amphora: boot-timeline: prep=420ms(prefix=12ms,shaderSync=80ms,fossilize=0ms) totalToRunning=59870ms
+            amphora: cpu-cap-summary: policy0=1785/3532MHz(51%) policy6=1958/4320MHz(45%) prime=45% primeKhz=1958400/4320000 oemCapped=true thermal=NONE
+            amphora: memory-summary: wineRssPeak=4616MiB winePssPeak=4520MiB sysAvailMin=5120/15153MiB ioRead=4920.0MiB ioWrite=12.0MiB mainProc=DSPGAME.exe
+            amphora: hot-threads: DSPGAME.exe(pid=24381,thr=64) top5=[DSPGAME.exe:72.3s, Loading.Preload:9.5s]
+        """.trimIndent()
+        val report = DiagnosticReport.format(log)
+        assertTrue(report.contains("## Runtime Diagnostics"))
+        assertTrue(report.contains("cache-summary:"))
+        assertTrue(report.contains("boot-timeline:"))
+        assertTrue(report.contains("cpu-cap-summary:"))
+        assertTrue(report.contains("memory-summary:"))
+        assertTrue(report.contains("hot-threads:"))
     }
 }

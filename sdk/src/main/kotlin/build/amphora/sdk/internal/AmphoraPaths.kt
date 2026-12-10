@@ -69,6 +69,7 @@ internal class AmphoraPaths(
     val downloads: File = File(cacheRoot, "downloads")
     val addonDownloads: File = File(cacheRoot, "addon-downloads")
     val gamesCache: File = File(cacheRoot, "games")
+    val exports: File = File(cacheRoot, "exports")
     val tmp: File = File(cacheRoot, "tmp")
 
     fun runtime(name: String): File = File(runtimes, name)

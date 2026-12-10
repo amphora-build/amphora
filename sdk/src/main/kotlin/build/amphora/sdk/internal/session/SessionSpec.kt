@@ -48,6 +48,8 @@ internal data class SessionSpec(
     val recordFile: String,
     val lockFile: String,
     val createdAt: Long,
+    /** Pre-launch preparation timings measured in the app process before starting `:wine`. */
+    val prepTimings: PrepTimings = PrepTimings(),
 ) {
     val desktop: Resolution get() = Resolution(desktopWidth, desktopHeight)
 
@@ -87,4 +89,6 @@ internal data class SessionRecord(
     val desktop: String? = null,
     /** Latest [FramePacingTracker] summary line; the app process logs it once the session has ended. */
     val pacing: String? = null,
+    /** Latest [SessionDiagnostics] summary lines; the app process logs them once the session has ended. */
+    val diagnostics: List<String> = emptyList(),
 )

@@ -34,9 +34,14 @@ internal class SessionPerformance(
     private val powerManager: PowerManager? = appContext.getSystemService(PowerManager::class.java)
     private var started = false
     private var currentState: State? = null
+
+    @Volatile
     private var lastThermalStatus: Int = PowerManager.THERMAL_STATUS_NONE
     private var peakThermalStatus: Int = PowerManager.THERMAL_STATUS_NONE
     private var lastHeadroomPollNs: Long = 0L
+
+    /** Most recent SoC thermal status observed via [PowerManager]. */
+    val thermalStatus: Int get() = lastThermalStatus
 
     private val thermalListener =
         PowerManager.OnThermalStatusChangedListener { status ->

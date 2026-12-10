@@ -69,19 +69,45 @@ internal object SessionProblemDetector {
                 am.getHistoricalProcessExitReasons(context.packageName, pid, 1)
                     .firstOrNull { it.pid == pid }
                     ?: return null
-            val problem = detectFromExitReason(info.reason) ?: return null
-            log?.invoke("process exit reason: ${reasonName(info.reason)} (pid $pid)")
-            problem
+            val detail = formatExitDetail(pid, info.pss, info.rss, info.status, info.description)
+            val problem = detectFromExitReason(info.reason)
+            if (problem != null) {
+                log?.invoke("process exit reason: ${reasonName(info.reason)} ($detail)")
+                return problem
+            }
+            if (isNotableNonFatalExit(info.reason, info.description)) {
+                log?.invoke("process exit info: ${reasonName(info.reason)} ($detail)")
+            }
+            null
         } catch (e: RuntimeException) {
             AmphoraLog.w("cannot read ApplicationExitInfo for pid $pid", e)
             null
         }
     }
 
+    internal fun formatExitDetail(pid: Int, pssKb: Long, rssKb: Long, status: Int, description: String?): String =
+        buildList {
+            add("pid $pid")
+            if (pssKb > 0L) add("pss=${pssKb / 1024L}MiB")
+            if (rssKb > 0L) add("rss=${rssKb / 1024L}MiB")
+            if (status != 0) add("status=$status")
+            description?.trim()?.takeIf { it.isNotEmpty() }?.let { add("desc=${it.take(120)}") }
+        }.joinToString(", ")
+
+    internal fun isNotableNonFatalExit(reason: Int, description: String?): Boolean {
+        if (description.isNullOrBlank()) return false
+        return reason == ApplicationExitInfo.REASON_SIGNALED ||
+            reason == ApplicationExitInfo.REASON_OTHER ||
+            reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE
+    }
+
     private fun reasonName(reason: Int): String = when (reason) {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
         ApplicationExitInfo.REASON_ANR -> "ANR"
+        ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+        ApplicationExitInfo.REASON_OTHER -> "OTHER"
         else -> reason.toString()
     }
 

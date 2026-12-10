@@ -15,6 +15,19 @@ public object DiagnosticReport {
     private val runtimeRegex = Regex("""^amphora:\s+runtime\s+(.+)$""")
     private val desktopRegex = Regex("""^amphora:\s+desktop\s+(.+)$""")
     private val failedRegex = Regex("""^amphora:\s+failed:\s+(.+)$""")
+    private val diagnosticPrefixes = listOf(
+        "amphora: performance: ",
+        "amphora: cache-summary: ",
+        "amphora: boot-timeline:",
+        "amphora: cpu-cap-summary: ",
+        "amphora: memory-summary:",
+        "amphora: memory-pressure: ",
+        "amphora: boot-hot-threads: ",
+        "amphora: hot-threads: ",
+        "amphora: pacing ",
+        "amphora: process exit reason: ",
+        "amphora: process exit info: ",
+    )
     private val envRegex = Regex("""^amphora:\s+env\s+([A-Za-z_][A-Za-z0-9_]*)=(.*?)\s+\[([^\]]+)]\s*$""")
     private val dxvkRegex =
         Regex("""^amphora:\s+(?:DXVK_CONFIG|dxvk\.conf)\s+([^=]+?)\s*=\s*(.*?)\s+\[([^\]]+)]\s*$""")
@@ -59,6 +72,7 @@ public object DiagnosticReport {
         var desktop: String? = null
         var failed: String? = null
         val overrides = ArrayList<String>()
+        val diagnostics = LinkedHashMap<String, String>()
         val priorityErrors = LinkedHashMap<String, String>()
         val otherErrors = LinkedHashMap<String, String>()
 
@@ -93,6 +107,9 @@ public object DiagnosticReport {
                     if (key != "dxvk.numCompilerThreads" || value != "4") {
                         overrides += "`DXVK_CONFIG: $key = $value` (`$origin`)"
                     }
+                }
+                diagnosticPrefixes.firstOrNull { line.startsWith(it) }?.let { matchedPrefix ->
+                    diagnostics[matchedPrefix] = line.removePrefix("amphora: ")
                 }
             }
             if (!line.contains(":fixme:", ignoreCase = true) && errorLineRegex.containsMatchIn(line)) {
@@ -129,6 +146,12 @@ public object DiagnosticReport {
                 appendLine("- None (all defaults)")
             } else {
                 overrides.forEach { appendLine("- $it") }
+            }
+
+            if (diagnostics.isNotEmpty()) {
+                appendLine()
+                appendLine("## Runtime Diagnostics")
+                diagnostics.values.forEach { appendLine("- `$it`") }
             }
 
             appendLine()

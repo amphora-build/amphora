@@ -28,4 +28,27 @@ class SessionHintsTest {
     fun returnsNullWhenNoMissingDllLinePresent() {
         assertNull(SessionHints.extractMissingDll("amphora: desktop 1280x720\nwine exited with code 0"))
     }
+
+    @Test
+    fun extractsOemCpuCapHintWhenCoolAndSeverelyCapped() {
+        val log =
+            """
+            amphora: session ended after 120s (pid 4242 gone)
+            amphora: cpu-cap-summary: policy0=1785/3532MHz(51%) policy6=1958/4320MHz(45%) prime=45% primeKhz=1958400/4320000 oemCapped=true thermal=NONE
+            """.trimIndent()
+        assertEquals(CpuCapHint(45, "1.96", "4.32"), SessionHints.extractOemCpuCap(log))
+    }
+
+    @Test
+    fun ignoresCpuCapSummaryWhenNotOemCappedOrAboveThreshold() {
+        val thermal =
+            "amphora: cpu-cap-summary: policy6=1958/4320MHz(45%) " +
+                "prime=45% primeKhz=1958400/4320000 oemCapped=false thermal=MODERATE"
+        assertNull(SessionHints.extractOemCpuCap(thermal))
+
+        val uncapped =
+            "amphora: cpu-cap-summary: policy6=4320/4320MHz(100%) " +
+                "prime=100% primeKhz=4320000/4320000 oemCapped=false thermal=NONE"
+        assertNull(SessionHints.extractOemCpuCap(uncapped))
+    }
 }

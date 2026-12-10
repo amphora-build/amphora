@@ -423,6 +423,11 @@
     <string name="log_read_error">E Cannot read log: %1$s</string>
     <string name="log_btn_report">Report</string>
     <string name="log_report_label">Diagnostic report</string>
+    <string name="log_export_failed">Failed to package diagnostics: %1$s</string>
+    <plurals name="log_bundle_attached_engine_logs">
+        <item quantity="one">Diagnostic bundle includes %1$d game engine log</item>
+        <item quantity="other">Diagnostic bundle includes %1$d game engine logs</item>
+    </plurals>
 
     <!-- System -->
     <string name="system_title">System</string>
@@ -702,4 +707,5 @@
     <string name="session_hint_oom">Android terminated the session due to memory pressure. Try lowering Display Resolution or Shader Cache Limit in Game Settings.</string>
     <string name="session_hint_vulkan">Vulkan initialization failed. Check that your GPU is supported, or try adjusting D3D12 Feature Level / switching to DX11.</string>
     <string name="session_hint_phantom_kill">If the game exited right after starting or after switching apps, Android may have killed Wine\'s child processes. On Android 14+, enable \"Disable child process restrictions\" in Developer Options and exempt Amphora from battery optimization.</string>
+    <string name="session_hint_cpu_cap">System power policy capped CPU speed (prime cluster %1$d%%, %2$s / %3$s GHz). Enable Performance mode for Amphora in your device\'s Game Assistant to speed up loading and frame rates.</string>
 </resources>

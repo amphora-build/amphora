@@ -7,6 +7,7 @@ import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.logs.DiagnosticBundle
 import build.amphora.sdk.logs.DiagnosticReport
 import build.amphora.sdk.logs.LogFile
 import build.amphora.sdk.session.SessionState
@@ -125,11 +126,7 @@ class LogViewModel(private val graph: AppGraph, val id: String) : ViewModel() {
                         tail
                     }
                 }
-            val device =
-                runCatching { graph.sdk.device() }.getOrNull()?.let { info ->
-                    val details = listOfNotNull(info.soc, info.gpu, "Android ${info.android}").joinToString(", ")
-                    "${info.manufacturer} ${info.model} ($details)"
-                } ?: "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+            val device = deviceSummary()
             val report =
                 withContext(Dispatchers.Default) {
                     DiagnosticReport.format(logText, recipeId = graph.sdk.recipe.id, deviceSummary = device)
@@ -137,6 +134,27 @@ class LogViewModel(private val graph: AppGraph, val id: String) : ViewModel() {
             onReady(report)
         }
     }
+
+    fun exportDiagnosticBundle(onReady: (DiagnosticBundle) -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val bundle =
+                    graph.sdk.logs.exportDiagnosticBundle(
+                        id = id,
+                        recipeId = graph.sdk.recipe.id,
+                        deviceSummary = deviceSummary(),
+                    )
+                onReady(bundle)
+            } catch (e: IOException) {
+                onError(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    private suspend fun deviceSummary(): String = runCatching { graph.sdk.device() }.getOrNull()?.let { info ->
+        val details = listOfNotNull(info.soc, info.gpu, "Android ${info.android}").joinToString(", ")
+        "${info.manufacturer} ${info.model} ($details)"
+    } ?: "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
 
     /** Null when the file has not changed since [previous]. */
     private suspend fun read(previous: LogText?): LogText? {

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -78,8 +79,10 @@ fun LogScreen(id: String, onBack: () -> Unit) {
     val live by model.live.collectAsStateWithLifecycle()
     val follow by model.follow.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.All) }
+    var exporting by remember { mutableStateOf(false) }
     val copy = rememberCopier()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val name = remember(id) { SessionName.parse(id) }
     val displayTitle = remember(name, games) { name.displayTitle(games) }
 
@@ -138,13 +141,40 @@ fun LogScreen(id: String, onBack: () -> Unit) {
             AmphoraButton(
                 stringResource(R.string.btn_share),
                 {
-                    share(context, graph.sdk.logs.shareUri(id), displayTitle) {
-                        graph.messages.show(it, Message.Tone.Error)
-                    }
+                    if (exporting) return@AmphoraButton
+                    exporting = true
+                    model.exportDiagnosticBundle(
+                        onReady = { bundle ->
+                            exporting = false
+                            val uri = bundle.shareUri ?: graph.sdk.logs.shareUri(id)
+                            val mime = if (bundle.shareUri != null) "application/zip" else "text/plain"
+                            if (bundle.attachedEngineLogs.isNotEmpty()) {
+                                graph.messages.show(
+                                    resources.getQuantityString(
+                                        R.plurals.log_bundle_attached_engine_logs,
+                                        bundle.attachedEngineLogs.size,
+                                        bundle.attachedEngineLogs.size,
+                                    ),
+                                    Message.Tone.Ok,
+                                )
+                            }
+                            share(context, uri, mime, displayTitle) {
+                                graph.messages.show(it, Message.Tone.Error)
+                            }
+                        },
+                        onError = { err ->
+                            exporting = false
+                            graph.messages.show(
+                                resources.getString(R.string.log_export_failed, err),
+                                Message.Tone.Error,
+                            )
+                        },
+                    )
                 },
                 kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
                 icon = Icons.Outlined.Share,
+                enabled = !exporting,
             )
         },
     ) {
@@ -256,12 +286,12 @@ private fun lineColor(kind: LineKind): Color {
     }
 }
 
-private fun share(context: Context, uri: android.net.Uri, title: String, onError: (String) -> Unit) {
+private fun share(context: Context, uri: android.net.Uri, mimeType: String, title: String, onError: (String) -> Unit) {
     val send =
         Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
+            .setType(mimeType)
             .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "amphora log: $title")
+            .putExtra(Intent.EXTRA_SUBJECT, "amphora diagnostics: $title")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(Intent.createChooser(send, context.getString(R.string.log_share_chooser)))

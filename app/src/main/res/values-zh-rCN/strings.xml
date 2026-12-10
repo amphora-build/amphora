@@ -403,6 +403,10 @@
     <string name="log_read_error">E 读不了日志：%1$s</string>
     <string name="log_btn_report">报告</string>
     <string name="log_report_label">诊断报告</string>
+    <string name="log_export_failed">打包诊断日志失败：%1$s</string>
+    <plurals name="log_bundle_attached_engine_logs">
+        <item quantity="other">诊断包已附带 %1$d 份游戏引擎日志</item>
+    </plurals>
 
     <!-- System -->
     <string name="system_title">系统</string>
@@ -670,4 +674,5 @@
     <string name="session_hint_oom">系统因内存不足结束了会话。可在游戏设置中适当降低分辨率或限制显存/缓存上限。</string>
     <string name="session_hint_vulkan">Vulkan 初始化失败。请确认当前 GPU 在支持范围内，或尝试调整 D3D12 特性级别 / 切换 DX11。</string>
     <string name="session_hint_phantom_kill">若游戏刚启动或切后台后突然退出，可能是系统子进程限制（Phantom Process）或省电策略查杀了 Wine 子进程。Android 14+ 可在「开发者选项」开启「停用子进程限制」，并将 Amphora 设为不受电池优化限制。</string>
+    <string name="session_hint_cpu_cap">检测到系统省电/温控策略限制了 CPU 频率上限（大核 %1$d%%，%2$s / %3$s GHz）。建议在设备自带「游戏助手」中为 Amphora 开启性能或狂暴模式，可明显加快加载并提升帧率。</string>
 </resources>

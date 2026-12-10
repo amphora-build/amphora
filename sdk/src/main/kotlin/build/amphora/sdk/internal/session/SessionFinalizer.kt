@@ -29,6 +29,7 @@ internal class SessionFinalizer(
         val sessionLog = SessionLog(logFile)
         sessionLog.line("session ended after ${seconds}s (pid ${record.pid} gone)")
         record.pacing?.let(sessionLog::line)
+        record.diagnostics.forEach(sessionLog::line)
         // Allow normal wineserver registry flush to finish, then sweep any hung children or zombie ghosts.
         sweepProcesses(finalizeDrainMs, sessionLog::line)
         val problem = detectProblem(record.pid, logFile, sessionLog::line)

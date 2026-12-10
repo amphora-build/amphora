@@ -90,6 +90,7 @@ class SessionFinalizerTest {
         val endedIdx = log.indexOfFirst { it == "amphora: session ended after 15s (pid 4242 gone)" }
         assertTrue("end marker logged", endedIdx >= 0)
         assertEquals("amphora: $PACING", log[endedIdx + 1])
+        assertEquals("amphora: $DIAG_CAP", log[endedIdx + 2])
     }
 
     @Test
@@ -340,6 +341,7 @@ class SessionFinalizerTest {
         phase = SessionPhase.Running,
         desktop = desktop,
         pacing = PACING,
+        diagnostics = listOf(DIAG_CAP),
     )
 
     private fun uploadRequest(spec: SessionSpec): ShaderCacheSync.UploadRequest = ShaderCacheSync.UploadRequest(
@@ -364,5 +366,7 @@ class SessionFinalizerTest {
         const val PACING =
             "pacing frames=1500 windowS=25.0 avgFps=60.0 low1Fps=52.1 p50Ms=16.67 p95Ms=17.10 p99Ms=19.20 " +
                 "jitterP95Ms=0.80 avgWatts=na powerSamples=0 onAc=true tempStartC=33.0 tempEndC=35.5"
+        const val DIAG_CAP =
+            "cpu-cap-summary: policy6=1958/4320MHz(45%) prime=45% primeKhz=1958400/4320000 oemCapped=true thermal=NONE"
     }
 }

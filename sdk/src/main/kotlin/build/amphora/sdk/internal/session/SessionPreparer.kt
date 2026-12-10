@@ -52,6 +52,7 @@ internal class SessionPreparer(
         extras: LaunchExtras = LaunchExtras.Empty,
         onStep: (LaunchStep) -> Unit = {},
     ): Plan {
+        val prepStartNs = System.nanoTime()
         val installed =
             installedRuntime()
                 ?: throw IOException(context.sdkString(R.string.amphora_err_runtime_removed, "Runtime was removed"))
@@ -60,6 +61,7 @@ internal class SessionPreparer(
         val spec = plan.spec
         val game = (target as? LaunchTarget.Play)?.game
         logs.prune(LogStore.KEEP - 1)
+        val prefixStartNs = System.nanoTime()
         prefixes.prepare(
             id = game?.prefixId ?: Game.DEFAULT_PREFIX,
             runtime = installed,
@@ -74,6 +76,7 @@ internal class SessionPreparer(
                 },
             )
         }
+        val prefixMs = ((System.nanoTime() - prefixStartNs) / 1_000_000L).coerceAtLeast(0L)
         val (finalSpec, finalWarnings) =
             withContext(io) {
                 paths.home.mkdirs()
@@ -82,7 +85,15 @@ internal class SessionPreparer(
                 planner.prepareCacheDir(plan, game?.prefixId ?: Game.DEFAULT_PREFIX)
                 val shaderPrep = game?.let { shaders.beforeLaunch(plan, installed, it) { onStep(LaunchStep.Shaders) } }
                 ensureActive()
-                val finalSpec = shaderPrep?.spec ?: spec
+                val prepMs = ((System.nanoTime() - prepStartNs) / 1_000_000L).coerceAtLeast(0L)
+                val prepTimings =
+                    PrepTimings(
+                        prepMs = prepMs,
+                        prefixMs = prefixMs,
+                        shaderSyncMs = shaderPrep?.sync?.durationMs ?: 0L,
+                        fossilizeMs = shaderPrep?.replay?.durationMs ?: 0L,
+                    )
+                val finalSpec = (shaderPrep?.spec ?: spec).copy(prepTimings = prepTimings)
                 val regWarnings = WineRegistry.applyLaunchEntries(File(finalSpec.prefixDir), plan.registryEntries)
                 val (iniApplied, iniWarnings) =
                     if (game != null && plan.iniPatches.isNotEmpty()) {
@@ -102,6 +113,9 @@ internal class SessionPreparer(
                         if (iniApplied > 0) add("iniPatches=$iniApplied")
                     }
                     log.line("fix-actions: ${parts.joinToString(", ")}")
+                }
+                if (game != null) {
+                    log.line(SessionDiagnostics.measureCacheSummary(plan.cacheDir, game.exeDirectory).toLogLine())
                 }
                 shaderPrep?.sync?.let { s ->
                     log.line(

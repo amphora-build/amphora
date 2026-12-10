@@ -76,4 +76,34 @@ class SessionProblemDetectorTest {
         """.trimIndent()
         assertEquals(SessionProblem.MissingMono, SessionProblemDetector.detectFromLog(log))
     }
+
+    @Test
+    fun `formats ApplicationExitInfo metadata and flags notable non-fatal OS kills`() {
+        assertEquals(
+            "pid 4242, pss=4508MiB, rss=4600MiB, status=9, desc=lmkd",
+            SessionProblemDetector.formatExitDetail(
+                pid = 4242,
+                pssKb = 4508L * 1024L,
+                rssKb = 4600L * 1024L,
+                status = 9,
+                description = "lmkd",
+            ),
+        )
+        assertEquals(
+            "pid 4242",
+            SessionProblemDetector.formatExitDetail(pid = 4242, pssKb = 0L, rssKb = 0L, status = 0, description = null),
+        )
+        assertEquals(
+            true,
+            SessionProblemDetector.isNotableNonFatalExit(ApplicationExitInfo.REASON_SIGNALED, "phantom process"),
+        )
+        assertEquals(
+            false,
+            SessionProblemDetector.isNotableNonFatalExit(ApplicationExitInfo.REASON_SIGNALED, null),
+        )
+        assertEquals(
+            false,
+            SessionProblemDetector.isNotableNonFatalExit(ApplicationExitInfo.REASON_EXIT_SELF, "normal"),
+        )
+    }
 }

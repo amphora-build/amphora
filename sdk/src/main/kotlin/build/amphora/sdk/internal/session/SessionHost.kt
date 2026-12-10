@@ -211,6 +211,8 @@ internal object SessionHost : WindowTree.Events {
 
     @SuppressLint("StaticFieldLeak")
     private var perf: SessionPerformance? = null
+    private var diagnostics: SessionDiagnostics? = null
+    private var diagnosticsJob: Job? = null
 
     // Lent by the activity between attach() and detach().
     @SuppressLint("StaticFieldLeak")
@@ -276,6 +278,14 @@ internal object SessionHost : WindowTree.Events {
         pacing.recordPresents(presentDrainBuf, drained)
         if (appContentReady && !contentFrameSeen) {
             contentFrameSeen = true
+            val first3d = diagnostics?.timeline?.markFirst3d() == true
+            if (first3d && _ui.value?.stage == Stage.Running) {
+                val diag = diagnostics
+                if (diag != null) {
+                    val thermal = perf?.thermalStatus ?: 0
+                    scope.launch(Dispatchers.IO) { diag.onBootMilestone(thermal, hasFirst3d = true) }
+                }
+            }
             if (desktopSize != null && _ui.value?.stage?.booting == true) {
                 scheduleContentReveal(CONTENT_SETTLE_GDI_MS)
             }
@@ -431,6 +441,11 @@ internal object SessionHost : WindowTree.Events {
         contentSettleJob = null
         startedAt = System.currentTimeMillis()
         val log = SessionLog(File(spec.logFile)).also { this.log = it }
+        val timeline = BootTimeline(spec.prepTimings).apply { markBegin() }
+        val diag = SessionDiagnostics(hostPackage = app.packageName, log = log::line, timeline = timeline)
+        diagnostics = diag
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
         SessionService.start(app)
         audio = SessionAudio(app, log::line).also { it.acquire() }
         network = SessionNetwork(app, SessionNetwork.resolvFile(File(spec.prefixDir)), log::line).also { it.start() }
@@ -503,6 +518,7 @@ internal object SessionHost : WindowTree.Events {
             } catch (e: SecurityException) {
                 return@launch fail(strings.getString(R.string.amphora_err_load_driver, e.message ?: ""), e)
             }
+            timeline.markDriverLoaded()
             val tree =
                 WindowTree(
                     context.applicationContext,
@@ -533,6 +549,7 @@ internal object SessionHost : WindowTree.Events {
                     log = log::line,
                     onThermalChanged = { status -> _ui.update { it?.copy(thermalStatus = status) } },
                 ).also { it.start() }
+            startDiagnostics(diag)
             gamepad =
                 SessionGamepad(
                     context = app,
@@ -577,6 +594,7 @@ internal object SessionHost : WindowTree.Events {
                 return@launch
             }
             log.line("wine started")
+            timeline.markWineStarted()
             if (_ui.value?.stage == Stage.Launch) stage(Stage.Desktop)
             val code = withContext(Dispatchers.IO) { process.waitFor() }
             onWineExited(code)
@@ -628,6 +646,7 @@ internal object SessionHost : WindowTree.Events {
 
     override fun onDesktopSized(width: Int, height: Int) {
         desktopSize = "${width}x$height"
+        diagnostics?.timeline?.markDesktop()
         if (phase == SessionPhase.Starting) phase = SessionPhase.Running
         log?.line("desktop ${width}x$height")
         val waitForGame = spec?.gameId != null && !appContentReady
@@ -664,6 +683,7 @@ internal object SessionHost : WindowTree.Events {
     override fun onAppContentReady() {
         if (appContentReady) return
         appContentReady = true
+        diagnostics?.timeline?.markAppWindow()
         bootRevealJob?.cancel()
         bootRevealJob = null
         log?.line("app window ready")
@@ -701,6 +721,12 @@ internal object SessionHost : WindowTree.Events {
         }
         if (_ui.value?.stage == Stage.Running) {
             perf?.setPlaying()
+            val diag = diagnostics
+            if (diag != null && diag.timeline.markRunning()) {
+                val thermal = perf?.thermalStatus ?: 0
+                val hasFirst3d = contentFrameSeen
+                scope.launch(Dispatchers.IO) { diag.onBootMilestone(thermal, hasFirst3d = hasFirst3d) }
+            }
         }
     }
 
@@ -720,6 +746,14 @@ internal object SessionHost : WindowTree.Events {
         if (!appContentReady) return
         if (!contentFrameSeen) {
             contentFrameSeen = true
+            val first3d = diagnostics?.timeline?.markFirst3d() == true
+            if (first3d && _ui.value?.stage == Stage.Running) {
+                val diag = diagnostics
+                if (diag != null) {
+                    val thermal = perf?.thermalStatus ?: 0
+                    scope.launch(Dispatchers.IO) { diag.onBootMilestone(thermal, hasFirst3d = true) }
+                }
+            }
             if (desktopSize != null && _ui.value?.stage?.booting == true) {
                 scheduleContentReveal(CONTENT_SETTLE_GDI_MS)
             }
@@ -1008,6 +1042,8 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
         perf?.close()
         perf = null
         clipboard?.stop()
@@ -1043,6 +1079,8 @@ internal object SessionHost : WindowTree.Events {
         heartbeat = null
         pacingJob?.cancel()
         pacingJob = null
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
         perf?.close()
         perf = null
         clipboard?.stop()
@@ -1082,8 +1120,25 @@ internal object SessionHost : WindowTree.Events {
                 phase,
                 desktopSize,
                 pacing = pacingSummaryLine(),
+                diagnostics = diagnostics?.summaryLines().orEmpty(),
             )
         return scope.launch(writer) { records.write(record) }
+    }
+
+    /** Samples CPU frequency caps, memory/IO peaks, and hot threads off the main thread every 10 s. */
+    private fun startDiagnostics(diag: SessionDiagnostics) {
+        diagnosticsJob?.cancel()
+        diagnosticsJob =
+            scope.launch(Dispatchers.IO) {
+                diag.sampleStart(perf?.thermalStatus ?: 0)
+                while (isActive) {
+                    delay(DIAGNOSTICS_POLL_MS)
+                    if (suspendedPids.isNotEmpty()) continue
+                    diag.samplePeriodic(perf?.thermalStatus ?: 0)
+                    perf?.pollHeadroom()
+                    withContext(Dispatchers.Main) { writeRecord() }
+                }
+            }
     }
 
     private const val IPC_SOCKET_ENV = "WINE_ANDROID_SOCKET"
@@ -1106,4 +1161,5 @@ internal object SessionHost : WindowTree.Events {
     private const val BACKGROUND_PAUSE_DELAY_MS = 1_500L
     private const val PACING_ACTIVE_NS = 1_000_000_000L
     private const val PACING_BATTERY_NS = 2_000_000_000L
+    private const val DIAGNOSTICS_POLL_MS = 10_000L
 }

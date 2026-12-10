@@ -173,23 +173,30 @@ fun EndedSessionBanner(
     val graph = LocalAppGraph.current
     val now by rememberNow(periodMillis = 30_000)
     val problem = session.problem
-    val missingDll by produceState<String?>(initialValue = null, session.id, problem) {
+    val logHints by produceState<Pair<String?, CpuCapHint?>>(initialValue = null to null, session.id, problem) {
+        val needMissingDll = problem == SessionProblem.MissingDll
+        val needCpuCap = problem == null && session.reachedDesktop
         value =
-            if (problem == SessionProblem.MissingDll) {
-                runCatching { graph.sdk.logs.tail(session.id) }
-                    .getOrNull()
-                    ?.joinToString("\n")
-                    ?.let(SessionHints::extractMissingDll)
+            if (needMissingDll || needCpuCap) {
+                val tailText =
+                    runCatching { graph.sdk.logs.tail(session.id) }
+                        .getOrNull()
+                        ?.joinToString("\n")
+                val dll = if (needMissingDll && tailText != null) SessionHints.extractMissingDll(tailText) else null
+                val cap = if (needCpuCap && tailText != null) SessionHints.extractOemCpuCap(tailText) else null
+                dll to cap
             } else {
-                null
+                null to null
             }
     }
+    val missingDll = logHints.first
+    val cpuCapHint = logHints.second
     val libraryGames by graph.sdk.library.games.collectAsStateWithLifecycle()
     val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
     val targetGame = session.gameId?.let { gid -> libraryGames?.firstOrNull { it.id == gid } }
     val matchedRedist =
         if (problem == SessionProblem.MissingDll && missingDll != null && targetGame != null) {
-            RedistCatalog.matchDll(missingDll!!, targetGame.arch)
+            RedistCatalog.matchDll(missingDll, targetGame.arch)
         } else {
             null
         }
@@ -269,7 +276,7 @@ fun EndedSessionBanner(
         val hintText =
             when {
                 problem == SessionProblem.MissingDll && missingDll != null ->
-                    stringResource(R.string.session_hint_missing_dll_named, missingDll!!)
+                    stringResource(R.string.session_hint_missing_dll_named, missingDll)
                 problem == SessionProblem.MissingDll ->
                     stringResource(R.string.session_hint_missing_dll)
                 problem == SessionProblem.OutOfMemory ->
@@ -278,6 +285,13 @@ fun EndedSessionBanner(
                     stringResource(R.string.session_hint_vulkan)
                 !session.reachedDesktop && problem == null ->
                     stringResource(R.string.session_hint_phantom_kill)
+                cpuCapHint != null ->
+                    stringResource(
+                        R.string.session_hint_cpu_cap,
+                        cpuCapHint.primePercent,
+                        cpuCapHint.scalingGhz,
+                        cpuCapHint.maxGhz,
+                    )
                 else -> null
             }
         if (hintText != null) {

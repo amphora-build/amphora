@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
+import build.amphora.sdk.internal.logs.DiagnosticBundleBuilder
 import build.amphora.sdk.internal.logs.LogFileProvider
 import java.io.File
 import java.io.IOException
@@ -19,6 +20,19 @@ public data class LogFile(
     val file: File,
     val bytes: Long,
     val modifiedAt: Long,
+)
+
+/**
+ * A self-contained diagnostic zip archive for a single session, containing the formatted
+ * Markdown report, session log, and any recently-modified engine logs (Unity `Player.log`,
+ * Unreal `Saved/Logs/<name>.log`, etc., capped and redacted; never includes save files).
+ */
+public data class DiagnosticBundle(
+    val file: File,
+    /** Content URI served by Amphora's FileProvider for `ACTION_SEND`, or null without a Context. */
+    val shareUri: Uri?,
+    /** Archive entry names of any attached game engine logs. */
+    val attachedEngineLogs: List<String>,
 )
 
 /** One log per session: Wine's output plus `amphora:` lines from the SDK. */
@@ -45,6 +59,34 @@ public class LogStore internal constructor(
     public fun shareUri(id: String): Uri {
         val ctx = requireNotNull(context)
         return FileProvider.getUriForFile(ctx, LogFileProvider.authority(ctx.packageName), file(id))
+    }
+
+    /**
+     * Builds a diagnostic zip archive (`report.md`, `session.log`, and any recently-modified
+     * allowlisted game engine logs capped at 256 KiB each) ready for sharing via `ACTION_SEND`.
+     */
+    public suspend fun exportDiagnosticBundle(
+        id: String,
+        recipeId: String? = null,
+        deviceSummary: String? = null,
+    ): DiagnosticBundle = withContext(io) {
+        val built =
+            DiagnosticBundleBuilder.build(
+                sessionId = id,
+                logFile = file(id),
+                paths = paths,
+                recipeId = recipeId,
+                deviceSummary = deviceSummary,
+            )
+        val uri =
+            context?.let { ctx ->
+                FileProvider.getUriForFile(ctx, LogFileProvider.authority(ctx.packageName), built.zipFile)
+            }
+        DiagnosticBundle(
+            file = built.zipFile,
+            shareUri = uri,
+            attachedEngineLogs = built.attachedEngineLogs,
+        )
     }
 
     /** The last [maxLines] lines, reading at most [maxBytes] from the end. */
