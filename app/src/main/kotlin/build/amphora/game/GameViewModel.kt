@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.discovery.HideReason
 import build.amphora.plugin.SourceGame
 import build.amphora.plugin.SyncDirection
 import build.amphora.plugin.SyncResolution
@@ -429,7 +430,8 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
      * plugin is told to forget the install.
      */
     fun remove() {
-        val title = (game.value as? GameLookup.Found)?.game?.title.orEmpty()
+        val current = (game.value as? GameLookup.Found)?.game
+        val title = current?.title.orEmpty()
         val plugins = graph.plugins
         graph.scope.launch {
             val managed = plugins.managedGames.value[id] != null
@@ -438,7 +440,12 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 error != null ->
                     graph.messages.show(graph.string(R.string.msg_game_remove_failed, error), Message.Tone.Error)
                 managed -> graph.messages.show(graph.string(R.string.msg_game_uninstalled, title), Message.Tone.Ok)
-                else -> graph.messages.show(graph.string(R.string.msg_game_removed, title), Message.Tone.Ok)
+                else -> {
+                    if (current != null) {
+                        graph.discovery.hideExe(java.io.File(current.exePath), title, HideReason.RemovedGame)
+                    }
+                    graph.messages.show(graph.string(R.string.msg_game_removed, title), Message.Tone.Ok)
+                }
             }
         }
     }

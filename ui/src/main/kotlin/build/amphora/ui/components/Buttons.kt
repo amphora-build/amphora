@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ public fun AmphoraButton(
     size: ButtonSize = ButtonSize.Regular,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    badge: Int = 0,
 ) {
     val colors = build.amphora.ui.theme.Amphora.colors
     val view = LocalView.current
@@ -88,13 +90,13 @@ public fun AmphoraButton(
         when (size) {
             ButtonSize.Large -> PaddingValues(horizontal = 24.dp, vertical = 14.dp)
             ButtonSize.Regular -> PaddingValues(horizontal = 18.dp, vertical = 11.dp)
-            ButtonSize.Compact -> PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ButtonSize.Compact -> PaddingValues(horizontal = 12.dp, vertical = 7.dp)
         }
     val minHeight =
         when (size) {
             ButtonSize.Large -> 54.dp
             ButtonSize.Regular -> 44.dp
-            ButtonSize.Compact -> 32.dp
+            ButtonSize.Compact -> 36.dp
         }
     val iconSize =
         when (size) {
@@ -155,6 +157,25 @@ public fun AmphoraButton(
             style = textStyle,
             maxLines = 1,
         )
+        if (badge > 0) {
+            val badgeBg = if (kind == ButtonKind.Primary) colors.onAccent.copy(alpha = 0.22f) else colors.accent
+            val badgeFg = colors.onAccent
+            Box(
+                Modifier
+                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (enabled) badgeBg else colors.textFaint.copy(alpha = 0.35f))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (badge > 99) "99+" else badge.toString(),
+                    style = build.amphora.ui.theme.Amphora.type.monoSmall,
+                    color = if (enabled) badgeFg else colors.textFaint,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -192,7 +213,7 @@ public fun IconAction(
         Box(
             modifier =
             Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .alpha(if (enabled) 1f else 0.45f)
                 .clip(shape)
                 .border(

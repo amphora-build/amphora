@@ -27,7 +27,7 @@
 | 类别 | `:ui` 组件 | 规范 |
 |---|---|---|
 | **输入与搜索** | `TextInput`、`SearchField`、`Modifier.clearFocusOnKeyboardDismiss()` | **严禁在 `:app` 里直接写裸 `BasicTextField`**。所有搜索栏统一用 `SearchField`，所有文本输入必须带 `clearFocusOnKeyboardDismiss()` |
-| **按钮与操作** | `AmphoraButton`（`Primary` / `Secondary` / `Ghost` / `Danger`）、`IconAction` | 顶栏图标操作一律用 `IconAction`，避免手搓不同尺寸的 `IconButton` |
+| **按钮与操作** | `AmphoraButton`（`Primary` / `Secondary` / `Ghost` / `Danger`，支持可选 `badge` 角标，`Compact` 高 `36dp`）、`IconAction`（外框 `36dp` / 触控 `48dp`） | 顶栏图标操作一律用 `IconAction`（与同行 `Compact` 按钮 `36dp` 视觉齐平），避免手搓不同尺寸的 `IconButton` |
 | **切换与筛选** | `Segmented`（2–4 项同级互斥切换，内置弹簧滑块）、`Chip`（横向多选/频道/开关）、`AmphoraSwitch` | `Segmented` 只用于 2–4 项固定维度（如排序、配置档位），**禁止用来承接可扩展的动态列表（如插件来源）**；占满一整行的页签 / 档位传 `stretch = true` 均分，不要只给容器 `fillMaxWidth` 而让选项挤在左侧 |
 | **容器与列表** | `Backdrop`、`Panel`、`SectionHeader`、`ListRow`、`Hairline`、`EmptyState`、`AmphoraSideSheet` | 列表区块标题统一 `SectionHeader`；辅助预览/操作用 `AmphoraSideSheet` |
 | **封面与状态** | `GameCover(aspectRatio = ...)`、`GameCoverBackdrop`、`StatusPill`、`StatusDot`、`Tag`、`ProgressTrack`、`Readout`、`KeyValueRow` | 竖版游戏库卡片默认 `3f / 4f`，商店来源卡片按 Steam 头图原比例 `460f / 215f`，不裁掉 Logo；禁止在 `:app` 复制 `GameCover` 占位/暗角实现。`Readout` 标签用原大小写（`Wine`、`GPU`），宽面板里的 `KeyValueRow` 传 `labelWidth` 让值紧跟键名，不推到屏幕另一侧 |

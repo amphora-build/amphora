@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -52,12 +53,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.discovery.DiscoveredGroup
+import build.amphora.files.StorageRoots
+import build.amphora.game.GameExeScanner
 import build.amphora.game.LaunchOptionsSheet
 import build.amphora.plugins.DownloadsSideSheet
 import build.amphora.plugins.DownloadsSummaryBar
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.retryInstall
 import build.amphora.sdk.engine.RuntimeState
+import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
@@ -79,6 +84,8 @@ import build.amphora.ui.components.CoverBadge
 import build.amphora.ui.components.CoverCard
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.GameCover
+import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.IconTile
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SectionHeader
@@ -87,6 +94,8 @@ import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
+import java.io.File
+import kotlinx.coroutines.launch
 
 private val QUICK_START_TOOLS = listOf(BuiltinTool.Minesweeper, BuiltinTool.Console)
 
@@ -131,7 +140,10 @@ fun LibraryScreen(
         }
     }
     val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
+    val discovery by graph.discovery.snapshot.collectAsStateWithLifecycle()
+    val lastOneShot by graph.launcher.lastOneShot.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -145,6 +157,7 @@ fun LibraryScreen(
     LifecycleResumeEffect(model, context) {
         model.refresh()
         hasStorageAccess = StorageAccess.granted()
+        graph.discovery.refreshIfStale()
         onPauseOrDispose {}
     }
     val gate = rememberLaunchGate()
@@ -213,6 +226,7 @@ fun LibraryScreen(
                     games = games,
                     totalCount = allGames?.size ?: 0,
                     hiddenCount = ui.hiddenCount,
+                    newDiscoveryCount = discovery.unseenCount,
                     query = ui.query,
                     onQuery = model::setQuery,
                     onAddGame = onAddGame,
@@ -348,21 +362,113 @@ fun LibraryScreen(
                         SectionHeader(stringResource(R.string.library_section_games), Modifier.padding(top = 4.dp))
                     }
                     item(key = "games-empty", contentType = "empty") {
-                        Panel(Modifier.fillMaxWidth()) {
-                            EmptyState(
-                                icon = Icons.Outlined.SportsEsports,
-                                title = stringResource(R.string.library_empty_title),
-                                detail = stringResource(R.string.library_empty_detail),
-                                action = {
-                                    EmptyLibraryActions(onOpenStore = onOpenStore, onAddGame = onAddGame)
-                                },
-                            )
+                        when {
+                            !hasStorageAccess && allGames.orEmpty().isEmpty() ->
+                                Callout(
+                                    title = stringResource(R.string.import_access_title),
+                                    tone = Tone.Info,
+                                    icon = Icons.Outlined.Key,
+                                    detail = stringResource(R.string.import_access_detail),
+                                    actions = {
+                                        AmphoraButton(
+                                            stringResource(R.string.btn_grant_access),
+                                            onClick = { StorageAccess.request(context) },
+                                            kind = ButtonKind.Primary,
+                                            icon = Icons.Outlined.Key,
+                                        )
+                                        AmphoraButton(
+                                            stringResource(R.string.library_browse_store),
+                                            onClick = onOpenStore,
+                                            kind = ButtonKind.Secondary,
+                                            icon = Icons.Outlined.Storefront,
+                                        )
+                                        AmphoraButton(
+                                            stringResource(R.string.library_add_local),
+                                            onClick = onAddGame,
+                                            kind = ButtonKind.Ghost,
+                                            icon = Icons.Outlined.Folder,
+                                        )
+                                    },
+                                )
+                            discovery.games.isNotEmpty() && allGames.orEmpty().isEmpty() ->
+                                EmptyDiscoveryPanel(
+                                    groups = discovery.games,
+                                    onAddOne = { group ->
+                                        scope.launch {
+                                            when (
+                                                val res = graph.sdk.library.add(
+                                                    group.primaryExe.file,
+                                                    title = group.title,
+                                                )
+                                            ) {
+                                                is AddResult.Added -> {
+                                                    graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
+                                                    graph.messages.show(
+                                                        graph.string(R.string.msg_game_added, res.game.title),
+                                                        Message.Tone.Ok,
+                                                    )
+                                                }
+                                                is AddResult.AlreadyAdded -> Unit
+                                                is AddResult.Rejected ->
+                                                    graph.messages.show(
+                                                        graph.string(R.string.msg_game_rejected, res.reason),
+                                                        Message.Tone.Warn,
+                                                    )
+                                            }
+                                        }
+                                    },
+                                    onAddAll = {
+                                        scope.launch {
+                                            var count = 0
+                                            for (group in discovery.games) {
+                                                if (graph.sdk.library.add(
+                                                        group.primaryExe.file,
+                                                        title = group.title,
+                                                    ) is AddResult.Added
+                                                ) {
+                                                    graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
+                                                    count++
+                                                }
+                                            }
+                                            if (count > 0) {
+                                                graph.messages.show(
+                                                    graph.plural(R.plurals.import_msg_added_all, count, count),
+                                                    Message.Tone.Ok,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onOpenImport = onAddGame,
+                                    onOpenStore = onOpenStore,
+                                )
+                            else ->
+                                Panel(Modifier.fillMaxWidth()) {
+                                    EmptyState(
+                                        icon = Icons.Outlined.SportsEsports,
+                                        title = stringResource(R.string.library_empty_title),
+                                        detail = stringResource(R.string.library_empty_detail),
+                                        action = {
+                                            EmptyLibraryActions(onOpenStore = onOpenStore, onAddGame = onAddGame)
+                                        },
+                                    )
+                                }
                         }
                     }
                 }
                 else -> {
                     val spotlight = ui.hero ?: games.first()
                     val spotlightArtwork = if (hero?.id == spotlight.id) heroArtwork ?: GameArtwork() else GameArtwork()
+                    val spotlightEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id }
+                    val promo =
+                        lastOneShot?.takeIf { p ->
+                            spotlightEnded != null &&
+                                spotlightEnded.seconds >= 60L &&
+                                p.sessionId == spotlightEnded.id &&
+                                p.gameId == spotlight.id &&
+                                !managedGames.containsKey(spotlight.id) &&
+                                runCatching { p.exe.canonicalPath }.getOrElse { p.exe.absolutePath } !=
+                                runCatching { File(spotlight.exePath).canonicalPath }.getOrElse { spotlight.exePath }
+                        }
                     item(key = "spotlight", contentType = "hero") {
                         SpotlightBanner(
                             game = spotlight,
@@ -374,8 +480,45 @@ fun LibraryScreen(
                             onOpen = { onOpenGame(spotlight.id) },
                             onPlay = { origin -> gate.request(LaunchTarget.Play(spotlight), origin) },
                             onResume = model::resume,
-                            justEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id },
+                            justEnded = spotlightEnded,
                             onOpenLog = onOpenLog,
+                            promoteExeName = promo?.exe?.name,
+                            onPromoteExe = promo?.let { targetPromo ->
+                                {
+                                    val prevExe = File(spotlight.exePath)
+                                    val prevRoot = spotlight.rootPath?.let(::File)
+                                    scope.launch {
+                                        val err = graph.sdk.library.setExecutable(spotlight.id, targetPromo.exe)
+                                        if (err != null) {
+                                            graph.messages.show(
+                                                graph.string(R.string.launch_options_msg_switch_failed, err),
+                                                Message.Tone.Error,
+                                            )
+                                        } else {
+                                            graph.launcher.clearOneShotPromotion(targetPromo.sessionId)
+                                            GameExeScanner.invalidate(spotlight.directory)
+                                            graph.messages.show(
+                                                text = graph.string(
+                                                    R.string.launch_options_msg_switched,
+                                                    targetPromo.exe.name,
+                                                ),
+                                                tone = Message.Tone.Ok,
+                                                actionLabel = graph.string(R.string.btn_undo),
+                                                onAction = {
+                                                    graph.scope.launch {
+                                                        graph.sdk.library.setExecutable(
+                                                            spotlight.id,
+                                                            prevExe,
+                                                            prevRoot,
+                                                        )
+                                                        GameExeScanner.invalidate(spotlight.directory)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                             height = stageHeight,
                             onMore = { openQuick(spotlight) },
                         )
@@ -512,6 +655,7 @@ private fun LibraryHeader(
     games: List<Game>?,
     totalCount: Int,
     hiddenCount: Int,
+    newDiscoveryCount: Int,
     query: String,
     onQuery: (String) -> Unit,
     onAddGame: () -> Unit,
@@ -581,9 +725,99 @@ private fun LibraryHeader(
                 onAddGame,
                 kind = ButtonKind.Secondary,
                 icon = Icons.Outlined.Add,
+                badge = newDiscoveryCount,
             )
         }
         if (showSearch && compact) search(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun EmptyDiscoveryPanel(
+    groups: List<DiscoveredGroup>,
+    onAddOne: (DiscoveredGroup) -> Unit,
+    onAddAll: () -> Unit,
+    onOpenImport: () -> Unit,
+    onOpenStore: () -> Unit,
+) {
+    val graph = LocalAppGraph.current
+    val context = LocalContext.current
+    val colors = Amphora.colors
+    val storageRoots = remember(context) { StorageRoots.list(context, graph.sdk.sideloadDir) }
+    Panel(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                pluralStringResource(R.plurals.library_empty_found_title, groups.size, groups.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                modifier = Modifier.weight(1f),
+            )
+            AmphoraButton(
+                stringResource(R.string.import_btn_add_all, groups.size),
+                onClick = onAddAll,
+                kind = ButtonKind.Primary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Add,
+            )
+        }
+        groups.take(5).forEachIndexed { idx, group ->
+            if (idx > 0) Hairline()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                IconTile(Icons.Outlined.SportsEsports, tint = colors.accent)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        group.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        graph.discovery.friendlyPath(group.rootDir.path, storageRoots),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                AmphoraButton(
+                    stringResource(R.string.btn_add),
+                    onClick = { onAddOne(group) },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Add,
+                )
+            }
+        }
+        Hairline()
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AmphoraButton(
+                stringResource(R.string.library_empty_view_all_folders),
+                onClick = onOpenImport,
+                kind = ButtonKind.Ghost,
+                size = ButtonSize.Compact,
+                icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            )
+            AmphoraButton(
+                stringResource(R.string.library_browse_store),
+                onClick = onOpenStore,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Storefront,
+            )
+        }
     }
 }
 

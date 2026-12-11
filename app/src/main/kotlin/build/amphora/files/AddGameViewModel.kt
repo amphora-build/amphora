@@ -44,7 +44,7 @@ sealed interface Browse {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AddGameViewModel(private val graph: AppGraph) : ViewModel() {
+class AddGameViewModel(private val graph: AppGraph, private val initialDirPath: String? = null) : ViewModel() {
     private val _access = MutableStateFlow(StorageAccess.granted())
     val access: StateFlow<Boolean> = _access.asStateFlow()
 
@@ -99,22 +99,21 @@ class AddGameViewModel(private val graph: AppGraph) : ViewModel() {
         reloads.value++
     }
 
-    fun add(exe: File, customTitle: String? = null) {
+    fun add(exe: File, customTitle: String? = null, onOpenGame: ((String) -> Unit)? = null) {
         if (_adding.value != null) return
         _adding.value = exe
         viewModelScope.launch {
             try {
-                when (val result = graph.sdk.library.add(exe)) {
+                val desired = customTitle?.trim()?.takeIf { it.isNotEmpty() }
+                when (val result = graph.sdk.library.add(exe, title = desired)) {
                     is AddResult.Added -> {
-                        val desired = customTitle?.trim().orEmpty()
-                        val finalTitle =
-                            if (desired.isNotEmpty() && desired != result.game.title) {
-                                val renameErr = graph.sdk.library.rename(result.game.id, desired)
-                                if (renameErr == null) desired else result.game.title
-                            } else {
-                                result.game.title
-                            }
-                        graph.messages.show(graph.string(R.string.msg_game_added, finalTitle), Message.Tone.Ok)
+                        graph.discovery.onExeExplicitlyAdded(exe)
+                        graph.messages.show(
+                            text = graph.string(R.string.msg_game_added, result.game.title),
+                            tone = Message.Tone.Ok,
+                            actionLabel = if (onOpenGame != null) graph.string(R.string.btn_open) else null,
+                            onAction = onOpenGame?.let { cb -> { cb(result.game.id) } },
+                        )
                         _added.send(result.game.id)
                     }
                     is AddResult.AlreadyAdded -> {
@@ -150,9 +149,11 @@ class AddGameViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    /** Where the browser was last, if still there; else the first root that can be read. */
+    /** Where the browser starts: explicit [initialDirPath], last browse dir, or first readable root. */
     private fun startDir(): File {
         val roots = _roots.value
+        val explicit = initialDirPath?.let(::File)
+        if (explicit != null && explicit.isDirectory && StorageRoot.of(roots, explicit) != null) return explicit
         val remembered = graph.prefs.browseDir?.let(::File)
         if (remembered != null && remembered.isDirectory && StorageRoot.of(roots, remembered) != null) return remembered
         val preferred =

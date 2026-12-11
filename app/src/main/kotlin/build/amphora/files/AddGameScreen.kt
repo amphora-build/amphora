@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -58,15 +59,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.game.ExeRole
+import build.amphora.game.GameExeScanner
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.library.PeArch
 import build.amphora.shell.FixedScreen
-import build.amphora.shell.TextPromptDialog
 import build.amphora.shell.adbPath
 import build.amphora.shell.rememberCopier
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Callout
 import build.amphora.ui.components.Chip
 import build.amphora.ui.components.CodeWell
@@ -87,13 +90,23 @@ import build.amphora.ui.theme.MonoFamily
 import java.io.File
 
 /**
- * Picks a game's executable. The file stays where it is: the library keeps
- * its path and fingerprint, and the session maps its folder as D:.
+ * Single-level folder browser with two modes:
+ * - Default (`pickFolder = false`): browse and add `.exe` files directly (no rename popup).
+ * - Picker (`pickFolder = true`): choose a folder to pin in `ImportScreen`'s Folders tab.
  */
 @Composable
-fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
+fun AddGameScreen(
+    onBack: () -> Unit,
+    onAdded: (String) -> Unit,
+    initialDir: String? = null,
+    pickFolder: Boolean = false,
+    onPickFolder: ((File) -> Unit)? = null,
+) {
     val graph = LocalAppGraph.current
-    val model = viewModel { AddGameViewModel(graph) }
+    val model =
+        viewModel(key = "browse:${initialDir.orEmpty()}:$pickFolder") {
+            AddGameViewModel(graph, initialDirPath = initialDir)
+        }
     val dir by model.dir.collectAsStateWithLifecycle()
     val roots by model.roots.collectAsStateWithLifecycle()
     val browse by model.browse.collectAsStateWithLifecycle()
@@ -101,7 +114,6 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
     val adding by model.adding.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val canRunX86 = remember(graph) { Component.Fex in graph.sdk.recipe.components }
-    var pendingExe by remember { mutableStateOf<File?>(null) }
 
     val root = StorageRoot.of(roots, dir)
     val canGoUp = root != null && dir.path != root.dir.path
@@ -110,13 +122,22 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
         model.refresh()
         onPauseOrDispose {}
     }
-    val added by rememberUpdatedState(onAdded)
-    LaunchedEffect(model) { model.added.collect { added(it) } }
 
     FixedScreen(
-        title = stringResource(R.string.add_game_title),
+        title = stringResource(if (pickFolder) R.string.browse_pick_folder_title else R.string.browse_files_title),
         onBack = onBack,
-        actions = { IconAction(Icons.Outlined.Refresh, stringResource(R.string.btn_refresh), model::refresh) },
+        actions = {
+            if (pickFolder && onPickFolder != null) {
+                AmphoraButton(
+                    stringResource(R.string.browse_btn_select_folder),
+                    onClick = { onPickFolder(dir) },
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    enabled = browse is Browse.Ready && root != null && dir.path != root.dir.path,
+                )
+            }
+            IconAction(Icons.Outlined.Refresh, stringResource(R.string.btn_refresh), model::refresh)
+        },
     ) {
         val rootChips: @Composable () -> Unit = {
             roots.forEach { option ->
@@ -184,25 +205,13 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
                         inLibrary = inLibrary,
                         adding = adding,
                         canRunX86 = canRunX86,
+                        pickFolder = pickFolder,
                         onOpen = model::open,
-                        onAdd = { exe -> pendingExe = exe },
+                        onAdd = { exe -> model.add(exe, suggestGameTitle(exe), onOpenGame = onAdded) },
                         onShow = onAdded,
                     )
             }
         }
-    }
-
-    pendingExe?.let { exe ->
-        val blankError = stringResource(R.string.game_rename_blank)
-        TextPromptDialog(
-            title = stringResource(R.string.add_game_confirm_title),
-            initial = suggestGameTitle(exe),
-            confirmLabel = stringResource(R.string.btn_add),
-            placeholder = stringResource(R.string.add_game_name_placeholder),
-            validate = { if (it.isBlank()) blankError else null },
-            onConfirm = { title -> model.add(exe, title) },
-            onDismiss = { pendingExe = null },
-        )
     }
 }
 
@@ -291,6 +300,7 @@ private fun Entries(
     inLibrary: Map<String, String>,
     adding: File?,
     canRunX86: Boolean,
+    pickFolder: Boolean,
     onOpen: (File) -> Unit,
     onAdd: (File) -> Unit,
     onShow: (String) -> Unit,
@@ -298,7 +308,24 @@ private fun Entries(
     val listing = state.listing
     val colors = Amphora.colors
     val summary = footnote(listing)
-    val hint = stringResource(R.string.add_game_subtitle)
+    val hint = stringResource(if (pickFolder) R.string.browse_pick_folder_hint else R.string.add_game_subtitle)
+    val recommendedExe =
+        remember(listing.exes, state.archs) {
+            val valid =
+                listing.exes.filter { entry ->
+                    state.archs[entry.file] != null &&
+                        !GameExeScanner.isNoiseExe(entry.file.nameWithoutExtension) &&
+                        GameExeScanner.classifyRole(entry.file.nameWithoutExtension) == ExeRole.Primary
+                }
+            if (listing.exes.size >= 2) {
+                valid.maxWithOrNull(
+                    compareBy<DirEntry> { GameExeScanner.detectLanguageTag(it.file.nameWithoutExtension) != null }
+                        .thenBy { it.bytes },
+                )?.file
+            } else {
+                null
+            }
+        }
     if (listing.isEmpty && parent == null) {
         Panel(Modifier.fillMaxWidth()) {
             EmptyState(Icons.Outlined.FolderOff, stringResource(R.string.dir_empty), detail = summary)
@@ -341,31 +368,48 @@ private fun Entries(
                 )
             }
         }
-        listing.exes.forEach { exe ->
-            slice(exe.file.path) {
-                val known = inLibrary[exe.file.path]
-                val inspected = exe.file in state.archs
-                ExeRow(
-                    exe = exe,
-                    arch = state.archs[exe.file],
-                    inspected = inspected,
-                    known = known != null,
-                    busy = adding == exe.file,
-                    enabled = adding == null,
-                    canRunX86 = canRunX86,
-                    onClick = { if (known != null) onShow(known) else onAdd(exe.file) },
-                )
+        val renderFolders: () -> Unit = {
+            listing.folders.forEach { folder ->
+                slice(folder.file.path) {
+                    ListRow(
+                        title = folder.name,
+                        leading = { IconTile(Icons.Outlined.Folder) },
+                        trailing = {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
+                        },
+                        onClick = { onOpen(folder.file) },
+                    )
+                }
             }
         }
-        listing.folders.forEach { folder ->
-            slice(folder.file.path) {
-                ListRow(
-                    title = folder.name,
-                    leading = { IconTile(Icons.Outlined.Folder) },
-                    trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint) },
-                    onClick = { onOpen(folder.file) },
-                )
+        val renderExes: () -> Unit = {
+            listing.exes.forEach { exe ->
+                slice(exe.file.path) {
+                    val known = inLibrary[exe.file.path]
+                    val inspected = exe.file in state.archs
+                    val role = GameExeScanner.classifyRole(exe.file.nameWithoutExtension)
+                    ExeRow(
+                        exe = exe,
+                        arch = state.archs[exe.file],
+                        inspected = inspected,
+                        known = known != null,
+                        recommended = !pickFolder && recommendedExe == exe.file,
+                        utility = !pickFolder && role == ExeRole.Utility,
+                        pickFolder = pickFolder,
+                        busy = adding == exe.file,
+                        enabled = !pickFolder && adding == null,
+                        canRunX86 = canRunX86,
+                        onClick = { if (known != null) onShow(known) else onAdd(exe.file) },
+                    )
+                }
             }
+        }
+        if (pickFolder) {
+            renderFolders()
+            renderExes()
+        } else {
+            renderExes()
+            renderFolders()
         }
         slice("footer") {
             Text(
@@ -385,6 +429,9 @@ private fun ExeRow(
     arch: PeArch?,
     inspected: Boolean,
     known: Boolean,
+    recommended: Boolean,
+    utility: Boolean,
+    pickFolder: Boolean,
     busy: Boolean,
     enabled: Boolean,
     canRunX86: Boolean,
@@ -396,36 +443,40 @@ private fun ExeRow(
             busy -> stringResource(R.string.dir_hashing)
             !inspected -> Formats.bytes(exe.bytes)
             arch == null -> stringResource(R.string.dir_not_windows_exe, Formats.bytes(exe.bytes))
+            recommended -> "${Formats.bytes(exe.bytes)} · ${stringResource(R.string.browse_tag_recommended)}"
+            utility -> "${Formats.bytes(exe.bytes)} · ${stringResource(R.string.browse_tag_utility)}"
             else -> Formats.bytes(exe.bytes)
         }
     ListRow(
         title = exe.name,
         detail = detail,
         detailMono = true,
-        leading = { ExeTile(dim = inspected && arch == null) },
+        modifier = if (pickFolder) Modifier.alpha(0.42f) else Modifier,
+        leading = { ExeTile(dim = pickFolder || (inspected && arch == null)) },
         trailing = {
             if (arch != null) {
                 val blocked = !arch.native && !canRunX86
                 Tag(
                     if (blocked) stringResource(R.string.dir_needs_fex, arch.label) else arch.label,
-                    tone = if (blocked) {
-                        Tone.Warn
-                    } else if (arch.native) {
-                        Tone.Ok
-                    } else {
-                        Tone.Info
+                    tone = when {
+                        pickFolder -> Tone.Neutral
+                        blocked -> Tone.Warn
+                        arch.native -> Tone.Ok
+                        else -> Tone.Info
                     },
                 )
             }
-            when {
-                busy -> CircularProgressIndicator(Modifier.size(18.dp), color = colors.accent, strokeWidth = 2.dp)
-                known -> Tag(stringResource(R.string.dir_in_library), tone = Tone.Ok)
-                else ->
-                    Icon(
-                        Icons.Outlined.Add,
-                        stringResource(R.string.btn_add),
-                        tint = if (enabled) colors.accent else colors.textFaint,
-                    )
+            if (!pickFolder) {
+                when {
+                    busy -> CircularProgressIndicator(Modifier.size(18.dp), color = colors.accent, strokeWidth = 2.dp)
+                    known -> Tag(stringResource(R.string.dir_in_library), tone = Tone.Ok)
+                    else ->
+                        Icon(
+                            Icons.Outlined.Add,
+                            stringResource(R.string.btn_add),
+                            tint = if (enabled) colors.accent else colors.textFaint,
+                        )
+                }
             }
         },
         onClick = if (enabled && (arch != null || !inspected)) onClick else null,

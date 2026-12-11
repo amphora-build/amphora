@@ -227,7 +227,7 @@
     <string name="game_rename_title">重命名</string>
     <string name="game_rename_blank">名字不能为空</string>
     <string name="game_remove_dialog_title">移除「%1$s」？</string>
-    <string name="game_remove_dialog_body">游戏时间、设置、容器和 C:\\users 里的存档会删除，不能恢复。下方游戏目录里的文件不动，随时可以再加回来。</string>
+    <string name="game_remove_dialog_body">游戏时间、设置、容器和 C:\\users 里的存档会删除，不能恢复。下方游戏目录里的文件不动，以后也不会再自动出现在「新发现」里。</string>
     <string name="prefix_reset_dialog_title">重建前缀？</string>
     <string name="prefix_reset_dialog_body">注册表和 C: 盘里装过、改过的东西回到初始状态；C:\\users 里的存档保留，游戏目录（D:）不受影响。下次启动时从模板重建，只要一两秒。</string>
     <string name="prefix_delete_dialog_title">删除前缀和存档？</string>
@@ -434,8 +434,6 @@
     <string name="settings_live_session_notice">「%1$s」正在运行，改动将在下次启动生效</string>
     <string name="settings_changed_msg">已修改「%1$s」</string>
     <string name="btn_undo">撤销</string>
-    <string name="add_game_confirm_title">加入游戏库</string>
-    <string name="add_game_name_placeholder">游戏名称</string>
     <string name="session_ended_ok_snackbar">「%1$s」已结束（%2$s）</string>
     <string name="kv_template">模板</string>
     <string name="system_template_pending">第一次启动时由 Wine 生成，约半分钟</string>
@@ -815,9 +813,92 @@
     <string name="system_hidden_title">已隐藏项目</string>
     <string name="system_hidden_none">暂无已隐藏项目</string>
     <plurals name="system_hidden_count">
-        <item quantity="other">已隐藏 %1$d 个游戏</item>
+        <item quantity="other">已隐藏 %1$d 项</item>
     </plurals>
     <string name="system_notifications_title">下载进度通知</string>
     <string name="system_notifications_granted">已允许</string>
     <string name="system_notifications_denied">未允许，后台下载不会显示通知</string>
+    <string name="btn_open">打开</string>
+    <string name="browse_files_title">浏览文件</string>
+    <string name="browse_pick_folder_title">选择文件夹</string>
+    <string name="browse_btn_select_folder">选择此文件夹</string>
+    <string name="browse_pick_folder_hint">进入目标文件夹后，点击右上角「选择此文件夹」将其加入自动发现。</string>
+    <string name="browse_tag_recommended">推荐主程序</string>
+    <string name="browse_tag_utility">设置程序</string>
+    <string name="import_tab_discover">新发现</string>
+    <string name="import_tab_discover_count">新发现 · %1$d</string>
+    <string name="import_tab_folders">文件夹</string>
+    <string name="import_tab_folders_count">文件夹 · %1$d</string>
+    <string name="import_btn_add_all">全部添加 (%1$d)</string>
+    <string name="import_more_actions">更多导入选项</string>
+    <string name="import_menu_browse_manual">手动浏览文件…</string>
+    <string name="import_menu_view_hidden">查看已隐藏</string>
+    <string name="import_scope_whole_device">整台设备</string>
+    <plurals name="import_scope_device_and_folders">
+        <item quantity="other">整台设备 + %1$d 个文件夹</item>
+    </plurals>
+    <plurals name="import_scope_folders_only">
+        <item quantity="other">仅 %1$d 个固定文件夹</item>
+    </plurals>
+    <string name="import_folders_reassurance">Amphora 只读取文件索引，不会移动、修改或复制你的游戏。</string>
+    <string name="import_access_title">允许读取存储，自动找到本机游戏</string>
+    <string name="import_access_detail">用于读取系统文件索引与就地扫描游戏目录，无需复制文件。</string>
+    <string name="import_empty_title">没有发现新的本机游戏</string>
+    <string name="import_empty_detail">可以固定常放游戏的文件夹，或手动浏览存储挑选 .exe。</string>
+    <string name="import_btn_manage_folders">管理文件夹</string>
+    <string name="import_pick_exe">选择主程序</string>
+    <plurals name="import_other_exes_count">
+        <item quantity="other">另有 %1$d 个程序</item>
+    </plurals>
+    <string name="import_action_hide_game">隐藏这个游戏</string>
+    <string name="import_action_exclude_folder">不再扫描此文件夹</string>
+    <string name="import_action_browse_folder">在文件夹中浏览</string>
+    <string name="import_others_title">其他程序 · %1$d</string>
+    <string name="import_others_hint">安装包、工具，以及 Download 等公共目录根下零散的 .exe。</string>
+    <string name="import_whole_device_title">整台设备的其他位置</string>
+    <string name="import_whole_device_detail">使用系统文件索引 · 不遍历目录</string>
+    <string name="import_btn_add_folder">添加文件夹</string>
+    <string name="import_btn_add_folder_detail">固定常用游戏目录，支持 .nomedia 补扫与快捷浏览</string>
+    <string name="import_btn_browse">浏览</string>
+    <string name="import_action_unpin_folder">取消固定</string>
+    <plurals name="import_folder_games_count">
+        <item quantity="other">%1$d 个游戏</item>
+    </plurals>
+    <plurals name="import_folder_others_count">
+        <item quantity="other">%1$d 个其他程序</item>
+    </plurals>
+    <string name="import_folder_supplemental_tag">含补扫</string>
+    <plurals name="import_excluded_folders_footer">
+        <item quantity="other">已排除 %1$d 个文件夹</item>
+    </plurals>
+    <plurals name="import_msg_added_all">
+        <item quantity="other">已添加 %1$d 个游戏到游戏库</item>
+    </plurals>
+    <string name="import_msg_hidden_game">已隐藏「%1$s」，不再出现在新发现</string>
+    <string name="import_msg_hidden_exe">已隐藏 %1$s</string>
+    <string name="import_msg_excluded_folder">已停止扫描「%1$s」</string>
+    <string name="import_msg_folder_pinned">已添加文件夹「%1$s」</string>
+    <string name="import_msg_folder_already_pinned">「%1$s」已在文件夹列表中</string>
+    <string name="hidden_tab_games">游戏</string>
+    <string name="hidden_tab_games_count">游戏 · %1$d</string>
+    <string name="hidden_tab_exes">程序</string>
+    <string name="hidden_tab_exes_count">程序 · %1$d</string>
+    <string name="hidden_tab_folders">文件夹</string>
+    <string name="hidden_tab_folders_count">文件夹 · %1$d</string>
+    <string name="hidden_exes_empty_title">没有已隐藏的程序</string>
+    <string name="hidden_exes_empty_detail">在新发现里隐藏的程序，以及从游戏库移除的本机游戏会收在这里。</string>
+    <string name="hidden_folders_empty_title">没有已排除的文件夹</string>
+    <string name="hidden_folders_empty_detail">设置为「不再扫描」的目录会收在这里，随时可以恢复扫描。</string>
+    <string name="hidden_reason_removed">已移除的游戏</string>
+    <string name="hidden_reason_ignored">手动隐藏</string>
+    <string name="hidden_reason_excluded_folder">不再扫描</string>
+    <string name="msg_hidden_exe_restored">已恢复 %1$s 到新发现</string>
+    <string name="msg_hidden_exes_restored_all">已恢复全部隐藏程序</string>
+    <string name="msg_hidden_folder_restored">已恢复扫描「%1$s」</string>
+    <string name="msg_hidden_folders_restored_all">已恢复全部已排除文件夹</string>
+    <string name="library_btn_promote_exe">设 %1$s 为主程序</string>
+    <plurals name="library_empty_found_title">
+        <item quantity="other">在本机找到 %1$d 个游戏</item>
+    </plurals>
+    <string name="library_empty_view_all_folders">查看全部与游戏文件夹</string>
 </resources>

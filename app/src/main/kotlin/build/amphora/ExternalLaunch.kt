@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.Uri
 import androidx.core.net.toUri
+import build.amphora.files.suggestGameTitle
 import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
@@ -140,7 +141,7 @@ object ExternalLaunch {
                                     )
                                     null
                                 } else {
-                                    val displayName = file.name.ifBlank { canon }
+                                    val displayName = suggestGameTitle(file).ifBlank { file.name.ifBlank { canon } }
                                     graph.requestExternalAddConfirmation(
                                         PendingExternalAdd(
                                             file = File(canon),
@@ -170,8 +171,11 @@ object ExternalLaunch {
         graph.scope.launch {
             try {
                 val game =
-                    when (val added = graph.sdk.library.add(pending.file)) {
-                        is AddResult.Added -> added.game
+                    when (val added = graph.sdk.library.add(pending.file, title = pending.displayName)) {
+                        is AddResult.Added -> {
+                            graph.discovery.onExeExplicitlyAdded(pending.file)
+                            added.game
+                        }
                         is AddResult.AlreadyAdded -> added.game
                         is AddResult.Rejected -> {
                             graph.messages.show(

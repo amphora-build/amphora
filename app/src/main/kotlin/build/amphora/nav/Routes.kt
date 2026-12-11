@@ -18,7 +18,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable object AddGameRoute
 
-@Serializable object HiddenRoute
+@Serializable data class BrowseRoute(val initialDir: String? = null, val pickFolder: Boolean = false)
+
+@Serializable data class HiddenRoute(val tab: Int = 0)
 
 @Serializable object SettingsRoute
 

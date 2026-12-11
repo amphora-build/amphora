@@ -114,6 +114,7 @@ fun SystemScreen(
     val session by model.session.collectAsStateWithLifecycle()
     val games by model.games.collectAsStateWithLifecycle()
     val mono by model.mono.collectAsStateWithLifecycle()
+    val discoveryConfig by graph.discovery.config.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf<Danger?>(null) }
     LifecycleResumeEffect(model) {
         model.refresh()
@@ -122,7 +123,10 @@ fun SystemScreen(
     val idle = session is SessionState.Idle && !ui.busy
     val gate = rememberLaunchGate()
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
-    val hiddenCount = remember(games) { games.orEmpty().count { it.hidden } }
+    val hiddenCount =
+        remember(games, discoveryConfig) {
+            games.orEmpty().count { it.hidden } + discoveryConfig.hiddenItemCount
+        }
 
     Screen(title = stringResource(R.string.system_title)) { layout ->
         val runtimePanel: @Composable () -> Unit = {

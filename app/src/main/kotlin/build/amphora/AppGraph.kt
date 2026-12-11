@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import build.amphora.artwork.GameArtworkStore
+import build.amphora.discovery.DiscoveryCoordinator
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.SyncDirection
@@ -103,6 +104,9 @@ class AppGraph(val app: Application) {
             autoFetchEnabled = { prefs.autoFetchArtwork.value },
         )
     }
+
+    /** Host-owned local game discovery (MediaStore index + pinned folder supplemental scan). */
+    val discovery: DiscoveryCoordinator by lazy { DiscoveryCoordinator(app, sdk, ::plugins, scope) }
 
     private val downloadTracker: DownloadSpeedTracker by lazy { DownloadSpeedTracker(plugins.installs, scope) }
 
@@ -364,6 +368,9 @@ data class PendingCloudConflict(
     val onCancel: () -> Unit,
 )
 
+/** Records a local one-shot executable override so Spotlight can offer "Set as primary?" after >= 60s play. */
+data class OneShotPromotion(val sessionId: String, val gameId: String, val exe: File)
+
 /**
  * Starts sessions and turns every outcome into something the user can read.
  * Launches run in the app scope: leaving the screen must not cancel one
@@ -389,8 +396,16 @@ class Launcher(
     val cloudSync: StateFlow<CloudSyncOverlayState?> = _cloudSync.asStateFlow()
     private val _pendingCloudConflict = MutableStateFlow<PendingCloudConflict?>(null)
     val pendingCloudConflict: StateFlow<PendingCloudConflict?> = _pendingCloudConflict.asStateFlow()
+    private val _lastOneShot = MutableStateFlow<OneShotPromotion?>(null)
+    val lastOneShot: StateFlow<OneShotPromotion?> = _lastOneShot.asStateFlow()
     private val preparing = AtomicBoolean(false)
     val anchors = LaunchAnchors()
+
+    fun clearOneShotPromotion(sessionId: String? = null) {
+        if (sessionId == null || _lastOneShot.value?.sessionId == sessionId) {
+            _lastOneShot.value = null
+        }
+    }
 
     /**
      * Prompts the user to resolve a [CloudSyncOutcome] conflict via the global conflict dialog.
@@ -572,6 +587,15 @@ class Launcher(
             when (result) {
                 is LaunchResult.Started -> {
                     val playGame = (target as? LaunchTarget.Play)?.game
+                    val overrideExe = extras?.executableOverride
+                    if (playGame != null &&
+                        overrideExe != null &&
+                        !plugins().managedGames.value.containsKey(playGame.id)
+                    ) {
+                        _lastOneShot.value = OneShotPromotion(result.sessionId, playGame.id, overrideExe)
+                    } else if (playGame != null && _lastOneShot.value?.gameId == playGame.id) {
+                        _lastOneShot.value = null
+                    }
                     if (prepared != null ||
                         (playGame != null && plugins().managedGames.value.containsKey(playGame.id))
                     ) {

@@ -105,6 +105,7 @@ import build.amphora.ExternalLaunch
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.discovery.ImportScreen
 import build.amphora.files.AddGameScreen
 import build.amphora.game.GameScreen
 import build.amphora.library.HiddenGamesScreen
@@ -112,6 +113,7 @@ import build.amphora.library.LibraryScreen
 import build.amphora.logs.LogScreen
 import build.amphora.logs.LogsScreen
 import build.amphora.nav.AddGameRoute
+import build.amphora.nav.BrowseRoute
 import build.amphora.nav.GameRoute
 import build.amphora.nav.GameSettingsRoute
 import build.amphora.nav.HiddenRoute
@@ -400,7 +402,7 @@ private fun AppNavHost(nav: NavHostController) {
                     onOpenStore = { nav.openTab(Tab.Store) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                     onOpenGameSettings = { nav.navigate(GameSettingsRoute(it)) },
-                    onOpenHidden = { nav.navigate(HiddenRoute) },
+                    onOpenHidden = { nav.navigate(HiddenRoute()) },
                 )
             }
             composable<GameRoute> { entry ->
@@ -416,10 +418,34 @@ private fun AppNavHost(nav: NavHostController) {
                 SettingsScreen(gameId = entry.toRoute<GameSettingsRoute>().id, onBack = nav::popBackStack)
             }
             composable<AddGameRoute> {
+                ImportScreen(
+                    onBack = nav::popBackStack,
+                    onOpenGame = { id -> nav.navigate(GameRoute(id)) },
+                    onBrowse = { dir, pickFolder -> nav.navigate(BrowseRoute(dir, pickFolder)) },
+                    onOpenHidden = { tab -> nav.navigate(HiddenRoute(tab)) },
+                )
+            }
+            composable<BrowseRoute> { entry ->
+                val route = entry.toRoute<BrowseRoute>()
+                val graph = LocalAppGraph.current
                 AddGameScreen(
                     onBack = nav::popBackStack,
-                    onAdded = { id ->
-                        nav.navigate(GameRoute(id)) { popUpTo<AddGameRoute> { inclusive = true } }
+                    onAdded = { id -> nav.navigate(GameRoute(id)) },
+                    initialDir = route.initialDir,
+                    pickFolder = route.pickFolder,
+                    onPickFolder = { dir ->
+                        val added = graph.discovery.pinFolder(dir)
+                        val msgRes =
+                            if (added) {
+                                R.string.import_msg_folder_pinned
+                            } else {
+                                R.string.import_msg_folder_already_pinned
+                            }
+                        graph.messages.show(
+                            graph.string(msgRes, dir.name.ifEmpty { dir.path }),
+                            if (added) Message.Tone.Ok else Message.Tone.Info,
+                        )
+                        nav.popBackStack()
                     },
                 )
             }
@@ -445,7 +471,7 @@ private fun AppNavHost(nav: NavHostController) {
                 SystemScreen(
                     onOpenGameDefaults = { nav.navigate(SettingsRoute) },
                     onOpenLogs = { nav.navigate(LogsRoute) },
-                    onOpenHidden = { nav.navigate(HiddenRoute) },
+                    onOpenHidden = { nav.navigate(HiddenRoute()) },
                     onOpenLicenses = { nav.navigate(LicensesRoute) },
                 )
             }
@@ -457,8 +483,9 @@ private fun AppNavHost(nav: NavHostController) {
                 LogsScreen(onBack = nav::popBackStack, onOpen = { nav.navigate(LogRoute(it)) })
             }
         }
-        composable<HiddenRoute> {
+        composable<HiddenRoute> { entry ->
             HiddenGamesScreen(
+                initialTab = entry.toRoute<HiddenRoute>().tab,
                 onBack = nav::popBackStack,
                 onOpenGame = { nav.navigate(GameRoute(it)) },
             )

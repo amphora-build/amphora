@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -243,6 +244,8 @@ internal fun SpotlightBanner(
     modifier: Modifier = Modifier,
     justEnded: EndedSession? = null,
     onOpenLog: (String) -> Unit = {},
+    promoteExeName: String? = null,
+    onPromoteExe: (() -> Unit)? = null,
     onMore: () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
@@ -266,6 +269,8 @@ internal fun SpotlightBanner(
                 onResume,
                 justEnded,
                 onOpenLog,
+                promoteExeName,
+                onPromoteExe,
                 onMore,
             )
         }
@@ -336,6 +341,8 @@ private fun SpotlightText(
     onResume: () -> Unit,
     justEnded: EndedSession?,
     onOpenLog: (String) -> Unit,
+    promoteExeName: String?,
+    onPromoteExe: (() -> Unit)?,
     onMore: () -> Unit,
 ) {
     val colors = Amphora.colors
@@ -411,6 +418,15 @@ private fun SpotlightText(
                 icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             )
             if (ended != null) {
+                if (promoteExeName != null && onPromoteExe != null) {
+                    AmphoraButton(
+                        stringResource(R.string.library_btn_promote_exe, promoteExeName),
+                        onClick = onPromoteExe,
+                        kind = ButtonKind.Secondary,
+                        size = buttonSize,
+                        icon = Icons.Outlined.SwapHoriz,
+                    )
+                }
                 AmphoraButton(
                     stringResource(R.string.session_btn_log),
                     onClick = { onOpenLog(ended.id) },
