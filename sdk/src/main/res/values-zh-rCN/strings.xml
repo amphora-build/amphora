@@ -36,8 +36,6 @@
     <string name="amphora_log_waiting">等待输出…</string>
     <string name="amphora_session_ending">正在结束会话</string>
     <string name="amphora_session_ending_detail">正在关闭 Wine 会话…</string>
-    <string name="amphora_session_label">会话</string>
-    <string name="amphora_pill_running">运行中</string>
     <string name="amphora_kv_scaling">缩放</string>
     <string name="amphora_kv_runtime">运行时</string>
     <string name="amphora_kv_desktop">桌面</string>
@@ -133,6 +131,7 @@
     <string name="amphora_tool_regedit_title">注册表编辑器</string>
     <string name="amphora_tool_regedit_detail">查看和修改前缀注册表</string>
     <string name="amphora_tool_winecfg_title">Wine 设置</string>
+    <string name="amphora_tool_winecfg_detail">Windows 版本、音频与 DLL 覆盖</string>
     <string name="amphora_tool_taskmgr_title">任务管理器</string>
     <string name="amphora_tool_taskmgr_detail">看进程和 CPU</string>
     <string name="amphora_tool_control_title">控制面板</string>

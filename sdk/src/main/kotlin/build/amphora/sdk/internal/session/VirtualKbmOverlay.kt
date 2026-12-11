@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1037,7 +1035,7 @@ private fun WasdStick(
             val base = center + originOffset
             val outerR = size.minDimension * STICK_RING_FRAC
             val knobR = size.minDimension * STICK_KNOB_FRAC
-            drawDisc(base, outerR, palette, active, colors.accent)
+            drawOverlayDisc(base, outerR, palette, active, colors.accent)
 
             val legendR = outerR * 0.70f
             val arcR = outerR - 4.dp.toPx()
@@ -1107,27 +1105,6 @@ private fun WasdStick(
             )
         }
     }
-}
-
-/** Gradient disc with dual rim shared by the stick base and the camera trackball. */
-private fun DrawScope.drawDisc(c: Offset, r: Float, palette: OverlayPalette, active: Boolean, accent: Color) {
-    drawCircle(color = palette.shade, radius = r, center = c, style = Stroke(width = 2.5.dp.toPx()))
-    drawCircle(
-        brush = Brush.verticalGradient(listOf(palette.fillTop, palette.fillBottom), startY = c.y - r, endY = c.y + r),
-        radius = r,
-        center = c,
-    )
-    drawCircle(
-        brush =
-        Brush.verticalGradient(
-            if (active) listOf(accent, accent.copy(alpha = 0.55f)) else listOf(palette.rimTop, palette.rimBottom),
-            startY = c.y - r,
-            endY = c.y + r,
-        ),
-        radius = r,
-        center = c,
-        style = Stroke(width = (if (active) 1.5.dp else 1.dp).toPx()),
-    )
 }
 
 /**
@@ -1229,7 +1206,7 @@ private fun CameraTrackball(
         Canvas(Modifier.fillMaxSize()) {
             val c = center
             val r = size.minDimension * BALL_RING_FRAC
-            drawDisc(c, r, palette, active, colors.accent)
+            drawOverlayDisc(c, r, palette, active, colors.accent)
             val grip = if (active) colors.accent.copy(alpha = 0.35f) else palette.tick
             drawCircle(color = grip, radius = r * 0.74f, center = c, style = Stroke(width = 1.dp.toPx()))
 

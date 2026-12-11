@@ -13,9 +13,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -206,6 +213,56 @@ internal fun KeyBadge(
             maxLines = 1,
         )
     }
+}
+
+/**
+ * The shared key face: a soft outer shade, a top-lit gradient fill and a dual rim, all taken from
+ * [OverlayPalette.tone], so a gamepad button, a KBM sector and a stick base read as one family.
+ * [tint] recolors the pressed state (the Xbox face colors) without changing the idle face.
+ */
+internal fun Modifier.overlayKeySurface(
+    shape: Shape,
+    palette: OverlayPalette,
+    tone: KeyTone,
+    tint: Color? = null,
+): Modifier = drawWithCache {
+    val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+    val t =
+        if (tint != null && tone == KeyTone.Pressed) {
+            ToneColors(tint.copy(alpha = 0.40f), tint.copy(alpha = 0.20f), tint, tint.copy(alpha = 0.55f))
+        } else {
+            palette.tone(tone)
+        }
+    val fill = Brush.verticalGradient(listOf(t.fillLit, t.fillShade))
+    val rim = Brush.verticalGradient(listOf(t.rimLit, t.rimShade))
+    val shadeStroke = Stroke(width = 2.5.dp.toPx())
+    val rimStroke = Stroke(width = (if (tone == KeyTone.Idle) 1.dp else 1.5.dp).toPx())
+    onDrawBehind {
+        drawPath(path, palette.shade, style = shadeStroke)
+        drawPath(path, fill)
+        drawPath(path, rim, style = rimStroke)
+    }
+}
+
+/** Gradient disc with dual rim shared by stick bases (gamepad and KBM) and the camera trackball. */
+internal fun DrawScope.drawOverlayDisc(c: Offset, r: Float, palette: OverlayPalette, active: Boolean, accent: Color) {
+    drawCircle(color = palette.shade, radius = r, center = c, style = Stroke(width = 2.5.dp.toPx()))
+    drawCircle(
+        brush = Brush.verticalGradient(listOf(palette.fillTop, palette.fillBottom), startY = c.y - r, endY = c.y + r),
+        radius = r,
+        center = c,
+    )
+    drawCircle(
+        brush =
+        Brush.verticalGradient(
+            if (active) listOf(accent, accent.copy(alpha = 0.55f)) else listOf(palette.rimTop, palette.rimBottom),
+            startY = c.y - r,
+            endY = c.y + r,
+        ),
+        radius = r,
+        center = c,
+        style = Stroke(width = (if (active) 1.5.dp else 1.dp).toPx()),
+    )
 }
 
 private const val OVERLAY_FALLBACK_UNIT_DP = 9f

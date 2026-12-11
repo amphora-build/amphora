@@ -1,9 +1,9 @@
 package build.amphora.sdk.internal.session
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,14 +27,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -42,7 +50,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import build.amphora.ui.theme.Amphora
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -52,6 +59,10 @@ import kotlin.math.hypot
  * virtual gamepad backend. Each control tracks its own pointer ID via [pointerInput]
  * so multi-touch across sticks/buttons works simultaneously while untouched areas
  * pass straight through to the game surface underneath.
+ *
+ * Every surface is drawn with the shared [OverlayPalette] / [overlayKeySurface] language of the
+ * KBM docks (top-lit gradient face, dual rim, soft outer shade, spring press), so switching
+ * between the two overlays never changes the material, only the layout.
  */
 @Composable
 internal fun VirtualGamepadOverlay(
@@ -70,7 +81,7 @@ internal fun VirtualGamepadOverlay(
     ) -> Unit,
 ) {
     val pad = remember(onUpdate) { VirtualPadState(onUpdate) }
-    val palette = remember(surfaceAlpha) { PadPalette.of(surfaceAlpha) }
+    val palette = rememberOverlayPalette((surfaceAlpha + PAD_SURFACE_BOOST).coerceAtMost(0.85f))
     DisposableEffect(pad) {
         onDispose { pad.reset() }
     }
@@ -82,34 +93,34 @@ internal fun VirtualGamepadOverlay(
         Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 28.dp),
+            .padding(start = PAD_SIDE_DP.dp, end = PAD_SIDE_DP.dp, top = PAD_TOP_DP.dp, bottom = PAD_BOTTOM_DP.dp),
     ) {
-        val unitDp = ((maxHeight.value / 72f) * scaleFactor).coerceIn(4.6f, 10.6f)
+        val unitDp = gamepadUnitDp(maxHeight.value, scaleFactor)
         fun u(units: Float): Dp = (units * unitDp).dp
 
-        // Top-left shoulders: LT / LB (offset below top-left HUD safe area)
+        // Shoulders: triggers sit outboard (taller, rounder top like the real trigger), bumpers inboard.
         Row(
             modifier = Modifier.align(Alignment.TopStart).padding(top = u(7f)),
-            horizontalArrangement = Arrangement.spacedBy(u(1.6f)),
+            horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
+            verticalAlignment = Alignment.Top,
         ) {
-            ShoulderButton("LT", unitDp, palette) { pressed -> pad.setLeftTrigger(pressed) }
-            ShoulderButton("LB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_LB, pressed) }
+            TriggerButton("LT", unitDp, palette) { pressed -> pad.setLeftTrigger(pressed) }
+            BumperButton("LB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_LB, pressed) }
         }
-
-        // Top-right shoulders: RB / RT
         Row(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = u(7f)),
-            horizontalArrangement = Arrangement.spacedBy(u(1.6f)),
+            horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
+            verticalAlignment = Alignment.Top,
         ) {
-            ShoulderButton("RB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_RB, pressed) }
-            ShoulderButton("RT", unitDp, palette) { pressed -> pad.setRightTrigger(pressed) }
+            BumperButton("RB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_RB, pressed) }
+            TriggerButton("RT", unitDp, palette) { pressed -> pad.setRightTrigger(pressed) }
         }
 
         // Left thumb arc: D-pad stacked cleanly above floating Left Analog Stick + L3
         VirtualDpad(
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = u(2.5f), bottom = u(26.5f)),
-            size = u(18.5f),
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = u(3f), bottom = u(26.5f)),
+            size = u(18f),
             onDirection = { hx, hy -> pad.setHat(hx, hy) },
         )
         VirtualAnalogStick(
@@ -118,15 +129,16 @@ internal fun VirtualGamepadOverlay(
             palette = palette,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = u(0.5f), bottom = u(0.5f)),
             size = u(24.5f),
-            labelSp = unitDp * 1.9f,
+            labelDp = unitDp * 1.8f,
             onVector = { nx, ny -> pad.setLeftStick(nx, ny) },
         )
-        AuxPillButton(
-            label = "L3",
+        PillButton(
             unitDp = unitDp,
             palette = palette,
+            widthU = 7.6f,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = u(26f), bottom = u(2f)),
-        ) { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) }
+            onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) },
+        ) { color -> PadLabel("L3", unitDp * 1.7f, color, palette) }
 
         // Right thumb arc: ABXY diamond at natural right-thumb rest + Right Stick tucked diagonally inward + R3
         AbxyDiamond(
@@ -141,23 +153,34 @@ internal fun VirtualGamepadOverlay(
             palette = palette,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(23.5f), bottom = u(0.5f)),
             size = u(21.5f),
-            labelSp = unitDp * 1.9f,
+            labelDp = unitDp * 1.8f,
             onVector = { nx, ny -> pad.setRightStick(nx, ny) },
         )
-        AuxPillButton(
-            label = "R3",
+        PillButton(
             unitDp = unitDp,
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(9.5f), bottom = u(2f)),
-        ) { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) }
+            widthU = 7.6f,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(10f), bottom = u(2f)),
+            onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) },
+        ) { color -> PadLabel("R3", unitDp * 1.7f, color, palette) }
 
-        // Bottom-center system pills: VIEW / MENU (Moonlight/Winlator convention; keeps top viewport clear)
+        // Bottom-center system buttons drawn as the Xbox View / Menu glyphs instead of shouted words.
         Row(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = u(1.5f)),
-            horizontalArrangement = Arrangement.spacedBy(u(2.2f)),
+            horizontalArrangement = Arrangement.spacedBy(u(2.4f)),
         ) {
-            CenterPillButton("VIEW", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) }
-            CenterPillButton("MENU", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) }
+            PillButton(
+                unitDp = unitDp,
+                palette = palette,
+                widthU = 8.4f,
+                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) },
+            ) { color -> ViewGlyph(color, Modifier.size(u(2.6f))) }
+            PillButton(
+                unitDp = unitDp,
+                palette = palette,
+                widthU = 8.4f,
+                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) },
+            ) { color -> MenuGlyph(color, Modifier.size(u(2.6f))) }
         }
     }
 }
@@ -248,143 +271,157 @@ private class VirtualPadState(private val emit: (Int, Int, Int, Int, Int, Int, I
 @Composable
 private fun AbxyDiamond(
     unitDp: Float,
-    palette: PadPalette,
+    palette: OverlayPalette,
     onButton: (bit: Int, pressed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
     val buttonSize = (9.2f * unitDp).dp
     val clusterSize = (27f * unitDp).dp
-    val fontSp = unitDp * 2.4f
+    val labelDp = unitDp * 2.3f
     Box(modifier.size(clusterSize)) {
-        FaceButton("Y", buttonSize, fontSp, palette, colors.warn, Modifier.align(Alignment.TopCenter)) {
+        FaceButton("Y", buttonSize, labelDp, palette, colors.warn, Modifier.align(Alignment.TopCenter)) {
             onButton(SessionGamepad.BTN_Y, it)
         }
-        FaceButton("X", buttonSize, fontSp, palette, colors.info, Modifier.align(Alignment.CenterStart)) {
+        FaceButton("X", buttonSize, labelDp, palette, colors.info, Modifier.align(Alignment.CenterStart)) {
             onButton(SessionGamepad.BTN_X, it)
         }
-        FaceButton("B", buttonSize, fontSp, palette, colors.danger, Modifier.align(Alignment.CenterEnd)) {
+        FaceButton("B", buttonSize, labelDp, palette, colors.danger, Modifier.align(Alignment.CenterEnd)) {
             onButton(SessionGamepad.BTN_B, it)
         }
-        FaceButton("A", buttonSize, fontSp, palette, colors.ok, Modifier.align(Alignment.BottomCenter)) {
+        FaceButton("A", buttonSize, labelDp, palette, colors.ok, Modifier.align(Alignment.BottomCenter)) {
             onButton(SessionGamepad.BTN_A, it)
         }
     }
 }
 
+/** A face button: neutral graphite key, letter in the Xbox hue; the hue floods the key only while held. */
 @Composable
 private fun FaceButton(
     label: String,
     size: Dp,
-    fontSizeSp: Float,
-    palette: PadPalette,
+    labelDp: Float,
+    palette: OverlayPalette,
     tint: Color,
     modifier: Modifier = Modifier,
     onPressed: (Boolean) -> Unit,
 ) {
+    val idle = lerp(tint, Color.White, 0.12f).copy(alpha = palette.label.alpha)
     VirtualPadButton(
-        label = label,
         shape = CircleShape,
         palette = palette,
-        fontSizeSp = fontSizeSp,
-        accentColor = tint,
+        tint = tint,
         modifier = modifier.size(size),
         onPressed = onPressed,
-    )
+    ) { pressed -> PadLabel(label, labelDp, if (pressed) Color.White else idle, palette, FontWeight.Bold) }
 }
 
 @Composable
-private fun ShoulderButton(
-    label: String,
-    unitDp: Float,
-    palette: PadPalette,
-    modifier: Modifier = Modifier,
-    onPressed: (Boolean) -> Unit,
-) {
+private fun TriggerButton(label: String, unitDp: Float, palette: OverlayPalette, onPressed: (Boolean) -> Unit) {
+    val top = (3.2f * unitDp).dp
+    val bottom = (1.4f * unitDp).dp
     VirtualPadButton(
-        label = label,
-        shape = RoundedCornerShape((1.4f * unitDp).dp),
+        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
         palette = palette,
-        fontSizeSp = unitDp * 2.1f,
-        modifier = modifier.size(width = (11.2f * unitDp).dp, height = (6.4f * unitDp).dp),
+        modifier = Modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
         onPressed = onPressed,
-    )
+    ) { pressed -> PadLabel(label, unitDp * 1.9f, if (pressed) palette.accent else palette.label, palette) }
 }
 
 @Composable
-private fun AuxPillButton(
-    label: String,
+private fun BumperButton(label: String, unitDp: Float, palette: OverlayPalette, onPressed: (Boolean) -> Unit) {
+    VirtualPadButton(
+        shape = RoundedCornerShape((1.6f * unitDp).dp),
+        palette = palette,
+        modifier = Modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
+        onPressed = onPressed,
+    ) { pressed -> PadLabel(label, unitDp * 1.9f, if (pressed) palette.accent else palette.label, palette) }
+}
+
+@Composable
+private fun PillButton(
     unitDp: Float,
-    palette: PadPalette,
-    modifier: Modifier = Modifier,
+    palette: OverlayPalette,
+    widthU: Float,
     onPressed: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (color: Color) -> Unit,
 ) {
     VirtualPadButton(
-        label = label,
         shape = RoundedCornerShape(50),
         palette = palette,
-        modifier = modifier.size(width = (8.4f * unitDp).dp, height = (5.0f * unitDp).dp),
-        fontSizeSp = unitDp * 1.75f,
+        modifier = modifier.size(width = (widthU * unitDp).dp, height = (4.8f * unitDp).dp),
         onPressed = onPressed,
-    )
+    ) { pressed -> content(if (pressed) palette.accent else palette.label) }
 }
 
 @Composable
-private fun CenterPillButton(
-    label: String,
-    unitDp: Float,
-    palette: PadPalette,
-    modifier: Modifier = Modifier,
-    onPressed: (Boolean) -> Unit,
+private fun PadLabel(
+    text: String,
+    sizeDp: Float,
+    color: Color,
+    palette: OverlayPalette,
+    weight: FontWeight = FontWeight.SemiBold,
 ) {
-    VirtualPadButton(
-        label = label,
-        shape = RoundedCornerShape(50),
-        palette = palette,
-        modifier = modifier.size(width = (10.2f * unitDp).dp, height = (5.0f * unitDp).dp),
-        fontSizeSp = unitDp * 1.7f,
-        onPressed = onPressed,
-    )
+    Text(text = text, style = overlayMonoStyle(sizeDp, weight, palette.textShadow), color = color, maxLines = 1)
+}
+
+/** Xbox "View": two overlapping rounded windows, with a soft drop so it holds over bright frames. */
+@Composable
+private fun ViewGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val stroke = Stroke(width = s * 0.12f)
+        val r = CornerRadius(s * 0.12f)
+        val drop = Offset(0f, s * 0.06f)
+        listOf(GLYPH_SHADOW to drop, color to Offset.Zero).forEach { (c, d) ->
+            drawRoundRect(c, Offset(s * 0.06f, s * 0.10f) + d, Size(s * 0.58f, s * 0.48f), r, style = stroke)
+            drawRoundRect(c, Offset(s * 0.36f, s * 0.42f) + d, Size(s * 0.58f, s * 0.48f), r, style = stroke)
+        }
+    }
+}
+
+/** Xbox "Menu": three rounded bars. */
+@Composable
+private fun MenuGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val w = s * 0.12f
+        val drop = s * 0.06f
+        listOf(GLYPH_SHADOW to drop, color to 0f).forEach { (c, d) ->
+            listOf(0.22f, 0.5f, 0.78f).forEach { y ->
+                drawLine(c, Offset(s * 0.12f, s * y + d), Offset(s * 0.88f, s * y + d), w, StrokeCap.Round)
+            }
+        }
+    }
 }
 
 @Composable
 private fun VirtualPadButton(
-    label: String,
     shape: Shape,
-    palette: PadPalette,
+    palette: OverlayPalette,
     modifier: Modifier = Modifier,
-    fontSizeSp: Float = 14f,
-    accentColor: Color? = null,
+    tint: Color? = null,
     onPressed: (Boolean) -> Unit,
+    content: @Composable (pressed: Boolean) -> Unit,
 ) {
-    val colors = Amphora.colors
     val view = LocalView.current
     var pressed by remember { mutableStateOf(false) }
-
-    val activeColor = accentColor ?: colors.accent
-    val fill = if (pressed) activeColor.copy(alpha = 0.36f) else palette.surface
-    val stroke =
-        when {
-            pressed -> activeColor
-            accentColor != null -> accentColor.copy(alpha = (palette.labelAlpha * 0.42f).coerceIn(0.22f, 0.48f))
-            else -> palette.hairline
-        }
-    val strokeWidth = if (pressed) 1.75.dp else 1.dp
-    val fg =
-        when {
-            pressed -> activeColor
-            accentColor != null -> accentColor.copy(alpha = palette.labelAlpha)
-            else -> colors.text.copy(alpha = palette.labelAlpha)
-        }
-
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = if (pressed) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 900f),
+        label = "padPress",
+    )
     val currentOnPressed by rememberUpdatedState(onPressed)
 
     Box(
         modifier =
         modifier
-            .clip(shape)
-            .background(fill)
-            .border(strokeWidth, stroke, shape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .overlayKeySurface(shape, palette, if (pressed) KeyTone.Pressed else KeyTone.Idle, tint)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     var activeId: PointerId? = null
@@ -425,15 +462,7 @@ private fun VirtualPadButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = Amphora.type.monoSmall.copy(
-                fontSize = fontSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.06.sp,
-            ),
-            color = fg,
-        )
+        content(pressed)
     }
 }
 
@@ -441,11 +470,11 @@ private fun VirtualPadButton(
 private fun VirtualAnalogStick(
     label: String,
     floating: Boolean,
-    palette: PadPalette,
+    palette: OverlayPalette,
     onVector: (nx: Float, ny: Float) -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 156.dp,
-    labelSp: Float = 12f,
+    labelDp: Float = 12f,
 ) {
     val colors = Amphora.colors
     var active by remember { mutableStateOf(false) }
@@ -528,84 +557,58 @@ private fun VirtualAnalogStick(
             val outerRadius = this.size.minDimension * 0.37f
             val knobRadius = this.size.minDimension * 0.16f
 
-            // Base ring
-            drawCircle(color = palette.surface, radius = outerRadius, center = baseCenter)
-            drawCircle(
-                color = if (active) colors.accent.copy(alpha = 0.65f) else palette.hairline,
-                radius = outerRadius,
-                center = baseCenter,
-                style = Stroke(width = (if (active) 1.5.dp else 1.dp).toPx()),
-            )
+            drawOverlayDisc(baseCenter, outerRadius, palette, active, colors.accent)
 
-            // Cardinal precision ticks inside ring
+            // Cardinal precision ticks inside the ring.
             val tickInner = outerRadius - 6.dp.toPx()
             val tickOuter = outerRadius - 2.dp.toPx()
             val tickStroke = 1.dp.toPx()
-            val tickColor = palette.hairline
-            drawLine(
-                tickColor,
-                Offset(baseCenter.x, baseCenter.y - tickOuter),
-                Offset(baseCenter.x, baseCenter.y - tickInner),
-                tickStroke,
-            )
-            drawLine(
-                tickColor,
-                Offset(baseCenter.x, baseCenter.y + tickInner),
-                Offset(baseCenter.x, baseCenter.y + tickOuter),
-                tickStroke,
-            )
-            drawLine(
-                tickColor,
-                Offset(baseCenter.x - tickOuter, baseCenter.y),
-                Offset(baseCenter.x - tickInner, baseCenter.y),
-                tickStroke,
-            )
-            drawLine(
-                tickColor,
-                Offset(baseCenter.x + tickInner, baseCenter.y),
-                Offset(baseCenter.x + tickOuter, baseCenter.y),
-                tickStroke,
-            )
+            listOf(Offset(0f, -1f), Offset(0f, 1f), Offset(-1f, 0f), Offset(1f, 0f)).forEach { d ->
+                drawLine(palette.tick, baseCenter + d * tickInner, baseCenter + d * tickOuter, tickStroke)
+            }
 
-            // Thumbstick knob
+            // Thumbstick knob: a raised cap of the same material, lit by the accent while held.
             val knobCenter = baseCenter + knobOffset
             if (active) {
-                drawCircle(
-                    color = colors.accent.copy(alpha = 0.24f),
-                    radius = knobRadius * 1.25f,
-                    center = knobCenter,
-                )
+                drawCircle(color = colors.accent.copy(alpha = 0.22f), radius = knobRadius * 1.3f, center = knobCenter)
             }
+            drawCircle(color = palette.shade, radius = knobRadius, center = knobCenter, style = Stroke(2.5.dp.toPx()))
+            val knobTone = palette.tone(if (active) KeyTone.Pressed else KeyTone.Idle)
             drawCircle(
-                color = if (active) colors.accent.copy(alpha = 0.42f) else palette.knobIdle,
+                brush =
+                Brush.verticalGradient(
+                    listOf(knobTone.fillLit, knobTone.fillShade),
+                    startY = knobCenter.y - knobRadius,
+                    endY = knobCenter.y + knobRadius,
+                ),
                 radius = knobRadius,
                 center = knobCenter,
             )
             drawCircle(
-                color = if (active) colors.accent else colors.textMuted.copy(alpha = palette.labelAlpha * 0.65f),
+                brush =
+                Brush.verticalGradient(
+                    listOf(knobTone.rimLit, knobTone.rimShade),
+                    startY = knobCenter.y - knobRadius,
+                    endY = knobCenter.y + knobRadius,
+                ),
                 radius = knobRadius,
                 center = knobCenter,
-                style = Stroke(width = 1.5.dp.toPx()),
+                style = Stroke(width = (if (active) 1.5.dp else 1.dp).toPx()),
             )
         }
         if (!active) {
-            Text(
-                text = label,
-                style = Amphora.type.monoSmall.copy(fontSize = labelSp.sp, fontWeight = FontWeight.Medium),
-                color = colors.textMuted.copy(alpha = palette.labelAlpha * 0.82f),
-            )
+            Text(text = label, style = overlayMonoStyle(labelDp, FontWeight.Medium), color = palette.labelMuted)
         }
     }
 }
 
 @Composable
 private fun VirtualDpad(
-    palette: PadPalette,
+    palette: OverlayPalette,
     onDirection: (hatX: Int, hatY: Int) -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 114.dp,
 ) {
-    val colors = Amphora.colors
     var hatX by remember { mutableIntStateOf(0) }
     var hatY by remember { mutableIntStateOf(0) }
     val currentOnDirection by rememberUpdatedState(onDirection)
@@ -681,94 +684,87 @@ private fun VirtualDpad(
                 }
             },
     ) {
+        // One continuous cross (not four floating tiles) in the shared key material; the held arm lights.
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
-            val armW = w * 0.32f
-            val armL = h * 0.34f
-            val cx = w / 2f
-            val cy = h / 2f
-            val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-            val strokePx = 1.dp.toPx()
-
-            fun drawArm(left: Float, top: Float, width: Float, height: Float, lit: Boolean, dirX: Int, dirY: Int) {
-                drawRoundRect(
-                    color = if (lit) colors.accent.copy(alpha = 0.38f) else palette.surface,
-                    topLeft = Offset(left, top),
-                    size = Size(width, height),
-                    cornerRadius = corner,
-                )
-                drawRoundRect(
-                    color = if (lit) colors.accent else palette.hairline,
-                    topLeft = Offset(left, top),
-                    size = Size(width, height),
-                    cornerRadius = corner,
-                    style = Stroke(width = if (lit) 1.5.dp.toPx() else strokePx),
-                )
-                val mx = left + width / 2f
-                val my = top + height / 2f
-                val tri = minOf(width, height) * 0.24f
-                val arrow = Path().apply {
-                    when {
-                        dirY < 0 -> {
-                            moveTo(mx, my - tri)
-                            lineTo(mx - tri * 1.15f, my + tri * 0.7f)
-                            lineTo(mx + tri * 1.15f, my + tri * 0.7f)
-                        }
-                        dirY > 0 -> {
-                            moveTo(mx, my + tri)
-                            lineTo(mx - tri * 1.15f, my - tri * 0.7f)
-                            lineTo(mx + tri * 1.15f, my - tri * 0.7f)
-                        }
-                        dirX < 0 -> {
-                            moveTo(mx - tri, my)
-                            lineTo(mx + tri * 0.7f, my - tri * 1.15f)
-                            lineTo(mx + tri * 0.7f, my + tri * 1.15f)
-                        }
-                        else -> {
-                            moveTo(mx + tri, my)
-                            lineTo(mx - tri * 0.7f, my - tri * 1.15f)
-                            lineTo(mx - tri * 0.7f, my + tri * 1.15f)
-                        }
-                    }
-                    close()
+            val arm = w * 0.34f
+            val inset = 2.dp.toPx()
+            val corner = CornerRadius(arm * 0.28f)
+            val vertical = Rect(w / 2f - arm / 2f, inset, w / 2f + arm / 2f, h - inset)
+            val horizontal = Rect(inset, h / 2f - arm / 2f, w - inset, h / 2f + arm / 2f)
+            val cross =
+                Path().apply {
+                    op(
+                        Path().apply { addRoundRect(RoundRect(vertical, corner)) },
+                        Path().apply { addRoundRect(RoundRect(horizontal, corner)) },
+                        PathOperation.Union,
+                    )
                 }
-                drawPath(
-                    path = arrow,
-                    color = if (lit) colors.accent else colors.text.copy(alpha = palette.labelAlpha * 0.72f),
+            val idle = palette.tone(KeyTone.Idle)
+            drawPath(cross, palette.shade, style = Stroke(width = 2.5.dp.toPx()))
+            drawPath(cross, Brush.verticalGradient(listOf(idle.fillLit, idle.fillShade)))
+
+            val reach = (h - inset * 2f - arm) / 2f
+            val arms =
+                listOf(
+                    Triple(Rect(vertical.left, vertical.top, vertical.right, vertical.top + reach), 0, -1),
+                    Triple(Rect(vertical.left, vertical.bottom - reach, vertical.right, vertical.bottom), 0, 1),
+                    Triple(Rect(horizontal.left, horizontal.top, horizontal.left + reach, horizontal.bottom), -1, 0),
+                    Triple(Rect(horizontal.right - reach, horizontal.top, horizontal.right, horizontal.bottom), 1, 0),
                 )
+            arms.forEach { (r, dx, dy) ->
+                val lit = (dx != 0 && hatX == dx) || (dy != 0 && hatY == dy)
+                if (lit) {
+                    clipPath(cross) { drawRect(palette.accent.copy(alpha = 0.40f), r.topLeft, r.size) }
+                }
+                val c = r.center
+                val tri = arm * 0.16f
+                val chevron =
+                    Path().apply {
+                        moveTo(c.x + dx * tri, c.y + dy * tri)
+                        lineTo(c.x - dx * tri * 0.7f - dy * tri * 1.1f, c.y - dy * tri * 0.7f - dx * tri * 1.1f)
+                        lineTo(c.x - dx * tri * 0.7f + dy * tri * 1.1f, c.y - dy * tri * 0.7f + dx * tri * 1.1f)
+                        close()
+                    }
+                drawPath(chevron, if (lit) palette.accent else palette.labelMuted)
             }
-
-            // Up, Down, Left, Right arms
-            drawArm(cx - armW / 2f, 2.dp.toPx(), armW, armL, hatY < 0, 0, -1)
-            drawArm(cx - armW / 2f, h - armL - 2.dp.toPx(), armW, armL, hatY > 0, 0, 1)
-            drawArm(2.dp.toPx(), cy - armW / 2f, armL, armW, hatX < 0, -1, 0)
-            drawArm(w - armL - 2.dp.toPx(), cy - armW / 2f, armL, armW, hatX > 0, 1, 0)
-
-            // Center pivot disc
-            drawCircle(color = palette.surface, radius = armW * 0.38f, center = Offset(cx, cy))
+            drawPath(
+                cross,
+                Brush.verticalGradient(listOf(idle.rimLit, idle.rimShade)),
+                style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round),
+            )
+            // Center dimple: the pivot, recessed.
+            drawCircle(palette.fillBottom, radius = arm * 0.22f, center = Offset(w / 2f, h / 2f))
             drawCircle(
-                color = palette.hairline,
-                radius = armW * 0.38f,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokePx),
+                palette.rimBottom,
+                radius = arm * 0.22f,
+                center = Offset(w / 2f, h / 2f),
+                style = Stroke(1.dp.toPx()),
             )
         }
     }
 }
 
-private data class PadPalette(val surface: Color, val knobIdle: Color, val hairline: Color, val labelAlpha: Float) {
-    companion object {
-        fun of(surfaceAlpha: Float): PadPalette {
-            val a = surfaceAlpha.coerceIn(0.20f, 0.85f)
-            return PadPalette(
-                surface = Color(0xFF131518).copy(alpha = a),
-                knobIdle = Color(0xFF1B1E22).copy(alpha = (a + 0.16f).coerceIn(0.32f, 0.92f)),
-                hairline = Color.White.copy(alpha = (a * 0.45f).coerceIn(0.14f, 0.45f)),
-                labelAlpha = (a + 0.36f).coerceIn(0.60f, 0.96f),
-            )
-        }
-    }
+private const val PAD_SURFACE_BOOST = 0.14f
+private val GLYPH_SHADOW = Color.Black.copy(alpha = 0.55f)
+private const val PAD_SIDE_DP = 20f
+private const val PAD_TOP_DP = 14f
+private const val PAD_BOTTOM_DP = 28f
+private const val SHOULDER_WIDTH_U = 10.4f
+private const val SHOULDER_HEIGHT_U = 5.8f
+private const val SHOULDER_GAP_U = 1.4f
+
+internal fun gamepadUnitDp(contentHeightDp: Float, scaleFactor: Float): Float =
+    ((contentHeightDp / 72f) * scaleFactor).coerceIn(4.6f, 10.6f)
+
+/**
+ * Width, from either safe edge, that the shoulder cluster occupies for a safe-area height of
+ * [safeHeightDp]: the performance HUD stays between the two clusters while the pad is shown.
+ */
+internal fun gamepadShoulderReserveDp(safeHeightDp: Float, scaleFactor: Float): Float {
+    val u = gamepadUnitDp(safeHeightDp - PAD_TOP_DP - PAD_BOTTOM_DP, scaleFactor)
+    return PAD_SIDE_DP + u * (2f * SHOULDER_WIDTH_U + SHOULDER_GAP_U)
 }
 
 private fun clampVector(delta: Offset, maxRadius: Float): Offset {

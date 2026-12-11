@@ -594,6 +594,7 @@ internal class SessionActivity : ComponentActivity() {
         val padVisible = ui?.virtualGamepadVisible == true && activeFloodColor == null
         if (gamepadLayer.isVisible != padVisible) {
             gamepadLayer.isVisible = padVisible
+            if (hudVisible) perfHudHost.post { applyPerfHudPosition(animate = true) }
         }
         val kbmVisible = ui?.kbmOverlayVisible == true && activeFloodColor == null
         if (kbmLeftDock.isVisible != kbmVisible) {
@@ -716,11 +717,25 @@ internal class SessionActivity : ComponentActivity() {
 
     private fun perfHudBounds(): HudBounds {
         if (!::rootView.isInitialized || !::perfHudHost.isInitialized) return HudBounds(0f, 0f, 0f, 0f)
-        val marginPx = HUD_EDGE_MARGIN_DP * resources.displayMetrics.density
-        val minX = safeInsetLeft + marginPx
+        val density = resources.displayMetrics.density
+        val marginPx = HUD_EDGE_MARGIN_DP * density
+        val padReservePx =
+            if (::gamepadLayer.isInitialized && gamepadLayer.isVisible) {
+                val safeHeightDp = (rootView.height - safeInsetTop - safeInsetBottom) / density
+                gamepadShoulderReserveDp(safeHeightDp, SessionHost.ui.value?.gamepadScale?.factor ?: 1f) * density
+            } else {
+                0f
+            }
+        val minX = safeInsetLeft + marginPx + padReservePx
         val minY = safeInsetTop + marginPx
-        val maxX = (rootView.width - safeInsetRight - marginPx - perfHudHost.width).coerceAtLeast(minX)
-        val maxY = (rootView.height - safeInsetBottom - marginPx - perfHudHost.height).coerceAtLeast(minY)
+        val maxX =
+            (rootView.width - safeInsetRight - marginPx - padReservePx - perfHudHost.width).coerceAtLeast(minX)
+        val maxY =
+            if (padReservePx > 0f) {
+                minY
+            } else {
+                (rootView.height - safeInsetBottom - marginPx - perfHudHost.height).coerceAtLeast(minY)
+            }
         return HudBounds(minX, maxX, minY, maxY)
     }
 

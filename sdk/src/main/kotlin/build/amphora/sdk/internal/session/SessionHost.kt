@@ -94,9 +94,9 @@ internal enum class HudCorner {
 
 /** Performance HUD background opacity preset. */
 internal enum class HudOpacity(val key: String, val bgAlpha: Float, val borderAlpha: Float, val label: String) {
-    Ghost("ghost", 0.30f, 0.35f, "30%"),
-    Balanced("balanced", 0.58f, 0.72f, "60%"),
-    Solid("solid", 0.84f, 1.0f, "85%"),
+    Ghost("ghost", 0.50f, 0.45f, "50%"),
+    Balanced("balanced", 0.87f, 0.80f, "85%"),
+    Solid("solid", 0.94f, 1.0f, "95%"),
     ;
 
     companion object {

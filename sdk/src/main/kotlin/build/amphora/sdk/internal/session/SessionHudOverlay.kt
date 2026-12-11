@@ -19,14 +19,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -246,15 +247,12 @@ private fun hudTextShadow(opacity: HudOpacity): Shadow? = if (opacity == HudOpac
 private fun MiniFpsBadge(sample: HudSample, opacity: HudOpacity, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val hasFps = sample.metrics.active && sample.metrics.fps >= 0.5f
-    val shape = RoundedCornerShape(6.dp)
     val shadow = hudTextShadow(opacity)
     Row(
         modifier = modifier
-            .height(24.dp)
-            .clip(shape)
-            .background(colors.canvas.copy(alpha = opacity.bgAlpha))
-            .border(0.75.dp, colors.hairlineStrong.copy(alpha = opacity.borderAlpha), shape)
-            .padding(horizontal = 8.dp),
+            .height(HudBarHeight)
+            .hudSurface(opacity)
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -301,14 +299,11 @@ private fun BarHudPill(sample: HudSample, thermalStatus: Int, opacity: HudOpacit
     }
     if (!hasFps && segments.isEmpty()) return
 
-    val shape = RoundedCornerShape(6.dp)
     Row(
         modifier = modifier
-            .height(24.dp)
-            .clip(shape)
-            .background(colors.canvas.copy(alpha = opacity.bgAlpha))
-            .border(0.75.dp, colors.hairlineStrong.copy(alpha = opacity.borderAlpha), shape)
-            .padding(horizontal = 9.dp),
+            .height(HudBarHeight)
+            .hudSurface(opacity)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -339,7 +334,8 @@ private fun BarHudPill(sample: HudSample, thermalStatus: Int, opacity: HudOpacit
         }
         segments.forEachIndexed { index, (text, color) ->
             if (hasFps || index > 0) {
-                Box(Modifier.width(1.dp).height(10.dp).background(colors.hairlineStrong))
+                val divider = colors.hairlineStrong.scaleAlpha(opacity.borderAlpha)
+                Box(Modifier.width(1.dp).height(10.dp).background(divider))
             }
             Text(
                 text = text,
@@ -364,7 +360,6 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
     val nowMs = System.currentTimeMillis()
     if (hasLiveFps) lastFpsAt = nowMs
     val showFpsSection = hasLiveFps || (lastFpsAt > 0L && nowMs - lastFpsAt < FPS_HOLD_MS)
-    val shape = RoundedCornerShape(8.dp)
     val deviceParts = buildList {
         thermalAlertBadge(thermalStatus, colors)?.let(::add)
         sample.battery.tempC?.let { temp ->
@@ -385,10 +380,8 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
     Column(
         modifier = modifier
             .width(DetailCardWidth)
-            .clip(shape)
-            .background(colors.canvas.copy(alpha = opacity.bgAlpha))
-            .border(0.75.dp, colors.hairlineStrong.copy(alpha = opacity.borderAlpha), shape)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .hudSurface(opacity)
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (showFpsSection) {
@@ -441,9 +434,9 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
             FpsHistoryGraph(
                 samples = sample.fpsHistory,
                 shadow = shadow,
-                modifier = Modifier.fillMaxWidth().height(38.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
             )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline.copy(alpha = opacity.borderAlpha)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline.scaleAlpha(opacity.borderAlpha)))
         }
         if (deviceParts.isNotEmpty()) {
             Row(
@@ -480,9 +473,9 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
                 val memLabel =
                     when {
                         sample.rssMiB != null && sample.vramMiB != null ->
-                            "${sample.rssMiB}M · GPU ${sample.vramMiB}M"
-                        sample.rssMiB != null -> "${sample.rssMiB} MiB"
-                        sample.vramMiB != null -> "GPU ${sample.vramMiB} MiB"
+                            "RAM ${sample.rssMiB}M · VRAM ${sample.vramMiB}M"
+                        sample.rssMiB != null -> "RAM ${sample.rssMiB} MiB"
+                        sample.vramMiB != null -> "VRAM ${sample.vramMiB} MiB"
                         else -> ""
                     }
                 Text(
@@ -519,12 +512,14 @@ private fun FpsHistoryGraph(samples: List<Float>, shadow: Shadow?, modifier: Mod
         }
     val midFps = maxFps / 2f
 
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+        val headroom = maxHeight * GRAPH_HEADROOM
+        val floorPad = 3.dp
         Canvas(Modifier.fillMaxSize().padding(end = 22.dp)) {
-            val padY = 4.dp.toPx()
-            val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+            val padTop = headroom.toPx()
+            val usableH = (size.height - padTop - floorPad.toPx()).coerceAtLeast(1f)
             val dash = PathEffect.dashPathEffect(floatArrayOf(3f, 4f))
-            fun yFor(fps: Float): Float = padY + usableH * (1f - (fps.coerceIn(0f, maxFps) / maxFps))
+            fun yFor(fps: Float): Float = padTop + usableH * (1f - (fps.coerceIn(0f, maxFps) / maxFps))
 
             drawLine(
                 color = colors.hairlineStrong.copy(alpha = 0.45f),
@@ -603,26 +598,51 @@ private fun FpsHistoryGraph(samples: List<Float>, shadow: Shadow?, modifier: Mod
             drawCircle(color = Color.White, radius = 2.0.dp.toPx(), center = tip)
         }
 
-        Column(
-            modifier = Modifier.fillMaxHeight().align(Alignment.CenterEnd).padding(vertical = 1.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Text(
-                text = "${maxFps.roundToInt()}",
-                style = Amphora.type.monoSmall.copy(fontSize = 8.sp, lineHeight = 9.sp, shadow = shadow),
-                color = colors.textFaint,
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "${midFps.roundToInt()}",
-                style = Amphora.type.monoSmall.copy(fontSize = 8.sp, lineHeight = 9.sp, shadow = shadow),
-                color = colors.textFaint,
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-        }
+        val labelStyle = Amphora.type.monoSmall.copy(fontSize = 8.sp, lineHeight = 9.sp, shadow = shadow)
+        val labelHalf = 4.5.dp
+        Text(
+            text = "${maxFps.roundToInt()}",
+            style = labelStyle,
+            color = colors.textFaint,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd).offset(y = headroom - labelHalf),
+        )
+        Text(
+            text = "${midFps.roundToInt()}",
+            style = labelStyle,
+            color = colors.textFaint,
+            maxLines = 1,
+            modifier =
+            Modifier.align(Alignment.TopEnd).offset(y = headroom + (maxHeight - headroom - floorPad) / 2 - labelHalf),
+        )
     }
+}
+
+/** Multiplies a token's own alpha instead of replacing it (a 15% hairline stays a hairline). */
+private fun Color.scaleAlpha(factor: Float): Color = copy(alpha = alpha * factor)
+
+/**
+ * The one HUD material for Mini / FPS / Detail: graphite glass at the user's opacity, an 8dp
+ * corner and a top-lit hairline rim (the same dual-rim idea as the touch overlays), never a
+ * bright white outline.
+ */
+@Composable
+private fun Modifier.hudSurface(opacity: HudOpacity): Modifier {
+    val colors = Amphora.colors
+    val shape = RoundedCornerShape(8.dp)
+    val rim =
+        Brush.verticalGradient(
+            listOf(
+                colors.text.copy(alpha = 0.16f * opacity.borderAlpha),
+                colors.text.copy(
+                    alpha =
+                    0.05f * opacity.borderAlpha,
+                ),
+            ),
+        )
+    return clip(shape)
+        .background(colors.canvas.copy(alpha = opacity.bgAlpha))
+        .border(0.75.dp, rim, shape)
 }
 
 @Composable
@@ -883,6 +903,8 @@ internal fun readWineRssMiB(
     return (totalPages * pageSize) / (1024L * 1024L)
 }
 
+private const val GRAPH_HEADROOM = 0.22f
+private val HudBarHeight = 26.dp
 private val DetailCardWidth = 204.dp
 private const val FPS_HISTORY_POINTS = 96
 private const val HUD_DETAIL_POLL_MS = 100L

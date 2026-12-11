@@ -36,8 +36,6 @@
     <string name="amphora_log_waiting">Waiting for output…</string>
     <string name="amphora_session_ending">Ending session</string>
     <string name="amphora_session_ending_detail">Closing Wine session…</string>
-    <string name="amphora_session_label">Session</string>
-    <string name="amphora_pill_running">Running</string>
     <string name="amphora_kv_scaling">Scaling</string>
     <string name="amphora_kv_runtime">Runtime</string>
     <string name="amphora_kv_desktop">Desktop</string>
@@ -138,7 +136,7 @@
     <string name="amphora_tool_regedit_title">Registry Editor</string>
     <string name="amphora_tool_regedit_detail">Inspect and edit prefix registry</string>
     <string name="amphora_tool_winecfg_title">Wine Configuration</string>
-    <string name="amphora_tool_winecfg_detail" translatable="false">winecfg</string>
+    <string name="amphora_tool_winecfg_detail">Windows version, audio and DLL overrides</string>
     <string name="amphora_tool_taskmgr_title">Task Manager</string>
     <string name="amphora_tool_taskmgr_detail">Inspect processes and CPU usage</string>
     <string name="amphora_tool_control_title">Control Panel</string>

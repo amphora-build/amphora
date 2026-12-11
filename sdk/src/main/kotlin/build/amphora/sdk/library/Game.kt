@@ -159,7 +159,7 @@ public enum class BuiltinTool(
     Winecfg(
         "Wine Configuration",
         R.string.amphora_tool_winecfg_title,
-        "winecfg",
+        "Windows version, audio and DLL overrides",
         R.string.amphora_tool_winecfg_detail,
         listOf("winecfg.exe"),
     ),
