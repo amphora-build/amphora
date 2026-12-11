@@ -26,6 +26,14 @@ import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.driver.WineDriver
 import kotlin.math.roundToInt
 
+/** Live cursor semantics pushed by Wine's `ANDROID_SetCursor`. */
+internal data class CursorContext(
+    /** True when the game hid the cursor (`SetCursor(NULL)` or fully transparent custom bitmap). */
+    val hidden: Boolean = false,
+    /** True when the game set an I-beam text cursor (`OCR_IBEAM` -> `PointerIcon.TYPE_TEXT`). */
+    val isTextInput: Boolean = false,
+)
+
 /**
  * Mirrors Wine's window hierarchy as Android views, ported from Wine's
  * `WineActivity.java` (dlls/wineandroid.drv, LGPL-2.1-or-later).
@@ -77,6 +85,15 @@ internal class WindowTree(
         /** Trackpad virtual cursor moved or changed drag state. */
         fun onTrackpadCursor(state: TrackpadCursorState) = Unit
 
+        /** Wine updated cursor visibility or text-input shape. */
+        fun onCursorContext(context: CursorContext) = Unit
+
+        /** Wine programmatically moved the cursor (`SetCursorPos`). */
+        fun onCursorPosChanged(x: Int, y: Int) = Unit
+
+        /** Synthetic modifier latch state changed (`OFF` / `ONCE` / `LOCKED`). */
+        fun onModifierLatches(latches: Map<Int, ModifierLatch>) = Unit
+
         /** User performed a 3-finger quick tap to toggle the soft keyboard. */
         fun onThreeFingerTap() = Unit
     }
@@ -92,6 +109,7 @@ internal class WindowTree(
     private var pointerTargetHwnd: Int = 0
     private var currentDesktopWidth: Int = desktopWidth.coerceAtLeast(1)
     private var currentDesktopHeight: Int = desktopHeight.coerceAtLeast(1)
+    private var cursorContext: CursorContext = CursorContext()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pointerScheduler =
@@ -99,7 +117,22 @@ internal class WindowTree(
             mainHandler.postDelayed(task, delayMs)
             DelayedTask { mainHandler.removeCallbacks(task) }
         }
-    private val pointerDispatcher = PointerDispatcher(port, pointerScheduler)
+    private val keyDispatcher =
+        KeyDispatcher(
+            port = port,
+            scheduler = pointerScheduler,
+            onLatchesChanged = { events.onModifierLatches(it) },
+        )
+    private val pointerDispatcher =
+        PointerDispatcher(
+            port = port,
+            scheduler = pointerScheduler,
+            onButtonReleased = { hwnd, button ->
+                if (button == PointerProtocol.BUTTON_PRIMARY || button == PointerProtocol.BUTTON_SECONDARY) {
+                    keyDispatcher.consumeOneShotModifiers(hwnd)
+                }
+            },
+        )
 
     private val pointerEmitter =
         object : PointerEmitter {
@@ -108,6 +141,11 @@ internal class WindowTree(
             override fun moveAbs(x: Int, y: Int) {
                 val hwnd = targetHwnd()
                 if (hwnd != 0) pointerDispatcher.moveAbs(hwnd, x, y)
+            }
+
+            override fun moveRel(dx: Int, dy: Int) {
+                val hwnd = targetHwnd()
+                if (hwnd != 0) pointerDispatcher.moveRel(hwnd, dx, dy)
             }
 
             override fun buttonDown(button: Int) {
@@ -149,6 +187,15 @@ internal class WindowTree(
             desktopHeight = desktopHeight,
             emitter = pointerEmitter,
             scheduler = pointerScheduler,
+        )
+
+    private val rtsTouch =
+        RtsTouchPointer(
+            desktopWidth = desktopWidth,
+            desktopHeight = desktopHeight,
+            emitter = pointerEmitter,
+            scheduler = pointerScheduler,
+            isExternalCameraActive = { cursorContext.hidden || pointerDispatcher.hasExternalCameraHold() },
         )
 
     /** Active touch mode, live-toggleable from the session menu. */
@@ -260,16 +307,34 @@ internal class WindowTree(
     }
 
     override fun onSetCursor(id: Int, width: Int, height: Int, hotspotX: Int, hotspotY: Int, bits: IntArray?) {
+        val validBits =
+            bits?.takeIf { width > 0 && height > 0 && it.size.toLong() >= width.toLong() * height.toLong() }
         cursor =
-            if (bits != null && width > 0 && height > 0 && bits.size.toLong() >= width.toLong() * height.toLong()) {
+            if (validBits != null) {
                 PointerIcon.create(
-                    Bitmap.createBitmap(bits, width, height, Bitmap.Config.ARGB_8888),
+                    Bitmap.createBitmap(validBits, width, height, Bitmap.Config.ARGB_8888),
                     hotspotX.coerceIn(0, width - 1).toFloat(),
                     hotspotY.coerceIn(0, height - 1).toFloat(),
                 )
             } else {
                 PointerIcon.getSystemIcon(context, id)
             }
+        val hidden =
+            if (validBits != null) {
+                validBits.none { (it ushr 24) != 0 }
+            } else {
+                id == 0 || id == PointerIcon.TYPE_NULL
+            }
+        val next = CursorContext(hidden = hidden, isTextInput = validBits == null && id == PointerIcon.TYPE_TEXT)
+        if (next != cursorContext) {
+            cursorContext = next
+            events.onCursorContext(next)
+        }
+    }
+
+    override fun onSetCursorPos(x: Int, y: Int) {
+        trackpad.syncCursorPos(x, y)
+        events.onCursorPosChanged(x, y)
     }
 
     override fun onSetPointerCapture(capture: Boolean) {
@@ -329,8 +394,100 @@ internal class WindowTree(
         currentDesktopHeight = height.coerceAtLeast(1)
         trackpad.resize(currentDesktopWidth, currentDesktopHeight)
         directTouch.resize(currentDesktopWidth, currentDesktopHeight)
+        rtsTouch.resize(currentDesktopWidth, currentDesktopHeight)
         port.desktopChanged(width, height)
         events.onDesktopSized(width, height)
+    }
+
+    internal fun setRtsCameraButton(button: Int) {
+        rtsTouch.cameraDragButton = button
+    }
+
+    private fun activeHwnd(): Int = desktop?.hwnd ?: pointerTargetHwnd
+
+    internal fun vkeyDown(vkey: Int, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.keyDown(hwnd, vkey, source)
+    }
+
+    internal fun vkeyUp(vkey: Int, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.keyUp(hwnd, vkey, source)
+    }
+
+    internal fun tapVKey(vkey: Int) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.tapKey(hwnd, vkey)
+    }
+
+    internal fun tapVKeyCombo(vkeys: List<Int>) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.tapCombo(hwnd, vkeys)
+    }
+
+    internal fun comboDown(vkeys: List<Int>, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.comboDown(hwnd, vkeys, source)
+    }
+
+    internal fun comboUp(vkeys: List<Int>, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.comboUp(hwnd, vkeys, source)
+    }
+
+    internal fun cycleModifierLatch(vkey: Int): ModifierLatch {
+        val hwnd = activeHwnd()
+        return if (hwnd != 0) keyDispatcher.cycleModifierLatch(hwnd, vkey) else ModifierLatch.Off
+    }
+
+    internal fun releaseKeySource(source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.releaseSource(hwnd, source)
+    }
+
+    internal fun releaseAllKeys() {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.releaseAll(hwnd)
+    }
+
+    internal fun pointerMoveAbs(x: Int, y: Int) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.moveAbs(hwnd, x, y)
+    }
+
+    internal fun pointerMoveRel(dx: Int, dy: Int) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.moveRel(hwnd, dx, dy)
+    }
+
+    internal fun pointerButtonDown(button: Int, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.buttonDown(hwnd, button, source)
+    }
+
+    internal fun pointerButtonUp(button: Int, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.buttonUp(hwnd, button, source = source)
+    }
+
+    internal fun pointerTap(button: Int, source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.tap(hwnd, button, source = source)
+    }
+
+    internal fun pointerWheel(vdelta: Int, hdelta: Int = 0) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.wheel(hwnd, vdelta, hdelta)
+    }
+
+    internal fun releasePointerSource(source: String) {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) pointerDispatcher.releaseSource(hwnd, source)
+    }
+
+    internal fun releaseAllInputs() {
+        releaseAllPointers()
+        releaseAllKeys()
     }
 
     internal fun framePresented() {
@@ -342,6 +499,7 @@ internal class WindowTree(
     internal fun releaseAllPointers() {
         trackpad.onCancel()
         directTouch.onCancel()
+        rtsTouch.onCancel()
         val hwnd = desktop?.hwnd ?: pointerTargetHwnd
         if (hwnd != 0) pointerDispatcher.releaseAll(hwnd)
     }
@@ -356,6 +514,15 @@ internal class WindowTree(
         return when (touchMode) {
             TouchMode.Trackpad -> handleTrackpadTouch(hwnd, event)
             TouchMode.Direct -> handleDirectTouch(event) { idx ->
+                DirectTouchSample(
+                    id = event.getPointerId(idx),
+                    desktopX = (event.getX(idx) + windowOffsetX).roundToInt(),
+                    desktopY = (event.getY(idx) + windowOffsetY).roundToInt(),
+                    xDp = event.getRawX(idx) / density,
+                    yDp = event.getRawY(idx) / density,
+                )
+            }
+            TouchMode.Rts -> handleRtsTouch(event) { idx ->
                 DirectTouchSample(
                     id = event.getPointerId(idx),
                     desktopX = (event.getX(idx) + windowOffsetX).roundToInt(),
@@ -475,6 +642,24 @@ internal class WindowTree(
         return true
     }
 
+    private inline fun handleRtsTouch(event: MotionEvent, sampleAt: (Int) -> DirectTouchSample): Boolean {
+        val timeMs = event.eventTime
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> rtsTouch.onDown(sampleAt(0), timeMs)
+            MotionEvent.ACTION_POINTER_DOWN -> rtsTouch.onPointerDown(sampleAt(event.actionIndex), timeMs)
+            MotionEvent.ACTION_MOVE -> {
+                val count = event.pointerCount.coerceAtMost(MAX_TRACKPAD_POINTERS)
+                val samples = ArrayList<DirectTouchSample>(count)
+                for (i in 0 until count) samples.add(sampleAt(i))
+                rtsTouch.onMove(samples, timeMs)
+            }
+            MotionEvent.ACTION_POINTER_UP -> rtsTouch.onPointerUp(event.getPointerId(event.actionIndex), timeMs)
+            MotionEvent.ACTION_UP -> rtsTouch.onUp(event.getPointerId(event.actionIndex), timeMs)
+            MotionEvent.ACTION_CANCEL -> rtsTouch.onCancel()
+        }
+        return true
+    }
+
     internal fun handleLetterboxTouch(event: MotionEvent, transform: SurfaceTransform? = null): Boolean {
         val hwnd = desktop?.hwnd ?: return false
         if (!isTouchscreenFinger(event)) return false
@@ -485,6 +670,19 @@ internal class WindowTree(
                 val t = transform ?: return false
                 if (t.scaleX <= 0f || t.scaleY <= 0f) return false
                 handleDirectTouch(event) { idx ->
+                    DirectTouchSample(
+                        id = event.getPointerId(idx),
+                        desktopX = ((event.getX(idx) - t.offsetX) / t.scaleX).roundToInt(),
+                        desktopY = ((event.getY(idx) - t.offsetY) / t.scaleY).roundToInt(),
+                        xDp = event.getRawX(idx) / density,
+                        yDp = event.getRawY(idx) / density,
+                    )
+                }
+            }
+            TouchMode.Rts -> {
+                val t = transform ?: return false
+                if (t.scaleX <= 0f || t.scaleY <= 0f) return false
+                handleRtsTouch(event) { idx ->
                     DirectTouchSample(
                         id = event.getPointerId(idx),
                         desktopX = ((event.getX(idx) - t.offsetX) / t.scaleX).roundToInt(),

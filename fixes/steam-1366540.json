@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 1366540
+  },
+  "values": {
+    "input.touch": "rts",
+    "input.kbmPreset": "dsp"
+  },
+  "reason": "Dyson Sphere Program has no native controller support; enable RTS pinch/orbit gestures and the DSP KBM radial preset.",
+  "source": "Amphora RTS/Builder preset (Y700 verified)"
+}

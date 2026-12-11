@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:d5a5d7d77f07c7d6e7e6800811a676ec241f030a1aff1baf48e22e2cf38fcc3d
+sha256:c3df3fa69e8b2cee91e9a48f46708a8d148f004faad795ac08424837d70d2ffd
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -1782,11 +1782,11 @@ public final class build.amphora.sdk.settings.ConfigEntry$Companion {
 }
 public final class build.amphora.sdk.settings.EffectiveConfig {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.settings.EffectiveConfig(java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.settings.EffectiveConfig(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
-  public final boolean component17();
+  public build.amphora.sdk.settings.EffectiveConfig(java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.settings.EffectiveConfig(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
+  public final boolean component19();
   public final boolean getBackgroundPause();
-  public final build.amphora.sdk.settings.EffectiveConfig copy(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
+  public final build.amphora.sdk.settings.EffectiveConfig copy(java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List<java.lang.String>, java.lang.Long, java.util.List<build.amphora.sdk.settings.ResolvedSetting>, java.util.List<build.amphora.sdk.settings.ConfigEntry>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean);
   public final int component7();
   public final int getDpi();
   public final java.lang.Long component10();
@@ -1795,6 +1795,8 @@ public final class build.amphora.sdk.settings.EffectiveConfig {
   public final java.lang.String component14();
   public final java.lang.String component15();
   public final java.lang.String component16();
+  public final java.lang.String component17();
+  public final java.lang.String component18();
   public final java.lang.String component4();
   public final java.lang.String component5();
   public final java.lang.String component6();
@@ -1802,7 +1804,9 @@ public final class build.amphora.sdk.settings.EffectiveConfig {
   public final java.lang.String describe();
   public final java.lang.String getCustomResolution();
   public final java.lang.String getFrameRate();
+  public final java.lang.String getGamepadMode();
   public final java.lang.String getHud();
+  public final java.lang.String getKbmPreset();
   public final java.lang.String getResolution();
   public final java.lang.String getScale();
   public final java.lang.String getShaderCloud();
@@ -1823,7 +1827,7 @@ public final class build.amphora.sdk.settings.EffectiveConfig {
   public final java.util.Map<java.lang.String, java.lang.String> envMap();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.settings.EffectiveConfig copy$default(build.amphora.sdk.settings.EffectiveConfig, java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
+  public static build.amphora.sdk.settings.EffectiveConfig copy$default(build.amphora.sdk.settings.EffectiveConfig, java.util.List, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.List, java.lang.Long, java.util.List, java.util.List, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
   public static final build.amphora.sdk.settings.EffectiveConfig$Companion Companion;
 }
 public final class build.amphora.sdk.settings.EffectiveConfig$Companion {
@@ -2051,7 +2055,9 @@ public final class build.amphora.sdk.settings.SettingsCatalog {
   public static final java.lang.String DLL_OVERRIDES = "wine.dllOverrides";
   public static final java.lang.String DPI = "display.dpi";
   public static final java.lang.String ENV = "wine.env";
+  public static final java.lang.String GAMEPAD_MODE = "input.gamepadMode";
   public static final java.lang.String HUD = "display.hud";
+  public static final java.lang.String KBM_PRESET = "input.kbmPreset";
   public static final java.lang.String RESOLUTION = "display.resolution";
   public static final java.lang.String RESOLUTION_CUSTOM = "display.resolution.custom";
   public static final java.lang.String SCALE = "display.scale";

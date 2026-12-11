@@ -74,6 +74,8 @@ internal class SessionActivity : ComponentActivity() {
     private lateinit var perfHudHost: LockableHudLayout
     private lateinit var perfHudView: ComposeView
     private lateinit var gamepadLayer: ComposeView
+    private lateinit var kbmLeftDock: ComposeView
+    private lateinit var kbmRightDock: ComposeView
     private lateinit var menuHandle: ComposeView
     private lateinit var overlayHost: OverlayHostLayout
     private lateinit var overlay: ComposeView
@@ -138,12 +140,14 @@ internal class SessionActivity : ComponentActivity() {
                     val ui by SessionHost.ui.collectAsStateWithLifecycle()
                     val transform by surface.transformFlow.collectAsStateWithLifecycle()
                     val cursor by SessionHost.trackpadCursor.collectAsStateWithLifecycle()
+                    val radialMenu by SessionHost.radialMenu.collectAsStateWithLifecycle()
                     AmphoraTheme {
                         ui?.let {
                             SessionHudLayer(
                                 ui = it,
                                 transform = transform,
                                 cursor = cursor,
+                                radialMenu = radialMenu,
                             )
                         }
                     }
@@ -197,6 +201,51 @@ internal class SessionActivity : ComponentActivity() {
                                 scaleFactor = currentUi.gamepadScale.factor,
                                 surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
                                 onUpdate = SessionHost::updateOverlayGamepad,
+                            )
+                        }
+                    }
+                }
+            }
+
+        // Layer 2b: Self-sized edge-docked Virtual KBM controls (left WASD + 3-state Shift/Ctrl,
+        // right quick keys + Camera Orbit pad + Radial Menu trigger). Separate WRAP_CONTENT edge
+        // views let Android FrameLayout splitMotionEvents route center-screen fingers straight to
+        // the underlying Wine surface simultaneously while holding left/right edge controls.
+        kbmLeftDock =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                isVisible = false
+                setContent {
+                    val ui by SessionHost.ui.collectAsStateWithLifecycle()
+                    val latches by SessionHost.modifierLatches.collectAsStateWithLifecycle()
+                    val currentUi = ui
+                    if (currentUi?.kbmOverlayVisible == true) {
+                        AmphoraTheme {
+                            VirtualKbmLeftDock(
+                                preset = KbmPresets.resolveOrDefault(currentUi.kbmPresetId),
+                                scaleFactor = currentUi.gamepadScale.factor,
+                                surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
+                                modifierLatches = latches,
+                                actions = SessionHost.kbmOverlayActions,
+                            )
+                        }
+                    }
+                }
+            }
+        kbmRightDock =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                isVisible = false
+                setContent {
+                    val ui by SessionHost.ui.collectAsStateWithLifecycle()
+                    val currentUi = ui
+                    if (currentUi?.kbmOverlayVisible == true) {
+                        AmphoraTheme {
+                            VirtualKbmRightDock(
+                                preset = KbmPresets.resolveOrDefault(currentUi.kbmPresetId),
+                                scaleFactor = currentUi.gamepadScale.factor,
+                                surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
+                                actions = SessionHost.kbmOverlayActions,
                             )
                         }
                     }
@@ -283,6 +332,14 @@ internal class SessionActivity : ComponentActivity() {
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START),
         )
         root.addView(gamepadLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(
+            kbmLeftDock,
+            FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START),
+        )
+        root.addView(
+            kbmRightDock,
+            FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
+        )
         root.addView(
             menuHandle,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL),
@@ -381,7 +438,11 @@ internal class SessionActivity : ComponentActivity() {
 
             override fun setTouchMode(mode: TouchMode) = SessionHost.setTouchMode(mode)
 
-            override fun setVirtualGamepad(enabled: Boolean) = SessionHost.setVirtualGamepad(enabled)
+            override fun setOverlayMode(mode: VirtualOverlayMode) = SessionHost.setOverlayMode(mode)
+
+            override fun setKbmPreset(presetId: String) = SessionHost.setKbmPreset(presetId)
+
+            override fun setGamepadKbmActive(enabled: Boolean) = SessionHost.setGamepadKbmActive(enabled)
 
             override fun setGamepadScale(scale: GamepadScale) = SessionHost.setGamepadScale(scale)
 
@@ -533,6 +594,13 @@ internal class SessionActivity : ComponentActivity() {
         val padVisible = ui?.virtualGamepadVisible == true && activeFloodColor == null
         if (gamepadLayer.isVisible != padVisible) {
             gamepadLayer.isVisible = padVisible
+        }
+        val kbmVisible = ui?.kbmOverlayVisible == true && activeFloodColor == null
+        if (kbmLeftDock.isVisible != kbmVisible) {
+            kbmLeftDock.isVisible = kbmVisible
+        }
+        if (kbmRightDock.isVisible != kbmVisible) {
+            kbmRightDock.isVisible = kbmVisible
         }
         val handleVisible = ui?.stage == Stage.Running && !visible && ui.menuHandleVisible
         if (menuHandle.isVisible != handleVisible) {

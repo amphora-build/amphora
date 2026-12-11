@@ -10,9 +10,11 @@ internal fun interface PointerScheduler {
     fun schedule(delayMs: Long, task: Runnable): DelayedTask
 }
 
-/** Semantic pointer output shared by [TrackpadPointer] and [DirectTouchPointer]. */
+/** Semantic pointer output shared by [TrackpadPointer], [DirectTouchPointer], and [RtsTouchPointer]. */
 internal interface PointerEmitter {
     fun moveAbs(x: Int, y: Int)
+
+    fun moveRel(dx: Int, dy: Int) = Unit
 
     fun buttonDown(button: Int)
 
@@ -26,42 +28,59 @@ internal interface PointerEmitter {
 }
 
 /**
- * Single source of truth for Wine mouse button state across direct touch, trackpad,
- * and physical mice.
+ * Single source of truth for Wine mouse button state across direct touch, trackpad, RTS touch,
+ * KBM overlay buttons, physical mice, and gamepad-to-KBM mapping.
  *
  * Guarantees:
+ * - **Multi-source button union**: each input source (`touch`, `hardware`, `kbm`, `gamepad`)
+ *   owns its own button bitmask; a physical mouse hover (`syncHardwareButtons`) never releases
+ *   a button held by the KBM overlay or gamepad.
  * - Synthetic tap clicks hold the button down for [tapHoldMs] (~50 ms) before releasing so
  *   frame-polled games (`GetAsyncKeyState`, DirectInput `GetDeviceState`) never drop clicks.
  * - Any subsequent move, button transition, or scroll calls [flushPendingRelease] first so
  *   delayed releases never reorder past newer input or turn a quick tap into an accidental drag.
- * - Hardware button mask sync is idempotent (no duplicate press/release when Android delivers
- *   a button through both `onGenericMotionEvent` and `onTouchEvent`).
- * - [releaseAll] cleanly clears every held button on focus loss, mode switch, or capture change.
+ * - [releaseAll] cleanly clears every source and held button on focus loss, mode switch, or capture change.
  */
 internal class PointerDispatcher(
     private val port: DriverPort,
     private val scheduler: PointerScheduler,
     private val tapHoldMs: Long = DEFAULT_TAP_HOLD_MS,
+    private val onButtonReleased: (hwnd: Int, button: Int) -> Unit = { _, _ -> },
 ) {
+    private val sourceMasks = HashMap<String, Int>()
     private var heldMask: Int = 0
     private var pendingReleaseButton: Int = 0
     private var pendingReleaseHwnd: Int = 0
+    private var pendingReleaseSource: String = SOURCE_TOUCH
     private var pendingReleaseTask: DelayedTask? = null
 
     val hasHeldButtons: Boolean get() = heldMask != 0
 
     fun isButtonHeld(button: Int): Boolean = (heldMask and bitOf(button)) != 0
 
+    /** True when [button] is currently held by any source other than [excludedSource]. */
+    fun isButtonHeldByOtherSource(button: Int, excludedSource: String): Boolean {
+        val bit = bitOf(button)
+        if (bit == 0) return false
+        return sourceMasks.any { (src, mask) -> src != excludedSource && (mask and bit) != 0 }
+    }
+
+    /** True when an external overlay/gamepad is holding MMB or RMB for camera orbit/panning. */
+    fun hasExternalCameraHold(): Boolean = isButtonHeldByOtherSource(PointerProtocol.BUTTON_TERTIARY, SOURCE_TOUCH) ||
+        isButtonHeldByOtherSource(PointerProtocol.BUTTON_SECONDARY, SOURCE_TOUCH)
+
     /** Synchronously completes any scheduled synthetic tap release before newer input runs. */
     fun flushPendingRelease() {
         val button = pendingReleaseButton
         if (button == 0) return
         val hwnd = pendingReleaseHwnd
+        val source = pendingReleaseSource
         pendingReleaseTask?.cancel()
         pendingReleaseTask = null
         pendingReleaseButton = 0
         pendingReleaseHwnd = 0
-        emitButtonUp(hwnd, button)
+        pendingReleaseSource = SOURCE_TOUCH
+        releaseSourceBit(hwnd, button, source)
     }
 
     fun moveAbs(hwnd: Int, x: Int, y: Int): Boolean {
@@ -74,40 +93,45 @@ internal class PointerDispatcher(
         return port.pointerMoveRel(hwnd, dx, dy)
     }
 
-    fun buttonDown(hwnd: Int, button: Int): Boolean {
+    fun buttonDown(hwnd: Int, button: Int, source: String = SOURCE_TOUCH): Boolean {
         flushPendingRelease()
         val bit = bitOf(button)
         if (bit == 0) return false
+        val prevSourceMask = sourceMasks[source] ?: 0
+        if ((prevSourceMask and bit) != 0) return true
+        sourceMasks[source] = prevSourceMask or bit
         if ((heldMask and bit) != 0) return true
         heldMask = heldMask or bit
         return port.pointerButton(hwnd, button, down = true)
     }
 
-    fun buttonUp(hwnd: Int, button: Int, minRemainingHoldMs: Long = 0L): Boolean {
+    fun buttonUp(hwnd: Int, button: Int, minRemainingHoldMs: Long = 0L, source: String = SOURCE_TOUCH): Boolean {
         val bit = bitOf(button)
         if (bit == 0) return false
-        if ((heldMask and bit) == 0) return true
+        val prevSourceMask = sourceMasks[source] ?: 0
+        if ((prevSourceMask and bit) == 0) return true
         if (minRemainingHoldMs > 0L) {
-            scheduleRelease(hwnd, button, minRemainingHoldMs)
+            scheduleRelease(hwnd, button, source, minRemainingHoldMs)
             return true
         }
-        if (pendingReleaseButton == button) {
+        if (pendingReleaseButton == button && pendingReleaseSource == source) {
             pendingReleaseTask?.cancel()
             pendingReleaseTask = null
             pendingReleaseButton = 0
             pendingReleaseHwnd = 0
+            pendingReleaseSource = SOURCE_TOUCH
         }
-        return emitButtonUp(hwnd, button)
+        return releaseSourceBit(hwnd, button, source)
     }
 
-    fun tap(hwnd: Int, button: Int, holdMs: Long = tapHoldMs): Boolean {
+    fun tap(hwnd: Int, button: Int, holdMs: Long = tapHoldMs, source: String = SOURCE_TOUCH): Boolean {
         flushPendingRelease()
-        val ok = buttonDown(hwnd, button)
+        val ok = buttonDown(hwnd, button, source)
         if (!ok) return false
         if (holdMs <= 0L) {
-            return emitButtonUp(hwnd, button)
+            return releaseSourceBit(hwnd, button, source)
         }
-        scheduleRelease(hwnd, button, holdMs)
+        scheduleRelease(hwnd, button, source, holdMs)
         return true
     }
 
@@ -118,63 +142,106 @@ internal class PointerDispatcher(
     }
 
     /**
-     * Synchronizes Wine's pressed buttons against Android's `MotionEvent.buttonState` bitmask
-     * (`BUTTON_PRIMARY=1`, `SECONDARY=2`, `TERTIARY=4`, `BACK=8`, `FORWARD=16`).
+     * Synchronizes Wine's hardware-source pressed buttons against Android's `MotionEvent.buttonState`
+     * bitmask without disturbing buttons held by virtual KBM overlays or gamepad mapping.
      */
     fun syncHardwareButtons(hwnd: Int, androidButtonState: Int) {
         flushPendingRelease()
-        syncOne(hwnd, PointerProtocol.BUTTON_PRIMARY, (androidButtonState and ANDROID_BUTTON_PRIMARY) != 0)
-        syncOne(hwnd, PointerProtocol.BUTTON_SECONDARY, (androidButtonState and ANDROID_BUTTON_SECONDARY) != 0)
-        syncOne(hwnd, PointerProtocol.BUTTON_TERTIARY, (androidButtonState and ANDROID_BUTTON_TERTIARY) != 0)
-        syncOne(hwnd, PointerProtocol.BUTTON_BACK, (androidButtonState and ANDROID_BUTTON_BACK) != 0)
-        syncOne(hwnd, PointerProtocol.BUTTON_FORWARD, (androidButtonState and ANDROID_BUTTON_FORWARD) != 0)
+        syncHardwareOne(hwnd, PointerProtocol.BUTTON_PRIMARY, (androidButtonState and ANDROID_BUTTON_PRIMARY) != 0)
+        syncHardwareOne(hwnd, PointerProtocol.BUTTON_SECONDARY, (androidButtonState and ANDROID_BUTTON_SECONDARY) != 0)
+        syncHardwareOne(hwnd, PointerProtocol.BUTTON_TERTIARY, (androidButtonState and ANDROID_BUTTON_TERTIARY) != 0)
+        syncHardwareOne(hwnd, PointerProtocol.BUTTON_BACK, (androidButtonState and ANDROID_BUTTON_BACK) != 0)
+        syncHardwareOne(hwnd, PointerProtocol.BUTTON_FORWARD, (androidButtonState and ANDROID_BUTTON_FORWARD) != 0)
     }
 
-    /** Releases every held button and cancels any pending synthetic tap timer. */
+    /** Releases all buttons currently held by [source]. */
+    fun releaseSource(hwnd: Int, source: String) {
+        if (pendingReleaseSource == source && pendingReleaseButton != 0) {
+            pendingReleaseTask?.cancel()
+            pendingReleaseTask = null
+            pendingReleaseButton = 0
+            pendingReleaseHwnd = 0
+            pendingReleaseSource = SOURCE_TOUCH
+        }
+        val mask = sourceMasks.remove(source) ?: return
+        if (mask == 0) return
+        val union = computeUnionMask()
+        for (button in PointerProtocol.BUTTON_PRIMARY..PointerProtocol.BUTTON_FORWARD) {
+            val bit = bitOf(button)
+            if ((mask and bit) != 0 && (union and bit) == 0 && (heldMask and bit) != 0) {
+                heldMask = heldMask and bit.inv()
+                port.pointerButton(hwnd, button, down = false)
+                onButtonReleased(hwnd, button)
+            }
+        }
+    }
+
+    /** Releases every held button across all sources and cancels any pending synthetic tap timer. */
     fun releaseAll(hwnd: Int) {
         pendingReleaseTask?.cancel()
         pendingReleaseTask = null
         pendingReleaseButton = 0
         pendingReleaseHwnd = 0
+        pendingReleaseSource = SOURCE_TOUCH
+        sourceMasks.clear()
         for (button in PointerProtocol.BUTTON_PRIMARY..PointerProtocol.BUTTON_FORWARD) {
-            emitButtonUp(hwnd, button)
+            val bit = bitOf(button)
+            if ((heldMask and bit) != 0) {
+                heldMask = heldMask and bit.inv()
+                port.pointerButton(hwnd, button, down = false)
+            }
         }
     }
 
-    private fun syncOne(hwnd: Int, button: Int, pressed: Boolean) {
-        val held = isButtonHeld(button)
-        if (pressed && !held) {
-            heldMask = heldMask or bitOf(button)
-            port.pointerButton(hwnd, button, down = true)
-        } else if (!pressed && held) {
-            emitButtonUp(hwnd, button)
+    private fun syncHardwareOne(hwnd: Int, button: Int, pressed: Boolean) {
+        if (pressed) {
+            buttonDown(hwnd, button, SOURCE_HARDWARE)
+        } else {
+            val mask = sourceMasks[SOURCE_HARDWARE] ?: 0
+            if ((mask and bitOf(button)) != 0) {
+                releaseSourceBit(hwnd, button, SOURCE_HARDWARE)
+            }
         }
     }
 
-    private fun scheduleRelease(hwnd: Int, button: Int, delayMs: Long) {
-        if (pendingReleaseButton != 0 && pendingReleaseButton != button) {
+    private fun scheduleRelease(hwnd: Int, button: Int, source: String, delayMs: Long) {
+        if (pendingReleaseButton != 0 && (pendingReleaseButton != button || pendingReleaseSource != source)) {
             flushPendingRelease()
         } else {
             pendingReleaseTask?.cancel()
         }
         pendingReleaseButton = button
         pendingReleaseHwnd = hwnd
+        pendingReleaseSource = source
         pendingReleaseTask =
             scheduler.schedule(delayMs) {
-                if (pendingReleaseButton == button) {
+                if (pendingReleaseButton == button && pendingReleaseSource == source) {
                     pendingReleaseTask = null
                     pendingReleaseButton = 0
                     pendingReleaseHwnd = 0
-                    emitButtonUp(hwnd, button)
+                    pendingReleaseSource = SOURCE_TOUCH
+                    releaseSourceBit(hwnd, button, source)
                 }
             }
     }
 
-    private fun emitButtonUp(hwnd: Int, button: Int): Boolean {
+    private fun releaseSourceBit(hwnd: Int, button: Int, source: String): Boolean {
         val bit = bitOf(button)
+        val prev = sourceMasks[source] ?: 0
+        val next = prev and bit.inv()
+        if (next == 0) sourceMasks.remove(source) else sourceMasks[source] = next
+        if ((computeUnionMask() and bit) != 0) return true
         if ((heldMask and bit) == 0) return true
         heldMask = heldMask and bit.inv()
-        return port.pointerButton(hwnd, button, down = false)
+        val ok = port.pointerButton(hwnd, button, down = false)
+        onButtonReleased(hwnd, button)
+        return ok
+    }
+
+    private fun computeUnionMask(): Int {
+        var union = 0
+        for (mask in sourceMasks.values) union = union or mask
+        return union
     }
 
     private fun bitOf(button: Int): Int =
@@ -182,6 +249,10 @@ internal class PointerDispatcher(
 
     companion object {
         const val DEFAULT_TAP_HOLD_MS: Long = 50L
+        const val SOURCE_TOUCH: String = "touch"
+        const val SOURCE_HARDWARE: String = "hardware"
+        const val SOURCE_KBM_OVERLAY: String = "kbm"
+        const val SOURCE_GAMEPAD: String = "gamepad"
 
         // Android MotionEvent.BUTTON_* bit values mirrored for pure-JVM testing.
         const val ANDROID_BUTTON_PRIMARY: Int = 1 shl 0

@@ -173,6 +173,7 @@ class WineDriverKeepRulesTest {
             NativeEntry("wine_pointer_event", "(IIII)Z", ints(4), BOOLEAN),
             NativeEntry("wine_clipboard_changed", "(Ljava/lang/String;)V", listOf(STRING), VOID),
             NativeEntry("wine_get_vram_stats", "([J)Z", listOf(LONG_ARRAY), BOOLEAN),
+            NativeEntry("wine_vkey_event", "(IIZ)Z", listOf(INT, INT, BOOLEAN), BOOLEAN),
         )
 
         /** Every `load_java_method` call site in `device.c`. */
@@ -183,6 +184,7 @@ class WineDriverKeepRulesTest {
             JavaCallback("windowPosChanged", "(IIIIIIIIIIIIIIIII)V", ints(17)),
             JavaCallback("setParent", "(II)V", ints(2)),
             JavaCallback("setCursor", "(IIIII[I)V", ints(5) + INT_ARRAY),
+            JavaCallback("setCursorPos", "(II)V", ints(2)),
             JavaCallback("setPointerCapture", "(Z)V", listOf(BOOLEAN)),
             JavaCallback("gamepadRumble", "(IIII)V", ints(4)),
             JavaCallback("framePresented", "()V", emptyList()),

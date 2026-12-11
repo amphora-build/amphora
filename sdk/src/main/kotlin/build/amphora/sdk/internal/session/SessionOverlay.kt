@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -126,6 +128,7 @@ import build.amphora.ui.components.AmphoraSwitch
 import build.amphora.ui.components.Backdrop
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.Chip
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.CoverPalette
 import build.amphora.ui.components.GameCover
@@ -184,7 +187,11 @@ internal interface OverlayActions {
 
     fun setTouchMode(mode: TouchMode)
 
-    fun setVirtualGamepad(enabled: Boolean)
+    fun setOverlayMode(mode: VirtualOverlayMode)
+
+    fun setKbmPreset(presetId: String)
+
+    fun setGamepadKbmActive(enabled: Boolean)
 
     fun setGamepadScale(scale: GamepadScale)
 
@@ -1508,6 +1515,7 @@ private fun QuickTab(ui: SessionUi, actions: OverlayActions) {
                 when (ui.touchMode) {
                     TouchMode.Direct -> R.string.amphora_menu_touch_direct_hint
                     TouchMode.Trackpad -> R.string.amphora_menu_touch_trackpad_hint
+                    TouchMode.Rts -> R.string.amphora_menu_touch_rts_hint
                 },
             ),
             style = MaterialTheme.typography.bodySmall,
@@ -1515,69 +1523,7 @@ private fun QuickTab(ui: SessionUi, actions: OverlayActions) {
         )
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    stringResource(R.string.amphora_menu_virtual_gamepad),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.text,
-                )
-                val controllerBadge =
-                    if (ui.physicalGamepads > 0) {
-                        pluralStringResource(
-                            R.plurals.amphora_menu_controllers_connected,
-                            ui.physicalGamepads,
-                            ui.physicalGamepads,
-                        )
-                    } else {
-                        stringResource(R.string.amphora_menu_controllers_none)
-                    }
-                Tag(
-                    text = controllerBadge,
-                    tone = if (ui.physicalGamepads > 0) Tone.Ok else Tone.Neutral,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            AmphoraSwitch(
-                checked = ui.virtualGamepad,
-                onCheckedChange = actions::setVirtualGamepad,
-            )
-        }
-        AnimatedVisibility(
-            visible = ui.virtualGamepad,
-            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-        ) {
-            Column(
-                modifier = Modifier.padding(top = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_size)) {
-                    Segmented(
-                        options = GamepadScale.entries,
-                        selected = ui.gamepadScale,
-                        onSelect = actions::setGamepadScale,
-                        label = { gamepadScaleLabel(context, it) },
-                    )
-                }
-                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_opacity)) {
-                    Segmented(
-                        options = GamepadOpacity.entries,
-                        selected = ui.gamepadOpacity,
-                        onSelect = actions::setGamepadOpacity,
-                        label = { it.label },
-                    )
-                }
-            }
-        }
-    }
+    VirtualControlsBlock(ui = ui, actions = actions)
 
     Hairline()
 
@@ -1798,10 +1744,136 @@ private fun hudLabel(context: Context, mode: HudMode): String = context.getStrin
     },
 )
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VirtualControlsBlock(ui: SessionUi, actions: OverlayActions) {
+    val context = LocalContext.current
+    val colors = Amphora.colors
+    val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        InlineControlRow(stringResource(R.string.amphora_menu_virtual_gamepad)) {
+            Segmented(
+                options = VirtualOverlayMode.entries,
+                selected = ui.overlayMode,
+                onSelect = actions::setOverlayMode,
+                label = { overlayModeLabel(context, it) },
+            )
+        }
+
+        val controllerBadge =
+            if (ui.physicalGamepads > 0) {
+                pluralStringResource(
+                    R.plurals.amphora_menu_controllers_connected,
+                    ui.physicalGamepads,
+                    ui.physicalGamepads,
+                )
+            } else {
+                stringResource(R.string.amphora_menu_controllers_none)
+            }
+        Tag(
+            text = controllerBadge,
+            tone = if (ui.physicalGamepads > 0) Tone.Ok else Tone.Neutral,
+        )
+
+        AnimatedVisibility(
+            visible = ui.physicalGamepads > 0,
+            enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+        ) {
+            val nativeLabel = stringResource(R.string.amphora_menu_gamepad_mode_native)
+            val kbmLabel = stringResource(R.string.amphora_menu_gamepad_mode_kbm)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_mode)) {
+                    Segmented(
+                        options = listOf(false, true),
+                        selected = ui.gamepadKbmActive,
+                        onSelect = actions::setGamepadKbmActive,
+                        label = { kbm -> if (kbm) kbmLabel else nativeLabel },
+                    )
+                }
+                if (ui.gamepadKbmActive) {
+                    Text(
+                        text = stringResource(R.string.amphora_menu_gamepad_kbm_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textFaint,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = ui.overlayMode == VirtualOverlayMode.Kbm || (ui.physicalGamepads > 0 && ui.gamepadKbmActive),
+            enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.amphora_menu_kbm_preset),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    KbmPresets.selectable.forEach { preset ->
+                        Chip(
+                            label = preset.title(isChinese),
+                            selected = ui.kbmPresetId == preset.id,
+                            onClick = { actions.setKbmPreset(preset.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = ui.overlayMode != VirtualOverlayMode.Off,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_size)) {
+                    Segmented(
+                        options = GamepadScale.entries,
+                        selected = ui.gamepadScale,
+                        onSelect = actions::setGamepadScale,
+                        label = { gamepadScaleLabel(context, it) },
+                    )
+                }
+                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_opacity)) {
+                    Segmented(
+                        options = GamepadOpacity.entries,
+                        selected = ui.gamepadOpacity,
+                        onSelect = actions::setGamepadOpacity,
+                        label = { it.label },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun overlayModeLabel(context: Context, mode: VirtualOverlayMode): String = context.getString(
+    when (mode) {
+        VirtualOverlayMode.Off -> R.string.amphora_menu_overlay_off
+        VirtualOverlayMode.Gamepad -> R.string.amphora_menu_overlay_gamepad
+        VirtualOverlayMode.Kbm -> R.string.amphora_menu_overlay_kbm
+    },
+)
+
 private fun touchLabel(context: Context, mode: TouchMode): String = context.getString(
     when (mode) {
         TouchMode.Direct -> R.string.amphora_touch_direct_short
         TouchMode.Trackpad -> R.string.amphora_opt_touch_pad
+        TouchMode.Rts -> R.string.amphora_opt_touch_rts
     },
 )
 

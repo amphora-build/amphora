@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 427520
+  },
+  "values": {
+    "input.touch": "rts",
+    "input.kbmPreset": "factorio"
+  },
+  "reason": "Factorio on tablets benefits from RTS pinch/pan gestures and the Factorio KBM radial preset (pipette, rotate, blueprints).",
+  "source": "Amphora RTS/Builder preset"
+}

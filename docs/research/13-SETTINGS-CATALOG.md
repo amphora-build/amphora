@@ -122,12 +122,12 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 
 ### 3.6 音频与输入
 
-（这两组 M3 之后细化；先列骨架。）
-
 | 设置 | 选项 | 默认 | 默认值理由 | 范围 | 落到 |
 |---|---|---|---|---|---|
-| 音频缓冲 | 自动 / 低延迟 / 稳定 | 自动 | 低延迟（2 burst）在负载高时容易爆音；自动（4 burst，出现 XRun 时调大）兼顾延迟与稳定；稳定走系统默认缓冲 | 全 / 游 | `WINE_AAUDIO_BUFFER` |
-| 触控方式 | 直接点击 / 触控板 / RTS | 直接点击 | 旧仓库现状；触控板、RTS 手势在旧仓库是缺口 | 全 / 游 | 宿主输入 |
+| 音频缓冲（`audio.buffer`） | 自动 / 低延迟 / 稳定 | 自动 | 低延迟（2 burst）在负载高时容易爆音；自动（4 burst，出现 XRun 时调大）兼顾延迟与稳定；稳定走系统默认缓冲 | 全 / 游 | `WINE_AAUDIO_BUFFER` |
+| 触控方式（`input.touch`） | 直接点击 / 触控板 / 建造 / RTS | 直接点击 | 全模式支持双指右键与三指软键盘、外接鼠标直通；`rts` 增加双指捏合锚点滚轮缩放与双指平移中键 `REL_MOVE` 旋转/平移视角（120 ms 稳定窗 + 1.5× 比值 + 100 ms 重分类） | 全 / 游 | 宿主输入（`DirectTouchPointer` / `TrackpadPointer` / `RtsTouchPointer`） |
+| 键鼠操控方案（`input.kbmPreset`） | 自动 / 建造 RTS 通用 / 戴森球计划 / 异星工厂 / 环世界 / 经典 RTS | 自动 | `auto` 不主动弹键鼠浮层；命中每游戏 `fixes/` 预设（如 `1366540` 戴森球、`427520` 异星工厂、`294100` 环世界、`RedAlert.exe`）或用户指定时，无实体手柄自动启用左右边缘 `VirtualKbmOverlay`（浮动 WASD + 三态 Shift/Ctrl + 中键转视角垫 + 8 向径向轮盘），接入实体手柄自动隐藏并共享同一预设 | 全 / 游 | 宿主输入（`VirtualKbmOverlay` / `GamepadToKbmEngine`） |
+| 实体手柄模式（`input.gamepadMode`） | 自动 / 原生手柄 / 模拟键鼠 | 自动 | `auto` 默认走原生 `winebus` XInput/DirectInput；当游戏启用了键鼠预设时自动切至 `Choreographer` 帧同步手柄模拟键鼠（断开 XInput 防双触发），亦可在会话控制菜单实时切换 | 全 / 游 | 宿主输入（`SessionGamepad` / `GamepadToKbmEngine`） |
 
 ### 3.7 存储与缓存
 

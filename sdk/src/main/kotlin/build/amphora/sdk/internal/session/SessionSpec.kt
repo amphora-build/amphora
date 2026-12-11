@@ -34,8 +34,12 @@ internal data class SessionSpec(
     val frameRate: String,
     /** Performance HUD mode: `off`, `fps`, or `detail`. */
     val hud: String = "off",
-    /** Touch input mode: `direct` or `trackpad`. */
+    /** Touch input mode: `direct`, `trackpad`, or `rts`. */
     val touchMode: String = "direct",
+    /** KBM overlay and gamepad-to-KBM preset (`auto`, `rts`, `dsp`, `factorio`, `rimworld`, `rts-classic`). */
+    val kbmPreset: String = "auto",
+    /** Physical controller behavior: `auto`, `native`, or `kbm`. */
+    val gamepadMode: String = "auto",
     /** Auto-enable the on-screen virtual gamepad when starting with no physical gamepad connected. */
     val preferVirtualGamepad: Boolean = false,
     /** Whether to SIGSTOP Wine game processes when the session goes to background. */

@@ -30,6 +30,7 @@
     <string name="amphora_trackpad_guide_dismiss">Tap anywhere to continue</string>
     <string name="amphora_menu_touch_direct_hint">Tap/drag to click · 2-finger right-click &amp; scroll · 3-finger keyboard</string>
     <string name="amphora_menu_touch_trackpad_hint">Drag cursor · Tap click · Double-tap drag · 2-finger right/scroll · 3-finger keyboard</string>
+    <string name="amphora_menu_touch_rts_hint">Tap/box-select · 2-finger pinch zoom · 2-finger pan orbits camera (MMB) · 2-finger tap right-click</string>
     <string name="amphora_log_tail">Log · tail</string>
     <string name="amphora_log_live">Log · live</string>
     <string name="amphora_log_waiting">Waiting for output…</string>
@@ -56,7 +57,15 @@
     <string name="amphora_hud_pos_bl">BL</string>
     <string name="amphora_hud_pos_br">BR</string>
     <string name="amphora_menu_touch">Touch Mode</string>
-    <string name="amphora_menu_virtual_gamepad">Virtual Controller</string>
+    <string name="amphora_menu_virtual_gamepad">Virtual Controls</string>
+    <string name="amphora_menu_overlay_off">Off</string>
+    <string name="amphora_menu_overlay_gamepad">Gamepad</string>
+    <string name="amphora_menu_overlay_kbm">KBM / RTS</string>
+    <string name="amphora_menu_kbm_preset">KBM Preset</string>
+    <string name="amphora_menu_gamepad_mode">Controller Routing</string>
+    <string name="amphora_menu_gamepad_mode_native">Native</string>
+    <string name="amphora_menu_gamepad_mode_kbm">KBM Mouse</string>
+    <string name="amphora_menu_gamepad_kbm_hint">L-stick WASD · R-stick cursor/camera · RT/LT click · RB orbit · LB hold radial menu · L3 Shift</string>
     <string name="amphora_menu_gamepad_size">Controller Size</string>
     <string name="amphora_menu_gamepad_size_compact">Compact</string>
     <string name="amphora_menu_gamepad_size_standard">Standard</string>
@@ -459,9 +468,24 @@
     <string name="amphora_opt_touch_direct_detail">Tap/drag directly; 2-finger right-click &amp; scroll, 3-finger keyboard</string>
     <string name="amphora_opt_touch_pad">Trackpad</string>
     <string name="amphora_opt_touch_pad_detail">Relative cursor, tap click, double-tap drag, 2-finger right/scroll, 3-finger keyboard</string>
+    <string name="amphora_opt_touch_rts">RTS / Builder</string>
+    <string name="amphora_opt_touch_rts_detail">Direct click/box-select; 2-finger pinch zoom &amp; MMB camera orbit, 3-finger keyboard</string>
     <string name="amphora_set_touch_title">Touch Input Mode</string>
     <string name="amphora_set_touch_summary">How touch gestures map to mouse input.</string>
-    <string name="amphora_set_touch_rationale">Both modes share 2-finger right-click, 2-finger scroll, and 3-finger keyboard, while physical mice always pass through directly. Direct touch clicks where you tap; Trackpad moves a virtual cursor relatively.</string>
+    <string name="amphora_set_touch_rationale">All modes share 2-finger right-click and 3-finger keyboard while physical mice pass through directly. Direct touch clicks where you tap; Trackpad moves a relative cursor; RTS adds 2-finger pinch zoom and middle-mouse relative camera orbit/pan.</string>
+    <string name="amphora_opt_kbm_rts">RTS / Builder</string>
+    <string name="amphora_opt_kbm_dsp">Dyson Sphere Program</string>
+    <string name="amphora_opt_kbm_factorio">Factorio</string>
+    <string name="amphora_opt_kbm_rimworld">RimWorld</string>
+    <string name="amphora_opt_kbm_rts_classic">Classic RTS</string>
+    <string name="amphora_set_kbm_preset_title">Keyboard &amp; Mouse Preset</string>
+    <string name="amphora_set_kbm_preset_summary">Genre-tailored touch KBM overlay, radial menu, and controller-to-KBM layout.</string>
+    <string name="amphora_set_kbm_preset_rationale">Gives mouse-and-keyboard PC games (factory builders, RTS, colony sims) an instant left WASD + 3-state Shift/Ctrl dock, right camera orbit pad, and 8-sector radial menu without hand-building custom control layouts.</string>
+    <string name="amphora_opt_gamepad_native">Native Controller</string>
+    <string name="amphora_opt_gamepad_kbm">Keyboard &amp; Mouse</string>
+    <string name="amphora_set_gamepad_mode_title">Physical Controller Mode</string>
+    <string name="amphora_set_gamepad_mode_summary">Pass physical gamepads natively to Wine or translate them to keyboard &amp; mouse.</string>
+    <string name="amphora_set_gamepad_mode_rationale">Auto uses native XInput/DirectInput by default and switches to Keyboard &amp; Mouse emulation automatically when a game uses a KBM preset (such as Dyson Sphere Program or Factorio). You can also switch live in the in-session Controls menu.</string>
     <string name="amphora_target_host_input">Host input</string>
 
     <!-- Settings Catalog: Storage & Cache -->

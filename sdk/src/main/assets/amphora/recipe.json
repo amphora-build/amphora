@@ -1,14 +1,14 @@
 {
   "format": 1,
-  "id": "2026.12-m3.27",
+  "id": "2026.12-m3.28",
   "shaderCacheUrl": "https://cache.amphora.build",
   "runtime": {
-    "name": "amphora-wine-11.0-06bdfc3d8518-fex-727948a-gfx-bdbb31e8",
-    "url": "https://github.com/amphora-build/amphora-engine/releases/download/amphora-wine-11.0-06bdfc3d8518-fex-727948a-gfx-bdbb31e8/amphora-wine-11.0-06bdfc3d8518-fex-727948a-gfx-bdbb31e8.tar.xz",
-    "sha256": "bd2e7546ae386cc875f3ecd57133d378798a0658fc34aab7f9fae8c9b53aa8c7",
-    "size": 87322212,
+    "name": "amphora-wine-11.0-7a91c2a430c5-fex-727948a-gfx-bdbb31e8",
+    "url": "https://github.com/amphora-build/amphora-engine/releases/download/amphora-wine-11.0-7a91c2a430c5-fex-727948a-gfx-bdbb31e8/amphora-wine-11.0-7a91c2a430c5-fex-727948a-gfx-bdbb31e8.tar.xz",
+    "sha256": "294c5fc9f57a64054f97ba748aa8deb0e57235e7a4f77c500a649d348cfed7d1",
+    "size": 87318056,
     "files": 1802,
-    "bytes": 607218728
+    "bytes": 607219928
   },
   "mono": {
     "name": "wine-mono",
@@ -30,6 +30,17 @@
     "media"
   ],
   "fixes": [
+    {
+      "match": {
+        "exeName": "RedAlert.exe"
+      },
+      "values": {
+        "input.touch": "rts",
+        "input.kbmPreset": "rts-classic"
+      },
+      "reason": "OpenRA Red Alert is mouse-and-keyboard only; enable RTS gestures and the Classic RTS control-group/command preset.",
+      "source": "Amphora RTS/Builder preset"
+    },
     {
       "match": {
         "exeName": "GravityMark.exe",
@@ -454,6 +465,17 @@
       ],
       "reason": "Teenage Mutant Ninja Turtles Shredders Revenge: umu-protonfixes: recommend Windows runtime vcrun2022 (vcrun2017)",
       "source": "umu-protonfixes#1361510"
+    },
+    {
+      "match": {
+        "steamAppId": 1366540
+      },
+      "values": {
+        "input.touch": "rts",
+        "input.kbmPreset": "dsp"
+      },
+      "reason": "Dyson Sphere Program has no native controller support; enable RTS pinch/orbit gestures and the DSP KBM radial preset.",
+      "source": "Amphora RTS/Builder preset (Y700 verified)"
     },
     {
       "match": {
@@ -1281,6 +1303,17 @@
     },
     {
       "match": {
+        "steamAppId": 294100
+      },
+      "values": {
+        "input.touch": "rts",
+        "input.kbmPreset": "rimworld"
+      },
+      "reason": "RimWorld has no native PC gamepad support; enable RTS pinch/MMB-pan gestures and the RimWorld pause/speed/architect KBM preset.",
+      "source": "Amphora RTS/Builder preset"
+    },
+    {
+      "match": {
         "steamAppId": 298110
       },
       "values": {},
@@ -1773,6 +1806,17 @@
       },
       "reason": "Seraph: Proton: disable OpenSSL SHA-NI crash workaround",
       "source": "ValveSoftware/Proton (proton_11.0)"
+    },
+    {
+      "match": {
+        "steamAppId": 427520
+      },
+      "values": {
+        "input.touch": "rts",
+        "input.kbmPreset": "factorio"
+      },
+      "reason": "Factorio on tablets benefits from RTS pinch/pan gestures and the Factorio KBM radial preset (pipette, rotate, blueprints).",
+      "source": "Amphora RTS/Builder preset"
     },
     {
       "match": {

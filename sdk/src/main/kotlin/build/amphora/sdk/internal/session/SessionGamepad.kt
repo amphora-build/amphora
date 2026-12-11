@@ -87,6 +87,11 @@ internal class SessionGamepad(
         val id: Int,
         val virtual: Boolean,
         val hasRumble: Boolean,
+        val vid: Int = DEFAULT_XBOX_VID,
+        val pid: Int = DEFAULT_XBOX_PID,
+        val flags: Int = 0,
+        val name: String = "Android Gamepad",
+        var connectedToWine: Boolean = true,
         val rightStickXAxis: Int = MotionEvent.AXIS_Z,
         val rightStickYAxis: Int = MotionEvent.AXIS_RZ,
         val leftTriggerAxis: Int = MotionEvent.AXIS_LTRIGGER,
@@ -102,6 +107,43 @@ internal class SessionGamepad(
     private val pendingMenuChords = HashMap<Int, Runnable>()
     private val menuChordLatched = HashSet<Int>()
     private var started = false
+    private var kbmInterceptor: ((GamepadState) -> Unit)? = null
+
+    /**
+     * Enables or disables physical-gamepad interception for Gamepad-to-KBM translation.
+     * When non-null, physical devices are disconnected from `winebus.sys` so games never
+     * receive duplicate XInput + KBM input or flicker prompts; clearing it reconnects them.
+     */
+    fun setKbmInterception(interceptor: ((GamepadState) -> Unit)?) {
+        val wasIntercepting = kbmInterceptor != null
+        val nowIntercepting = interceptor != null
+        kbmInterceptor = interceptor
+        if (wasIntercepting == nowIntercepting) return
+        for (tracked in devices.values) {
+            if (tracked.virtual) continue
+            if (nowIntercepting) {
+                if (tracked.connectedToWine) {
+                    cancelHardwareRumble(tracked.id)
+                    port.disconnect(tracked.id)
+                    tracked.connectedToWine = false
+                }
+            } else if (!tracked.connectedToWine) {
+                tracked.connectedToWine =
+                    port.connect(
+                        tracked.id,
+                        tracked.vid,
+                        tracked.pid,
+                        DEFAULT_VERSION,
+                        BUS_UNKNOWN,
+                        tracked.flags,
+                        tracked.name,
+                    )
+                if (tracked.connectedToWine) {
+                    pushState(tracked)
+                }
+            }
+        }
+    }
 
     fun start() {
         if (started) return
@@ -121,12 +163,13 @@ internal class SessionGamepad(
         for (r in pendingMenuChords.values) handler.removeCallbacks(r)
         pendingMenuChords.clear()
         menuChordLatched.clear()
-        val ids = devices.keys.toList()
-        for (id in ids) {
-            cancelHardwareRumble(id)
-            port.disconnect(id)
+        val trackedIds = devices.values.toList()
+        for (tracked in trackedIds) {
+            cancelHardwareRumble(tracked.id)
+            if (tracked.connectedToWine) port.disconnect(tracked.id)
         }
         devices.clear()
+        kbmInterceptor = null
         notifyPhysicalCount()
     }
 
@@ -145,7 +188,7 @@ internal class SessionGamepad(
         pendingRumble.remove(deviceId)?.let(handler::removeCallbacks)
         pendingMenuChords.remove(deviceId)?.let(handler::removeCallbacks)
         menuChordLatched.remove(deviceId)
-        port.disconnect(deviceId)
+        if (tracked.connectedToWine) port.disconnect(deviceId)
         log("gamepad removed id=$deviceId")
         notifyPhysicalCount()
     }
@@ -341,12 +384,23 @@ internal class SessionGamepad(
         val pid = device.productId.takeIf { it > 0 } ?: DEFAULT_XBOX_PID
         val name = device.name.ifBlank { "Android Gamepad" }
 
-        if (!port.connect(device.id, vid, pid, DEFAULT_VERSION, BUS_UNKNOWN, flags, name)) return
+        val connected =
+            if (kbmInterceptor != null) {
+                false
+            } else {
+                if (!port.connect(device.id, vid, pid, DEFAULT_VERSION, BUS_UNKNOWN, flags, name)) return
+                true
+            }
         devices[device.id] =
             TrackedDevice(
                 id = device.id,
                 virtual = false,
                 hasRumble = hasRumble,
+                vid = vid,
+                pid = pid,
+                flags = flags,
+                name = name,
+                connectedToWine = connected,
                 rightStickXAxis = rightX,
                 rightStickYAxis = rightY,
                 leftTriggerAxis = leftTrig,
@@ -363,6 +417,14 @@ internal class SessionGamepad(
 
     private fun pushState(tracked: TrackedDevice) {
         val st = tracked.state
+        if (!tracked.virtual) {
+            val intercept = kbmInterceptor
+            if (intercept != null) {
+                intercept(st)
+                return
+            }
+        }
+        if (!tracked.connectedToWine) return
         port.update(tracked.id, st.buttons, st.lx, st.ly, st.rx, st.ry, st.lt, st.rt, st.hatX, st.hatY)
     }
 

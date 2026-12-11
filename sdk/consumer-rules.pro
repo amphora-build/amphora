@@ -10,6 +10,7 @@
     public void windowPosChanged(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int);
     public void setParent(int, int);
     public void setCursor(int, int, int, int, int, int[]);
+    public void setCursorPos(int, int);
     public void setPointerCapture(boolean);
     public void gamepadRumble(int, int, int, int);
     public void framePresented();

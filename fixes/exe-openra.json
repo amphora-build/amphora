@@ -1,0 +1,11 @@
+{
+  "match": {
+    "exeName": "RedAlert.exe"
+  },
+  "values": {
+    "input.touch": "rts",
+    "input.kbmPreset": "rts-classic"
+  },
+  "reason": "OpenRA Red Alert is mouse-and-keyboard only; enable RTS gestures and the Classic RTS control-group/command preset.",
+  "source": "Amphora RTS/Builder preset"
+}

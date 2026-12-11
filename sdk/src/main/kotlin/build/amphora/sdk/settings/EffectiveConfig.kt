@@ -27,8 +27,12 @@ public data class EffectiveConfig(
     val dxvkConfig: List<ConfigEntry> = emptyList(),
     /** Performance HUD mode: `off`, `fps`, or `detail`. */
     val hud: String = "off",
-    /** Touch input mode: `direct` or `trackpad`. */
+    /** Touch input mode: `direct`, `trackpad`, or `rts`. */
     val touchMode: String = "direct",
+    /** KBM overlay & controller emulation preset (`auto`, `rts`, `dsp`, `factorio`, `rimworld`, `rts-classic`). */
+    val kbmPreset: String = "auto",
+    /** Physical controller routing (`auto`, `native`, or `kbm`). */
+    val gamepadMode: String = "auto",
     /** Windows version reported by the prefix registry: `win10`, `win7`, or `winxp`. */
     val windowsVersion: String = "win10",
     /** Shared cloud Fossilize cache mode: `sync`, `download`, or `off`. */
@@ -271,6 +275,8 @@ public data class EffectiveConfig(
                 dxvkConfig = builder.dxvk.values.toList(),
                 hud = builder.hud,
                 touchMode = builder.touchMode,
+                kbmPreset = builder.kbmPreset,
+                gamepadMode = builder.gamepadMode,
                 windowsVersion = builder.windowsVersion,
                 shaderCloud = builder.shaderCloud,
                 backgroundPause = builder.backgroundPause,

@@ -90,12 +90,27 @@ import kotlinx.coroutines.withContext
  * 3. Brief receipt pill when switching scaling or touch mode.
  */
 @Composable
-internal fun SessionHudLayer(ui: SessionUi, transform: SurfaceTransform?, cursor: TrackpadCursorState) {
+internal fun SessionHudLayer(
+    ui: SessionUi,
+    transform: SurfaceTransform?,
+    cursor: TrackpadCursorState,
+    radialMenu: RadialMenuUiState? = null,
+) {
     if (ui.stage != Stage.Running) return
 
+    val showCursor =
+        ui.touchMode == TouchMode.Trackpad || (ui.gamepadKbmActive && ui.physicalGamepads > 0 && !ui.cursorHidden)
+
     Box(Modifier.fillMaxSize()) {
-        if (ui.touchMode == TouchMode.Trackpad && transform != null) {
+        if (showCursor && transform != null) {
             TrackpadCursorIndicator(cursor = cursor, transform = transform)
+        }
+
+        if (radialMenu != null && !ui.menuOpen) {
+            RadialMenuWheelOverlay(
+                state = radialMenu,
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
 
         Box(
@@ -701,6 +716,7 @@ private fun ModeChangeReceipt(scale: ScaleMode, touchMode: TouchMode, modifier: 
                 when (touchMode) {
                     TouchMode.Direct -> R.string.amphora_touch_direct_short
                     TouchMode.Trackpad -> R.string.amphora_opt_touch_pad
+                    TouchMode.Rts -> R.string.amphora_opt_touch_rts
                 },
             ),
     )

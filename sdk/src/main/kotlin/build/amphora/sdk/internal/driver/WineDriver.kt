@@ -53,6 +53,9 @@ internal object WineDriver {
 
         fun onSetCursor(id: Int, width: Int, height: Int, hotspotX: Int, hotspotY: Int, bits: IntArray?)
 
+        /** Wine moved/warped the Windows cursor programmatically (e.g. `SetCursorPos`). */
+        fun onSetCursorPos(x: Int, y: Int) = Unit
+
         fun onSetPointerCapture(capture: Boolean) = Unit
 
         fun onGamepadRumble(id: Int, lowFreq: Int, highFreq: Int, durationMs: Int) = Unit
@@ -82,6 +85,8 @@ internal object WineDriver {
     @Volatile private var clipboardProbe: Boolean? = null
 
     @Volatile private var vramStatsProbe: Boolean? = null
+
+    @Volatile private var vkeyEventsProbe: Boolean? = null
 
     private val emptyTimestamps = LongArray(0)
 
@@ -162,6 +167,8 @@ internal object WineDriver {
     private external fun wine_clipboard_changed(text: String?)
 
     private external fun wine_get_vram_stats(outBytes: LongArray): Boolean
+
+    private external fun wine_vkey_event(hwnd: Int, vkey: Int, down: Boolean): Boolean
 
     /** True when the loaded `wineandroid.so` exposes bidirectional clipboard syncing. */
     internal fun supportsClipboard(): Boolean {
@@ -264,6 +271,32 @@ internal object WineDriver {
         )
     }
 
+    /** True when the loaded `wineandroid.so` exposes direct Windows `VK_*` key injection. */
+    internal fun supportsVKeyEvents(): Boolean {
+        if (!loaded) return false
+        vkeyEventsProbe?.let { return it }
+        val ok =
+            try {
+                wine_vkey_event(0, 0, false)
+                true
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+        vkeyEventsProbe = ok
+        return ok
+    }
+
+    /** Sends a direct Windows `VK_*` key down/up without perturbing physical lock-key states. */
+    internal fun vkeyEvent(hwnd: Int, vkey: Int, down: Boolean): Boolean {
+        if (!supportsVKeyEvents()) return false
+        return try {
+            wine_vkey_event(hwnd, vkey, down)
+        } catch (_: UnsatisfiedLinkError) {
+            vkeyEventsProbe = false
+            false
+        }
+    }
+
     // Callbacks, looked up by name and signature by wine_init.
 
     fun createDesktopView() {
@@ -284,6 +317,10 @@ internal object WineDriver {
 
     fun setCursor(id: Int, width: Int, height: Int, hotspotX: Int, hotspotY: Int, bits: IntArray?) {
         post { it.onSetCursor(id, width, height, hotspotX, hotspotY, bits) }
+    }
+
+    fun setCursorPos(x: Int, y: Int) {
+        post { it.onSetCursorPos(x, y) }
     }
 
     fun setPointerCapture(capture: Boolean) {

@@ -1,0 +1,11 @@
+{
+  "match": {
+    "steamAppId": 294100
+  },
+  "values": {
+    "input.touch": "rts",
+    "input.kbmPreset": "rimworld"
+  },
+  "reason": "RimWorld has no native PC gamepad support; enable RTS pinch/MMB-pan gestures and the RimWorld pause/speed/architect KBM preset.",
+  "source": "Amphora RTS/Builder preset"
+}

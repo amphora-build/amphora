@@ -44,7 +44,7 @@ After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; afte
 - Every user-facing setting belongs in `SettingsCatalog` with group, description, default, and rationale (D6); override precedence is `Recipe Default < User Global < Maintained Per-Game Fix < User Per-Game` (D15).
 - Zero backwards compatibility with legacy implementations (`amphora_old`, `imagefs`); treat them as read-only reference (D11).
 - Keep the user-facing experience free of manual GPU driver pickers (D4, 13 §4); engine-level automatic routing (Adreno Turnip vs. non-Adreno Vulkan Wrapper / experimental backend mounts per D4's 2026-12-07 revision) lives inside `:sdk`.
-- Pin runtime binary component versions (Wine/FEX/DXVK/vkd3d-proton/Turnip) to the Valve Proton tag; any deviation in runtime component versions requires a device-reproduced issue documented in `TRACKING.md` first (12 §5.3). Per-game compatibility fixes (`fixes/`) and SDK compatibility layers may evolve freely.
+- Pin upstream component *versions* (Wine/FEX/DXVK/vkd3d-proton/Turnip) to the Valve Proton tag (version deviations need a device-reproduced issue in `TRACKING.md`, 12 §5.3); our own `proton-wine` / `wineandroid.drv` patches, `fixes/`, and `:sdk` evolve freely—fix gaps at the right layer instead of working around Wine in Kotlin just to skip a rebuild.
 - Commit messages: `<scope>: <lowercase summary>`, e.g. `sdk`, `app`, `ui`, `docs`, `recipe 2026.11-m2`, `M2`.
 - Keep docs concise and lead with conclusions (Chinese for internal design/tracking docs); `TRACKING.md` records only status and reproducible evidence, while decisions and rationale belong in `12-REWRITE-DESIGN.md`.
 - `docs/conversations/` holds local AI chat archives (`.gitignore`d, never committed).

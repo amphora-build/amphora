@@ -14,13 +14,17 @@ import build.amphora.sdk.R
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.LocaleWrap
 import build.amphora.sdk.internal.driver.WineDriver
+import build.amphora.sdk.internal.window.CursorContext
 import build.amphora.sdk.internal.window.DriverPort
+import build.amphora.sdk.internal.window.ModifierLatch
+import build.amphora.sdk.internal.window.PointerDispatcher
 import build.amphora.sdk.internal.window.PresentMetrics
 import build.amphora.sdk.internal.window.ScaleMode
 import build.amphora.sdk.internal.window.SurfaceHost
 import build.amphora.sdk.internal.window.TopView
 import build.amphora.sdk.internal.window.TouchMode
 import build.amphora.sdk.internal.window.TrackpadCursorState
+import build.amphora.sdk.internal.window.WinVKey
 import build.amphora.sdk.internal.window.WindowTree
 import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.settings.Resolution
@@ -131,7 +135,10 @@ internal data class SessionUi(
     val hudOpacity: HudOpacity = HudOpacity.Balanced,
     val hudLocked: Boolean = false,
     val touchMode: TouchMode = TouchMode.Direct,
-    val virtualGamepad: Boolean = false,
+    val overlayMode: VirtualOverlayMode = VirtualOverlayMode.Off,
+    val kbmPresetId: String = KbmPresets.RTS_ID,
+    val gamepadKbmActive: Boolean = false,
+    val cursorHidden: Boolean = false,
     val gamepadScale: GamepadScale = GamepadScale.Standard,
     val gamepadOpacity: GamepadOpacity = GamepadOpacity.Balanced,
     val physicalGamepads: Int = 0,
@@ -147,9 +154,13 @@ internal data class SessionUi(
     val menuHandleVisible: Boolean = true,
     val trackpadGuideVisible: Boolean = false,
 ) {
+    val virtualGamepad: Boolean get() = overlayMode == VirtualOverlayMode.Gamepad
     val overlayVisible: Boolean get() = stage != Stage.Running || menuOpen || trackpadGuideVisible
     val virtualGamepadVisible: Boolean
-        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible && virtualGamepad
+        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible &&
+            overlayMode == VirtualOverlayMode.Gamepad
+    val kbmOverlayVisible: Boolean
+        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible && overlayMode == VirtualOverlayMode.Kbm
 }
 
 /**
@@ -173,6 +184,12 @@ internal object SessionHost : WindowTree.Events {
 
     private val _trackpadCursor = MutableStateFlow(TrackpadCursorState(0f, 0f))
     val trackpadCursor: StateFlow<TrackpadCursorState> = _trackpadCursor.asStateFlow()
+
+    private val _radialMenu = MutableStateFlow<RadialMenuUiState?>(null)
+    val radialMenu: StateFlow<RadialMenuUiState?> = _radialMenu.asStateFlow()
+
+    private val _modifierLatches = MutableStateFlow<Map<Int, ModifierLatch>>(emptyMap())
+    val modifierLatches: StateFlow<Map<Int, ModifierLatch>> = _modifierLatches.asStateFlow()
 
     private val _keyboardToggle = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val keyboardToggle: SharedFlow<Unit> = _keyboardToggle.asSharedFlow()
@@ -231,6 +248,9 @@ internal object SessionHost : WindowTree.Events {
     private var exitStopped: CompletableDeferred<Unit>? = null
     private var activityStarted = false
     private var autoVirtualGamepad = false
+    private var autoVirtualKbm = false
+    private var kbmEngine: GamepadToKbmEngine? = null
+    private var kbmTicker: GamepadToKbmTicker? = null
     private var backgroundPauseJob: Job? = null
     private var suspendedPids: Set<Int> = emptySet()
     private val presentDrainBuf = LongArray(128)
@@ -341,7 +361,7 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun onActivityStopped() {
         activityStarted = false
-        tree?.releaseAllPointers()
+        releaseInputs()
         exitStopped?.complete(Unit)
         scheduleBackgroundPause()
     }
@@ -411,7 +431,7 @@ internal object SessionHost : WindowTree.Events {
 
     @MainThread
     fun releasePointers() {
-        tree?.releaseAllPointers()
+        releaseInputs()
     }
 
     @MainThread
@@ -459,7 +479,17 @@ internal object SessionHost : WindowTree.Events {
         val scale = ScaleMode.of(spec.scale)
         val hud = HudMode.of(spec.hud)
         val touchMode = TouchMode.of(spec.touchMode)
+        val explicitPreset = KbmPresets.byId(spec.kbmPreset)
+        val initialPreset = explicitPreset ?: KbmPresets.RtsBuilder
+        val wantGamepadKbm =
+            when (GamepadMode.of(spec.gamepadMode)) {
+                GamepadMode.Kbm -> true
+                GamepadMode.Native -> false
+                GamepadMode.Auto -> explicitPreset != null
+            }
         _trackpadCursor.value = TrackpadCursorState(desktop.width / 2f, desktop.height / 2f)
+        _radialMenu.value = null
+        _modifierLatches.value = emptyMap()
         val tuDebug = spec.env["TU_DEBUG"].orEmpty()
         val graphicsStack =
             if (tuDebug.contains("noubwc", ignoreCase = true)) {
@@ -489,6 +519,8 @@ internal object SessionHost : WindowTree.Events {
                 hudOpacity = hudOpacity,
                 hudLocked = hudLocked,
                 touchMode = touchMode,
+                kbmPresetId = initialPreset.id,
+                gamepadKbmActive = wantGamepadKbm,
                 dpi = spec.dpi,
                 runtime = spec.runtimeName,
                 graphicsStack = graphicsStack,
@@ -536,6 +568,17 @@ internal object SessionHost : WindowTree.Events {
                 )
             this@SessionHost.tree = tree
             tree.touchMode = _ui.value?.touchMode ?: touchMode
+            tree.setRtsCameraButton(initialPreset.cameraDragButton)
+            val engine =
+                GamepadToKbmEngine(
+                    desktopWidth = desktop.width,
+                    desktopHeight = desktop.height,
+                    sink = gamepadKbmSink,
+                    isCursorHidden = { _ui.value?.cursorHidden == true },
+                    preset = initialPreset,
+                )
+            kbmEngine = engine
+            kbmTicker = GamepadToKbmTicker { dt, nowMs -> engine.tick(dt, nowMs) }
             val ipcSocket =
                 "amphora-wine-${context.packageName}-${Process.myPid()}".takeIf { name ->
                     try {
@@ -562,25 +605,42 @@ internal object SessionHost : WindowTree.Events {
                     log = log::line,
                     onPhysicalCountChanged = { count ->
                         _ui.update { it?.copy(physicalGamepads = count) }
-                        if (count > 0 && autoVirtualGamepad) {
+                        syncGamepadKbmRouting()
+                        if (count > 0 && (autoVirtualGamepad || autoVirtualKbm)) {
                             scope.launch {
                                 if (autoVirtualGamepad) {
                                     autoVirtualGamepad = false
                                     disconnectVirtualGamepad(OVERLAY_GAMEPAD_ID)
-                                    _ui.update { it?.copy(virtualGamepad = false) }
+                                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
                                     log.line("input: hid auto virtual gamepad (physical gamepad connected)")
+                                } else if (autoVirtualKbm) {
+                                    autoVirtualKbm = false
+                                    kbmOverlayActions.onReleaseOverlay()
+                                    _radialMenu.value = null
+                                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+                                    log.line("input: hid auto KBM overlay (physical gamepad connected)")
                                 }
                             }
                         }
                     },
                     onMenuChord = ::toggleMenu,
-                ).also { it.start() }
+                ).also { pad ->
+                    if (wantGamepadKbm) {
+                        pad.setKbmInterception { st -> kbmEngine?.onStateChanged(st) }
+                    }
+                    pad.start()
+                }
+            syncGamepadKbmRouting()
             if (spec.preferVirtualGamepad && (_ui.value?.physicalGamepads ?: 0) == 0) {
                 if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
                     autoVirtualGamepad = true
-                    _ui.update { it?.copy(virtualGamepad = true) }
+                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad) }
                     log.line("input: auto-enabled virtual gamepad (full controller support, no physical gamepad)")
                 }
+            } else if (explicitPreset != null && (_ui.value?.physicalGamepads ?: 0) == 0) {
+                autoVirtualKbm = true
+                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Kbm, kbmPresetId = explicitPreset.id) }
+                log.line("input: auto-enabled KBM overlay (preset=${explicitPreset.id}, no physical gamepad)")
             }
             if (exiting || _ui.value?.stage == Stage.Ending || _ui.value?.stage == Stage.Failed) return@launch
             stage(Stage.Launch)
@@ -652,6 +712,7 @@ internal object SessionHost : WindowTree.Events {
 
     override fun onDesktopSized(width: Int, height: Int) {
         desktopSize = "${width}x$height"
+        kbmEngine?.resize(width, height)
         diagnostics?.timeline?.markDesktop()
         if (phase == SessionPhase.Starting) phase = SessionPhase.Running
         log?.line("desktop ${width}x$height")
@@ -727,6 +788,7 @@ internal object SessionHost : WindowTree.Events {
         }
         if (_ui.value?.stage == Stage.Running) {
             perf?.setPlaying()
+            syncGamepadKbmRouting()
             val diag = diagnostics
             if (diag != null && diag.timeline.markRunning()) {
                 val thermal = perf?.thermalStatus ?: 0
@@ -794,8 +856,177 @@ internal object SessionHost : WindowTree.Events {
         _trackpadCursor.value = state
     }
 
+    override fun onCursorContext(context: CursorContext) {
+        _ui.update { ui ->
+            if (ui == null || ui.cursorHidden == context.hidden) ui else ui.copy(cursorHidden = context.hidden)
+        }
+    }
+
+    override fun onCursorPosChanged(x: Int, y: Int) {
+        kbmEngine?.syncCursorPos(x, y)
+    }
+
+    override fun onModifierLatches(latches: Map<Int, ModifierLatch>) {
+        _modifierLatches.value = latches
+    }
+
     override fun onThreeFingerTap() {
         _keyboardToggle.tryEmit(Unit)
+    }
+
+    /** Actions shared by [VirtualKbmLeftDock] and [VirtualKbmRightDock]. */
+    val kbmOverlayActions: KbmOverlayActions =
+        object : KbmOverlayActions {
+            override fun onKeyDown(vkey: Int, source: String) {
+                tree?.vkeyDown(vkey, source)
+            }
+
+            override fun onKeyUp(vkey: Int, source: String) {
+                tree?.vkeyUp(vkey, source)
+            }
+
+            override fun onComboDown(vkeys: List<Int>, source: String) {
+                tree?.comboDown(vkeys, source)
+            }
+
+            override fun onComboUp(vkeys: List<Int>, source: String) {
+                tree?.comboUp(vkeys, source)
+            }
+
+            override fun onTapCombo(vkeys: List<Int>) {
+                tree?.tapVKeyCombo(vkeys)
+            }
+
+            override fun onCycleModifier(vkey: Int) {
+                tree?.cycleModifierLatch(vkey)
+            }
+
+            override fun onCameraButtonDown(button: Int) {
+                tree?.pointerButtonDown(button, PointerDispatcher.SOURCE_KBM_OVERLAY)
+            }
+
+            override fun onCameraButtonUp(button: Int) {
+                tree?.pointerButtonUp(button, PointerDispatcher.SOURCE_KBM_OVERLAY)
+            }
+
+            override fun onCameraTap(button: Int) {
+                tree?.pointerTap(button, PointerDispatcher.SOURCE_KBM_OVERLAY)
+            }
+
+            override fun onCameraMoveRel(dx: Int, dy: Int) {
+                tree?.pointerMoveRel(dx, dy)
+            }
+
+            override fun onRadialChanged(state: RadialMenuUiState?) {
+                _radialMenu.value = state
+            }
+
+            override fun onReleaseOverlay() {
+                tree?.releasePointerSource(PointerDispatcher.SOURCE_KBM_OVERLAY)
+                tree?.releaseKeySource("kbm:wasd")
+                tree?.releaseKeySource("kbm:leftPrimary")
+                for (i in 0 until 4) tree?.releaseKeySource("kbm:quick:$i")
+            }
+        }
+
+    private val gamepadKbmSink: GamepadKbmSink =
+        object : GamepadKbmSink {
+            override fun keyDown(vkey: Int, source: String) {
+                tree?.vkeyDown(vkey, source)
+            }
+
+            override fun keyUp(vkey: Int, source: String) {
+                tree?.vkeyUp(vkey, source)
+            }
+
+            override fun comboDown(vkeys: List<Int>, source: String) {
+                tree?.comboDown(vkeys, source)
+            }
+
+            override fun comboUp(vkeys: List<Int>, source: String) {
+                tree?.comboUp(vkeys, source)
+            }
+
+            override fun tapCombo(vkeys: List<Int>) {
+                tree?.tapVKeyCombo(vkeys)
+            }
+
+            override fun cycleModifier(vkey: Int) {
+                tree?.cycleModifierLatch(vkey)
+            }
+
+            override fun pointerMoveAbs(x: Int, y: Int) {
+                tree?.pointerMoveAbs(x, y)
+            }
+
+            override fun pointerMoveRel(dx: Int, dy: Int) {
+                tree?.pointerMoveRel(dx, dy)
+            }
+
+            override fun pointerButtonDown(button: Int) {
+                tree?.pointerButtonDown(button, PointerDispatcher.SOURCE_GAMEPAD)
+            }
+
+            override fun pointerButtonUp(button: Int) {
+                tree?.pointerButtonUp(button, PointerDispatcher.SOURCE_GAMEPAD)
+            }
+
+            override fun pointerTap(button: Int) {
+                tree?.pointerTap(button, PointerDispatcher.SOURCE_GAMEPAD)
+            }
+
+            override fun pointerWheel(vdelta: Int) {
+                tree?.pointerWheel(vdelta)
+            }
+
+            override fun onCursorChanged(state: TrackpadCursorState) {
+                _trackpadCursor.value = state
+            }
+
+            override fun onRadialChanged(state: RadialMenuUiState?) {
+                _radialMenu.value = state
+            }
+
+            override fun releaseAllGamepadInputs() {
+                tree?.releasePointerSource(PointerDispatcher.SOURCE_GAMEPAD)
+                tree?.releaseKeySource("pad:wasd")
+                for (bit in listOf(
+                    SessionGamepad.BTN_A,
+                    SessionGamepad.BTN_B,
+                    SessionGamepad.BTN_X,
+                    SessionGamepad.BTN_Y,
+                    SessionGamepad.BTN_DPAD_LEFT,
+                    SessionGamepad.BTN_DPAD_RIGHT,
+                )) {
+                    tree?.releaseKeySource("pad:btn:$bit")
+                }
+            }
+        }
+
+    @MainThread
+    private fun syncGamepadKbmRouting() {
+        val current = _ui.value ?: return
+        val active = current.gamepadKbmActive && current.physicalGamepads > 0 && !current.overlayVisible
+        if (current.gamepadKbmActive) {
+            gamepad?.setKbmInterception { st -> kbmEngine?.onStateChanged(st) }
+        } else {
+            kbmEngine?.reset()
+            gamepad?.setKbmInterception(null)
+        }
+        if (active) {
+            kbmTicker?.start()
+        } else {
+            kbmTicker?.stop()
+        }
+    }
+
+    /** Releases all held pointers, keys, modifier latches, radial menu, and gamepad KBM state. */
+    @MainThread
+    fun releaseInputs() {
+        kbmTicker?.stop()
+        kbmEngine?.reset()
+        _radialMenu.value = null
+        tree?.releaseAllInputs()
     }
 
     // Physical gamepad forwarding from SessionActivity
@@ -900,17 +1131,53 @@ internal object SessionHost : WindowTree.Events {
 
     @MainThread
     fun setVirtualGamepad(enabled: Boolean) {
+        setOverlayMode(if (enabled) VirtualOverlayMode.Gamepad else VirtualOverlayMode.Off)
+    }
+
+    @MainThread
+    fun setOverlayMode(mode: VirtualOverlayMode) {
         autoVirtualGamepad = false
-        val current = _ui.value?.virtualGamepad ?: false
-        if (enabled == current) return
-        if (enabled) {
-            if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
-                _ui.update { it?.copy(virtualGamepad = true) }
-            }
-        } else {
+        autoVirtualKbm = false
+        val current = _ui.value?.overlayMode ?: VirtualOverlayMode.Off
+        if (mode == current) return
+        if (current == VirtualOverlayMode.Gamepad) {
             disconnectVirtualGamepad(OVERLAY_GAMEPAD_ID)
-            _ui.update { it?.copy(virtualGamepad = false) }
+        } else if (current == VirtualOverlayMode.Kbm) {
+            kbmOverlayActions.onReleaseOverlay()
+            _radialMenu.value = null
         }
+        when (mode) {
+            VirtualOverlayMode.Gamepad -> {
+                if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
+                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad) }
+                } else {
+                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+                }
+            }
+            VirtualOverlayMode.Kbm -> {
+                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Kbm) }
+            }
+            VirtualOverlayMode.Off -> {
+                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+            }
+        }
+    }
+
+    @MainThread
+    fun setKbmPreset(presetId: String) {
+        val preset = KbmPresets.resolveOrDefault(presetId)
+        tree?.setRtsCameraButton(preset.cameraDragButton)
+        kbmEngine?.setPreset(preset)
+        _ui.update { it?.copy(kbmPresetId = preset.id) }
+    }
+
+    @MainThread
+    fun setGamepadKbmActive(enabled: Boolean) {
+        val current = _ui.value?.gamepadKbmActive ?: false
+        if (enabled == current) return
+        _ui.update { it?.copy(gamepadKbmActive = enabled) }
+        syncGamepadKbmRouting()
+        log?.line("input: physical gamepad mode=${if (enabled) "kbm" else "native"}")
     }
 
     @MainThread
@@ -927,6 +1194,24 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun sendShortcutKey(keyCode: Int, metaState: Int = 0) {
         val tree = tree ?: return
+        val vkeys = ArrayList<Int>(3)
+        if ((metaState and KeyEvent.META_CTRL_ON) != 0) vkeys += WinVKey.VK_LCONTROL
+        if ((metaState and KeyEvent.META_SHIFT_ON) != 0) vkeys += WinVKey.VK_LSHIFT
+        if ((metaState and KeyEvent.META_ALT_ON) != 0) vkeys += WinVKey.VK_LMENU
+        val primaryVk =
+            when (keyCode) {
+                KeyEvent.KEYCODE_ESCAPE -> WinVKey.VK_ESCAPE
+                KeyEvent.KEYCODE_TAB -> WinVKey.VK_TAB
+                KeyEvent.KEYCODE_ENTER -> WinVKey.VK_RETURN
+                KeyEvent.KEYCODE_F11 -> WinVKey.VK_F11
+                KeyEvent.KEYCODE_SPACE -> WinVKey.VK_SPACE
+                else -> 0
+            }
+        if (primaryVk != 0) {
+            vkeys += primaryVk
+            tree.tapVKeyCombo(vkeys)
+            return
+        }
         val hwnd = tree.desktop?.hwnd ?: return
         val altHeld = (metaState and KeyEvent.META_ALT_ON) != 0
         val now = System.currentTimeMillis()
@@ -968,10 +1253,12 @@ internal object SessionHost : WindowTree.Events {
                 else -> ui
             }
         }
+        syncGamepadKbmRouting()
     }
 
     fun closeMenu() {
         _ui.update { it?.copy(menuOpen = false) }
+        syncGamepadKbmRouting()
     }
 
     /** Ends the session: `wineserver -k`, and the driver takes the process down when the desktop goes. */
@@ -981,9 +1268,12 @@ internal object SessionHost : WindowTree.Events {
         if (current.stage == Stage.Ending) return
         if (current.stage == Stage.Failed) return exit()
         resumeBackgrounded()
+        releaseInputs()
         if (current.virtualGamepad) {
             disconnectVirtualGamepad(OVERLAY_GAMEPAD_ID)
-            _ui.update { it?.copy(virtualGamepad = false) }
+            _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+        } else if (current.overlayMode != VirtualOverlayMode.Off) {
+            _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
         }
         val veil = CompletableDeferred<Unit>().also { endVeil = it }
         stage(Stage.Ending)
@@ -1054,6 +1344,11 @@ internal object SessionHost : WindowTree.Events {
         perf = null
         clipboard?.stop()
         clipboard = null
+        kbmTicker?.stop()
+        kbmTicker = null
+        kbmEngine?.reset()
+        kbmEngine = null
+        _radialMenu.value = null
         gamepad?.stop()
         gamepad = null
         network?.stop()
@@ -1091,6 +1386,11 @@ internal object SessionHost : WindowTree.Events {
         perf = null
         clipboard?.stop()
         clipboard = null
+        kbmTicker?.stop()
+        kbmTicker = null
+        kbmEngine?.reset()
+        kbmEngine = null
+        _radialMenu.value = null
         gamepad?.stop()
         gamepad = null
         network?.stop()

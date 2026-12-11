@@ -57,8 +57,14 @@ public object SettingsCatalog {
     /** Setting id: `WINE_AAUDIO_BUFFER` size. */
     public const val AUDIO_BUFFER: String = "audio.buffer"
 
-    /** Setting id: touch input mode (`direct` or `trackpad`). */
+    /** Setting id: touch input mode (`direct`, `trackpad`, or `rts`). */
     public const val TOUCH_MODE: String = "input.touch"
+
+    /** Setting id: keyboard/mouse control preset (`auto`, `rts`, `dsp`, `factorio`, `rimworld`, `rts-classic`). */
+    public const val KBM_PRESET: String = "input.kbmPreset"
+
+    /** Setting id: physical controller behavior (`auto`, `native`, or `kbm`). */
+    public const val GAMEPAD_MODE: String = "input.gamepadMode"
 
     /** Setting id: shared Fossilize cache mode (`sync`, `download`, `off`). */
     public const val SHADER_CLOUD: String = "cache.shaderCloud"

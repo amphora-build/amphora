@@ -1,5 +1,6 @@
 package build.amphora.sdk.internal.window
 
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import build.amphora.sdk.internal.driver.WineDriver
@@ -42,6 +43,14 @@ internal interface DriverPort {
     fun pointerWheel(hwnd: Int, vdelta: Int, hdelta: Int = 0): Boolean
 
     fun key(hwnd: Int, action: Int, keyCode: Int, metaState: Int): Boolean
+
+    /** Sends a Windows `VK_*` key transition without altering physical lock-key states. */
+    fun vkey(hwnd: Int, vkey: Int, down: Boolean): Boolean {
+        val androidCode = WinVKey.toAndroidKeyCode(vkey)
+        if (androidCode == 0) return false
+        val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+        return key(hwnd, action, androidCode, 0)
+    }
 
     companion object {
         val Native: DriverPort =
@@ -113,6 +122,16 @@ internal interface DriverPort {
 
                 override fun key(hwnd: Int, action: Int, keyCode: Int, metaState: Int): Boolean =
                     WineDriver.wine_keyboard_event(hwnd, action, keyCode, metaState)
+
+                override fun vkey(hwnd: Int, vkey: Int, down: Boolean): Boolean {
+                    if (WineDriver.supportsVKeyEvents()) {
+                        return WineDriver.vkeyEvent(hwnd, vkey, down)
+                    }
+                    val androidCode = WinVKey.toAndroidKeyCode(vkey)
+                    if (androidCode == 0) return false
+                    val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+                    return WineDriver.wine_keyboard_event(hwnd, action, androidCode, 0)
+                }
 
                 private fun toAndroidButtonMask(button: Int): Int = when (button) {
                     PointerProtocol.BUTTON_PRIMARY -> MotionEvent.BUTTON_PRIMARY

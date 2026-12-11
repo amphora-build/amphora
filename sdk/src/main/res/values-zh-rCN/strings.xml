@@ -30,6 +30,7 @@
     <string name="amphora_trackpad_guide_dismiss">轻点任意处继续</string>
     <string name="amphora_menu_touch_direct_hint">单指点击/拖拽 · 双指右键与滚轮 · 三指软键盘</string>
     <string name="amphora_menu_touch_trackpad_hint">单指移光标 · 轻点左键 · 双击拖拽 · 双指右键/滚轮 · 三指软键盘</string>
+    <string name="amphora_menu_touch_rts_hint">单指点选/框选 · 双指捏合缩放 · 双指平移中键转视角 · 双指轻点右键</string>
     <string name="amphora_log_tail">日志 · 末尾</string>
     <string name="amphora_log_live">日志 · 实时</string>
     <string name="amphora_log_waiting">等待输出…</string>
@@ -56,7 +57,15 @@
     <string name="amphora_hud_pos_bl">左下</string>
     <string name="amphora_hud_pos_br">右下</string>
     <string name="amphora_menu_touch">触控方式</string>
-    <string name="amphora_menu_virtual_gamepad">虚拟手柄</string>
+    <string name="amphora_menu_virtual_gamepad">虚拟操控</string>
+    <string name="amphora_menu_overlay_off">关闭</string>
+    <string name="amphora_menu_overlay_gamepad">手柄</string>
+    <string name="amphora_menu_overlay_kbm">键鼠 / RTS</string>
+    <string name="amphora_menu_kbm_preset">键鼠方案</string>
+    <string name="amphora_menu_gamepad_mode">实体手柄模式</string>
+    <string name="amphora_menu_gamepad_mode_native">原生手柄</string>
+    <string name="amphora_menu_gamepad_mode_kbm">模拟键鼠</string>
+    <string name="amphora_menu_gamepad_kbm_hint">左摇杆 WASD · 右摇杆光标/视角 · RT/LT 左右键 · RB 转视角 · 按住 LB 轮盘 · L3 Shift</string>
     <string name="amphora_menu_gamepad_size">手柄尺寸</string>
     <string name="amphora_menu_gamepad_size_compact">紧凑</string>
     <string name="amphora_menu_gamepad_size_standard">标准</string>
@@ -450,9 +459,24 @@
     <string name="amphora_opt_touch_direct_detail">点哪按哪，支持双指右键与滚轮、三指呼出软键盘</string>
     <string name="amphora_opt_touch_pad">触控板</string>
     <string name="amphora_opt_touch_pad_detail">相对移光标、轻点左键、双击拖拽、双指右键/滚轮、三指软键盘</string>
+    <string name="amphora_opt_touch_rts">建造 / RTS</string>
+    <string name="amphora_opt_touch_rts_detail">直触点选与框选，支持双指捏合缩放、双指中键转视角、三指软键盘</string>
     <string name="amphora_set_touch_title">触控方式</string>
     <string name="amphora_set_touch_summary">触摸怎样变成鼠标操作。</string>
-    <string name="amphora_set_touch_rationale">两种模式均支持双指右键、双指滚轮与三指切换软键盘，外接物理鼠标始终直通。直接点击操作落点，触控板相对移动虚拟光标。</string>
+    <string name="amphora_set_touch_rationale">全部模式均支持双指右键与三指切换软键盘，外接物理鼠标始终直通。直接点击操作落点，触控板相对移动虚拟光标，建造 / RTS 新增双指捏合缩放与双指中键相对旋转视角。</string>
+    <string name="amphora_opt_kbm_rts">建造 / RTS 通用</string>
+    <string name="amphora_opt_kbm_dsp">戴森球计划</string>
+    <string name="amphora_opt_kbm_factorio">异星工厂</string>
+    <string name="amphora_opt_kbm_rimworld">环世界</string>
+    <string name="amphora_opt_kbm_rts_classic">经典 RTS</string>
+    <string name="amphora_set_kbm_preset_title">键鼠操控方案</string>
+    <string name="amphora_set_kbm_preset_summary">面向建造/策略游戏的触屏键鼠浮层、8 向轮盘与手柄模拟键鼠预设。</string>
+    <string name="amphora_set_kbm_preset_rationale">为纯键鼠 PC 游戏（戴森球、异星工厂、环世界、红警等）提供开箱即用的左侧 WASD + 三态 Shift/Ctrl、右侧中键转视角垫与 8 向径向轮盘，无需手动摆按钮。</string>
+    <string name="amphora_opt_gamepad_native">原生手柄</string>
+    <string name="amphora_opt_gamepad_kbm">模拟键鼠</string>
+    <string name="amphora_set_gamepad_mode_title">实体手柄模式</string>
+    <string name="amphora_set_gamepad_mode_summary">将实体手柄原生透传给 Wine，或翻译为鼠标、键盘与轮盘操作。</string>
+    <string name="amphora_set_gamepad_mode_rationale">自动模式默认走原生 XInput/DirectInput；当游戏启用了键鼠操控方案（如戴森球计划、异星工厂）时自动切为手柄模拟键鼠，也可在会话控制菜单中实时切换。</string>
     <string name="amphora_target_host_input">宿主输入</string>
 
     <!-- Settings Catalog: Storage & Cache -->

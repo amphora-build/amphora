@@ -11,11 +11,15 @@ internal enum class TouchMode(val key: String) {
 
     /** Relative laptop-style trackpad with a persistent virtual cursor. */
     Trackpad("trackpad"),
+
+    /** Direct touch with 2-finger pinch zoom and 2-finger MMB relative camera orbit/pan. */
+    Rts("rts"),
     ;
 
     companion object {
         fun of(key: String): TouchMode = when (key) {
             "trackpad", "touchpad" -> Trackpad
+            "rts" -> Rts
             else -> Direct
         }
     }
@@ -110,6 +114,13 @@ internal class TrackpadPointer(
         cursorXF = cursorXF.coerceIn(0f, maxX)
         cursorYF = cursorYF.coerceIn(0f, maxY)
         notifyCursor(lastMoveMs)
+    }
+
+    /** Synchronizes virtual cursor coordinates when Wine warps the pointer via `SetCursorPos`. */
+    fun syncCursorPos(x: Int, y: Int, timeMs: Long = lastMoveMs) {
+        cursorXF = x.toFloat().coerceIn(0f, maxX)
+        cursorYF = y.toFloat().coerceIn(0f, maxY)
+        notifyCursor(timeMs)
     }
 
     fun onDown(pointerId: Int, xDp: Float, yDp: Float, timeMs: Long) {

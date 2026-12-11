@@ -63,7 +63,14 @@ internal fun MutableList<SettingSpec>.addAudioInputSettings() {
                         "Relative cursor, tap click, double-tap drag, 2-finger right/scroll, 3-finger keyboard",
                         detailRes = R.string.amphora_opt_touch_pad_detail,
                     ),
-                    ChoiceOption("rts", "RTS", available = false),
+                    ChoiceOption(
+                        key = "rts",
+                        label = "RTS / Builder",
+                        labelRes = R.string.amphora_opt_touch_rts,
+                        detail =
+                        "Direct click/box-select; 2-finger pinch zoom & MMB camera orbit, 3-finger keyboard",
+                        detailRes = R.string.amphora_opt_touch_rts_detail,
+                    ),
                 ),
             ),
             default = "direct",
@@ -75,14 +82,81 @@ internal fun MutableList<SettingSpec>.addAudioInputSettings() {
                 summary = "How touch gestures map to mouse input.",
                 summaryRes = R.string.amphora_set_touch_summary,
                 rationale =
-                "Both modes share 2-finger right-click, 2-finger scroll, and 3-finger keyboard, while " +
-                    "physical mice always pass through directly. Direct touch clicks where you tap; " +
-                    "Trackpad moves a virtual cursor relatively.",
+                "All modes share 2-finger right-click and 3-finger keyboard while physical mice pass " +
+                    "through directly. Direct touch clicks where you tap; Trackpad moves a relative " +
+                    "cursor; RTS adds 2-finger pinch zoom and middle-mouse relative camera orbit/pan.",
                 rationaleRes = R.string.amphora_set_touch_rationale,
             ),
             targets = listOf("Host input"),
             targetRes = listOf(R.string.amphora_target_host_input),
             effect = { touchMode = it },
+        ),
+    )
+    add(
+        SettingSpec(
+            id = SettingsCatalog.KBM_PRESET,
+            group = g,
+            level = SettingLevel.Basic,
+            type =
+            SettingType.Choice(
+                listOf(
+                    ChoiceOption("auto", "Auto", R.string.amphora_opt_auto),
+                    ChoiceOption("rts", "RTS / Builder", R.string.amphora_opt_kbm_rts),
+                    ChoiceOption("dsp", "Dyson Sphere Program", R.string.amphora_opt_kbm_dsp),
+                    ChoiceOption("factorio", "Factorio", R.string.amphora_opt_kbm_factorio),
+                    ChoiceOption("rimworld", "RimWorld", R.string.amphora_opt_kbm_rimworld),
+                    ChoiceOption("rts-classic", "Classic RTS", R.string.amphora_opt_kbm_rts_classic),
+                ),
+            ),
+            default = "auto",
+            scope = SettingScope.Both,
+            doc =
+            SettingDoc(
+                title = "Keyboard & Mouse Preset",
+                titleRes = R.string.amphora_set_kbm_preset_title,
+                summary = "Genre-tailored touch KBM overlay, radial menu, and controller-to-KBM layout.",
+                summaryRes = R.string.amphora_set_kbm_preset_summary,
+                rationale =
+                "Gives mouse-and-keyboard PC games (factory builders, RTS, colony sims) an instant " +
+                    "left WASD + 3-state Shift/Ctrl dock, right camera orbit pad, and 8-sector radial " +
+                    "menu without hand-building custom control layouts.",
+                rationaleRes = R.string.amphora_set_kbm_preset_rationale,
+            ),
+            targets = listOf("Host input"),
+            targetRes = listOf(R.string.amphora_target_host_input),
+            effect = { kbmPreset = it },
+        ),
+    )
+    add(
+        SettingSpec(
+            id = SettingsCatalog.GAMEPAD_MODE,
+            group = g,
+            level = SettingLevel.Basic,
+            type =
+            SettingType.Choice(
+                listOf(
+                    ChoiceOption("auto", "Auto", R.string.amphora_opt_auto),
+                    ChoiceOption("native", "Native Controller", R.string.amphora_opt_gamepad_native),
+                    ChoiceOption("kbm", "Keyboard & Mouse", R.string.amphora_opt_gamepad_kbm),
+                ),
+            ),
+            default = "auto",
+            scope = SettingScope.Both,
+            doc =
+            SettingDoc(
+                title = "Physical Controller Mode",
+                titleRes = R.string.amphora_set_gamepad_mode_title,
+                summary = "Pass physical gamepads natively to Wine or translate them to keyboard & mouse.",
+                summaryRes = R.string.amphora_set_gamepad_mode_summary,
+                rationale =
+                "Auto uses native XInput/DirectInput by default and switches to Keyboard & Mouse " +
+                    "emulation automatically when a game uses a KBM preset (such as Dyson Sphere " +
+                    "Program or Factorio). You can also switch live in the in-session Controls menu.",
+                rationaleRes = R.string.amphora_set_gamepad_mode_rationale,
+            ),
+            targets = listOf("Host input"),
+            targetRes = listOf(R.string.amphora_target_host_input),
+            effect = { gamepadMode = it },
         ),
     )
 }
