@@ -60,22 +60,24 @@ internal data class OverlayPalette(
 ) {
     companion object {
         fun of(surfaceAlpha: Float, colors: AmphoraColors): OverlayPalette {
+            // Glass, not rubber: a thin tinted body lets the game show through, and legibility comes
+            // from the dual contour (bright inner rim, dark outer shade) and shadowed glyphs instead.
             val a = surfaceAlpha.coerceIn(0.20f, 0.85f)
             return OverlayPalette(
-                fillTop = colors.surfaceRaised.copy(alpha = (a + 0.06f).coerceAtMost(0.92f)),
-                fillBottom = colors.surfaceSunken.copy(alpha = (a + 0.16f).coerceAtMost(0.95f)),
-                rimTop = colors.text.copy(alpha = (0.10f + a * 0.26f).coerceIn(0.16f, 0.30f)),
-                rimBottom = colors.text.copy(alpha = (a * 0.09f).coerceIn(0.03f, 0.08f)),
-                shade = colors.canvas.copy(alpha = (0.26f + a * 0.30f).coerceIn(0.32f, 0.50f)),
-                tick = colors.text.copy(alpha = (a * 0.34f).coerceIn(0.10f, 0.26f)),
-                label = colors.text.copy(alpha = (a + 0.44f).coerceIn(0.82f, 0.98f)),
-                labelMuted = colors.textMuted.copy(alpha = (a + 0.38f).coerceIn(0.70f, 0.94f)),
-                badgeText = colors.text.copy(alpha = (a + 0.12f).coerceIn(0.50f, 0.78f)),
-                badgeFill = colors.canvas.copy(alpha = (0.14f + a * 0.24f).coerceIn(0.18f, 0.36f)),
-                badgeRim = colors.text.copy(alpha = (a * 0.26f).coerceIn(0.08f, 0.20f)),
+                fillTop = colors.surfaceRaised.copy(alpha = a * 0.60f),
+                fillBottom = colors.surfaceSunken.copy(alpha = a * 0.82f),
+                rimTop = colors.text.copy(alpha = (0.30f + a * 0.24f).coerceIn(0.34f, 0.50f)),
+                rimBottom = colors.text.copy(alpha = (0.06f + a * 0.08f).coerceIn(0.08f, 0.14f)),
+                shade = Color.Black.copy(alpha = (0.34f + a * 0.24f).coerceIn(0.40f, 0.56f)),
+                tick = colors.text.copy(alpha = (0.18f + a * 0.20f).coerceIn(0.22f, 0.34f)),
+                label = colors.text.copy(alpha = 0.97f),
+                labelMuted = colors.text.copy(alpha = (0.70f + a * 0.20f).coerceIn(0.74f, 0.88f)),
+                badgeText = colors.text.copy(alpha = (a + 0.20f).coerceIn(0.60f, 0.86f)),
+                badgeFill = Color.Black.copy(alpha = (0.18f + a * 0.24f).coerceIn(0.24f, 0.40f)),
+                badgeRim = colors.text.copy(alpha = (a * 0.30f).coerceIn(0.12f, 0.24f)),
                 accent = colors.accent,
                 onAccent = colors.onAccent,
-                textShadow = colors.canvas.copy(alpha = 0.88f),
+                textShadow = Color.Black.copy(alpha = 0.92f),
             )
         }
     }
@@ -235,23 +237,37 @@ internal fun Modifier.overlayKeySurface(
         }
     val fill = Brush.verticalGradient(listOf(t.fillLit, t.fillShade))
     val rim = Brush.verticalGradient(listOf(t.rimLit, t.rimShade))
-    val shadeStroke = Stroke(width = 2.5.dp.toPx())
-    val rimStroke = Stroke(width = (if (tone == KeyTone.Idle) 1.dp else 1.5.dp).toPx())
+    val shadeStroke = Stroke(width = 3.dp.toPx())
+    val rimStroke = Stroke(width = (if (tone == KeyTone.Idle) 1.25.dp else 1.5.dp).toPx())
+    val sheen = glassSheen(size.height)
     onDrawBehind {
         drawPath(path, palette.shade, style = shadeStroke)
         drawPath(path, fill)
+        if (tone == KeyTone.Idle) drawPath(path, sheen)
         drawPath(path, rim, style = rimStroke)
     }
 }
 
 /** Gradient disc with dual rim shared by stick bases (gamepad and KBM) and the camera trackball. */
 internal fun DrawScope.drawOverlayDisc(c: Offset, r: Float, palette: OverlayPalette, active: Boolean, accent: Color) {
-    drawCircle(color = palette.shade, radius = r, center = c, style = Stroke(width = 2.5.dp.toPx()))
+    drawCircle(color = palette.shade, radius = r, center = c, style = Stroke(width = 3.dp.toPx()))
     drawCircle(
         brush = Brush.verticalGradient(listOf(palette.fillTop, palette.fillBottom), startY = c.y - r, endY = c.y + r),
         radius = r,
         center = c,
     )
+    if (!active) {
+        drawCircle(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = GLASS_SHEEN_ALPHA),
+                0.45f to Color.Transparent,
+                startY = c.y - r,
+                endY = c.y + r,
+            ),
+            radius = r,
+            center = c,
+        )
+    }
     drawCircle(
         brush =
         Brush.verticalGradient(
@@ -261,9 +277,15 @@ internal fun DrawScope.drawOverlayDisc(c: Offset, r: Float, palette: OverlayPale
         ),
         radius = r,
         center = c,
-        style = Stroke(width = (if (active) 1.5.dp else 1.dp).toPx()),
+        style = Stroke(width = (if (active) 1.5.dp else 1.25.dp).toPx()),
     )
 }
+
+/** A faint top-lit sheen over the upper half of a glass key, the cue that it is a surface. */
+internal fun glassSheen(height: Float): Brush =
+    Brush.verticalGradient(0f to Color.White.copy(alpha = GLASS_SHEEN_ALPHA), 0.5f to Color.Transparent, endY = height)
+
+private const val GLASS_SHEEN_ALPHA = 0.07f
 
 private const val OVERLAY_FALLBACK_UNIT_DP = 9f
 

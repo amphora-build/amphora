@@ -111,11 +111,14 @@ internal enum class GamepadScale(val factor: Float) {
     Large(1.15f),
 }
 
-/** On-screen virtual gamepad surface opacity preset. */
+/**
+ * On-screen virtual gamepad strength preset. The overlay is glass ([OverlayPalette] tints its body
+ * at a fraction of this), so even the strongest tier keeps the game visible through the keys.
+ */
 internal enum class GamepadOpacity(val surfaceAlpha: Float, val label: String) {
-    Subtle(0.55f, "55%"),
-    Balanced(0.75f, "75%"),
-    Bold(0.85f, "85%"),
+    Subtle(0.35f, "35%"),
+    Balanced(0.55f, "55%"),
+    Bold(0.75f, "75%"),
 }
 
 internal data class SessionUi(

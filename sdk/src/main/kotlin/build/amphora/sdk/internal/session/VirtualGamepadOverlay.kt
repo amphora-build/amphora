@@ -135,7 +135,7 @@ internal fun VirtualGamepadOverlay(
         PillButton(
             unitDp = unitDp,
             palette = palette,
-            widthU = 7.6f,
+            widthU = 6.4f,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = u(26f), bottom = u(2f)),
             onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) },
         ) { color -> PadLabel("L3", unitDp * 1.7f, color, palette) }
@@ -159,7 +159,7 @@ internal fun VirtualGamepadOverlay(
         PillButton(
             unitDp = unitDp,
             palette = palette,
-            widthU = 7.6f,
+            widthU = 6.4f,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(10f), bottom = u(2f)),
             onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) },
         ) { color -> PadLabel("R3", unitDp * 1.7f, color, palette) }
@@ -172,13 +172,13 @@ internal fun VirtualGamepadOverlay(
             PillButton(
                 unitDp = unitDp,
                 palette = palette,
-                widthU = 8.4f,
+                widthU = 6.4f,
                 onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) },
             ) { color -> ViewGlyph(color, Modifier.size(u(2.6f))) }
             PillButton(
                 unitDp = unitDp,
                 palette = palette,
-                widthU = 8.4f,
+                widthU = 6.4f,
                 onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) },
             ) { color -> MenuGlyph(color, Modifier.size(u(2.6f))) }
         }
@@ -555,7 +555,7 @@ private fun VirtualAnalogStick(
         Canvas(Modifier.fillMaxSize()) {
             val baseCenter = Offset(this.size.width / 2f, this.size.height / 2f) + originOffset
             val outerRadius = this.size.minDimension * 0.37f
-            val knobRadius = this.size.minDimension * 0.16f
+            val knobRadius = this.size.minDimension * 0.18f
 
             drawOverlayDisc(baseCenter, outerRadius, palette, active, colors.accent)
 
@@ -572,12 +572,25 @@ private fun VirtualAnalogStick(
             if (active) {
                 drawCircle(color = colors.accent.copy(alpha = 0.22f), radius = knobRadius * 1.3f, center = knobCenter)
             }
+            // The cap is the one solid thing on the stick: a drop shadow lifts it off the glass base.
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.32f),
+                radius = knobRadius * 1.06f,
+                center = knobCenter + Offset(0f, 2.5.dp.toPx()),
+            )
             drawCircle(color = palette.shade, radius = knobRadius, center = knobCenter, style = Stroke(2.5.dp.toPx()))
             val knobTone = palette.tone(if (active) KeyTone.Pressed else KeyTone.Idle)
             drawCircle(
                 brush =
                 Brush.verticalGradient(
-                    listOf(knobTone.fillLit, knobTone.fillShade),
+                    if (active) {
+                        listOf(knobTone.fillLit, knobTone.fillShade)
+                    } else {
+                        listOf(
+                            knobTone.fillLit.copy(alpha = (knobTone.fillLit.alpha * 2.2f).coerceAtMost(0.82f)),
+                            knobTone.fillShade.copy(alpha = (knobTone.fillShade.alpha * 2.0f).coerceAtMost(0.88f)),
+                        )
+                    },
                     startY = knobCenter.y - knobRadius,
                     endY = knobCenter.y + knobRadius,
                 ),
@@ -746,7 +759,7 @@ private fun VirtualDpad(
     }
 }
 
-private val GLYPH_SHADOW = Color.Black.copy(alpha = 0.55f)
+private val GLYPH_SHADOW = Color.Black.copy(alpha = 0.85f)
 private const val PAD_SIDE_DP = 20f
 private const val PAD_TOP_DP = 14f
 private const val PAD_BOTTOM_DP = 28f
