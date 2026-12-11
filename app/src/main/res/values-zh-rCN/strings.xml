@@ -675,4 +675,48 @@
     <string name="session_hint_vulkan">Vulkan 初始化失败。请确认当前 GPU 在支持范围内，或尝试调整 D3D12 特性级别 / 切换 DX11。</string>
     <string name="session_hint_phantom_kill">若游戏刚启动或切后台后突然退出，可能是系统子进程限制（Phantom Process）或省电策略查杀了 Wine 子进程。Android 14+ 可在「开发者选项」开启「停用子进程限制」，并将 Amphora 设为不受电池优化限制。</string>
     <string name="session_hint_cpu_cap">检测到系统省电/温控策略限制了 CPU 频率上限（大核 %1$d%%，%2$s / %3$s GHz）。建议在设备自带「游戏助手」中为 Amphora 开启性能或狂暴模式，可明显加快加载并提升帧率。</string>
+    <string name="cloud_sync_phase_checking">正在检查云存档…</string>
+    <string name="cloud_sync_phase_downloading">正在下载云存档…</string>
+    <string name="cloud_sync_phase_uploading">正在上传云存档…</string>
+    <string name="cloud_sync_phase_committing">正在完成云存档同步…</string>
+    <string name="cloud_sync_checking_hint">正在比对本机与云端存档版本</string>
+    <plurals name="cloud_sync_progress_detail">
+        <item quantity="other">%1$d/%2$d 个文件 · %3$s / %4$s</item>
+    </plurals>
+    <string name="btn_skip_sync">跳过同步</string>
+    <string name="cloud_conflict_overline">云存档冲突</string>
+    <string name="cloud_conflict_title">「%1$s」存档存在冲突</string>
+    <string name="cloud_conflict_body">本机与云端存档自上次同步后均有改动，请选择要保留的版本。</string>
+    <string name="cloud_conflict_side_local">本机存档</string>
+    <string name="cloud_conflict_side_remote">云端存档</string>
+    <string name="cloud_conflict_newer">较新</string>
+    <plurals name="cloud_conflict_stats">
+        <item quantity="other">%1$d 个文件 · %2$s</item>
+    </plurals>
+    <string name="cloud_conflict_no_saves">暂无存档</string>
+    <string name="cloud_conflict_files">差异文件：%1$s</string>
+    <string name="cloud_conflict_backup_note">选择云端存档前，会自动将本机存档备份到本机目录。</string>
+    <string name="cloud_conflict_keep_local">保留本机</string>
+    <string name="cloud_conflict_keep_remote">使用云端</string>
+    <string name="game_cloud_title">云存档</string>
+    <string name="game_cloud_status_synced">已同步 · %1$s</string>
+    <string name="game_cloud_status_pending">有本机改动待上传</string>
+    <string name="game_cloud_status_conflict">存在冲突待解决</string>
+    <string name="game_cloud_status_never">尚未同步</string>
+    <string name="btn_sync_cloud_now">立即同步</string>
+    <string name="game_cloud_auto_on">自动同步：开</string>
+    <string name="game_cloud_auto_off">自动同步：关</string>
+    <plurals name="msg_cloud_uploaded">
+        <item quantity="other">已为「%1$s」上传 %2$d 个云存档文件</item>
+    </plurals>
+    <plurals name="msg_cloud_synced">
+        <item quantity="other">已为「%1$s」同步 %2$d 个云存档文件</item>
+    </plurals>
+    <string name="msg_cloud_up_to_date">「%1$s」的云存档已是最新</string>
+    <string name="msg_cloud_pending_upload">当前离线：「%1$s」的本机存档将在下次联网时补传</string>
+    <string name="msg_cloud_conflict_after_exit">「%1$s」退出后检测到云存档冲突，下次同步时可选择保留版本</string>
+    <string name="msg_cloud_sync_failed">云存档同步失败：%1$s</string>
+    <string name="msg_cloud_busy_session">请先结束运行中的会话，再同步云存档</string>
+    <string name="msg_cloud_offline">当前离线，暂无法连接云存档</string>
+    <string name="msg_cloud_unsupported">该游戏暂不支持云存档</string>
 </resources>

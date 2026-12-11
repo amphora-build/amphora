@@ -115,6 +115,18 @@ public abstract class GameSourcePluginService : Service() {
     protected open fun onSessionEnded(callerUid: Int, sessionId: String, sourceGameId: String): Unit = Unit
 
     /**
+     * Stateless cloud save synchronization (requires [Capability.CLOUD_SYNC]).
+     * [saves] is a multi-root [FileBroker] exposing [CloudSaveRoots.ALL] and is revoked as soon as
+     * this method returns. Report optional progress and poll cancellation through [progress].
+     */
+    protected open fun onSyncSaves(
+        callerUid: Int,
+        req: SyncRequest,
+        saves: FileBroker,
+        progress: SyncProgress,
+    ): SyncResult = unsupported()
+
+    /**
      * Returns the read end of a reliable pipe and runs [writer] on a background thread with the
      * write end. The pipe closes when [writer] returns, or reports its exception to the reader;
      * when the host closes the read end to cancel, writes fail with `EPIPE`, which ends [writer].
@@ -268,5 +280,21 @@ public abstract class GameSourcePluginService : Service() {
             override fun notifySessionEnded(sessionId: String, sourceGameId: String) {
                 call { uid -> onSessionEnded(uid, sessionId, sourceGameId) }
             }
+
+            override fun syncSaves(req: SyncRequest, saves: IFileBroker, progress: ISyncProgress?): SyncResult =
+                call { uid ->
+                    require(req.direction in SyncDirection.DOWNLOAD..SyncDirection.MANUAL) {
+                        "Unknown sync direction ${req.direction}"
+                    }
+                    require(req.resolution in SyncResolution.AUTO..SyncResolution.KEEP_REMOTE) {
+                        "Unknown sync resolution ${req.resolution}"
+                    }
+                    val cancelPfd = req.cancelSignal
+                    try {
+                        onSyncSaves(uid, req, FileBroker(saves), SyncProgress(progress, cancelPfd))
+                    } finally {
+                        if (cancelPfd != null) runCatching { cancelPfd.close() }
+                    }
+                }
         }
 }

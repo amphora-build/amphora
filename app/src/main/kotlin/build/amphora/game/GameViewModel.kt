@@ -8,7 +8,12 @@ import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.plugin.SourceGame
+import build.amphora.plugin.SyncDirection
+import build.amphora.plugin.SyncResolution
+import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.ActiveInstall
+import build.amphora.plugin.host.CloudSyncOutcome
+import build.amphora.plugin.host.CloudSyncProgress
 import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.pluginAction
@@ -118,6 +123,20 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
 
     private val _sourceUpdate = MutableStateFlow<SourceUpdateState>(SourceUpdateState.Idle)
     val sourceUpdate: StateFlow<SourceUpdateState> = _sourceUpdate.asStateFlow()
+
+    /** True when the owning plugin is enabled and advertises `Capability.CLOUD_SYNC`. */
+    val cloudSyncSupported: StateFlow<Boolean> =
+        combine(managed, graph.plugins.plugins) { record, _ -> record }
+            .mapLatest { record ->
+                if (record == null) false else runCatching { graph.plugins.supportsCloudSync(id) }.getOrDefault(false)
+            }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _cloudSyncing = MutableStateFlow(false)
+    val cloudSyncing: StateFlow<Boolean> = _cloudSyncing.asStateFlow()
+
+    private val _cloudSyncProgress = MutableStateFlow<CloudSyncProgress?>(null)
+    val cloudSyncProgress: StateFlow<CloudSyncProgress?> = _cloudSyncProgress.asStateFlow()
 
     val runtimeReady: StateFlow<Boolean> =
         sdk.runtime.state
@@ -430,6 +449,92 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         viewModelScope.launch {
             graph.plugins.selectLaunchTarget(id, index)
             refreshPreview()
+        }
+    }
+
+    fun setCloudAutoSync(enabled: Boolean) {
+        viewModelScope.launch {
+            graph.plugins.setCloudAutoSync(id, enabled)
+        }
+    }
+
+    fun syncCloudSavesNow() {
+        val current = (game.value as? GameLookup.Found)?.game ?: return
+        if (_cloudSyncing.value) return
+        if (session.value !is SessionState.Idle) {
+            graph.messages.show(graph.string(R.string.msg_cloud_busy_session), Message.Tone.Warn)
+            return
+        }
+        _cloudSyncing.value = true
+        _cloudSyncProgress.value = null
+        graph.scope.launch {
+            try {
+                var outcome =
+                    graph.plugins.syncGameSaves(
+                        game = current,
+                        direction = SyncDirection.MANUAL,
+                        resolution = SyncResolution.AUTO,
+                        allowMetered = true,
+                        onProgress = { _cloudSyncProgress.value = it },
+                    )
+                if (outcome.isConflict) {
+                    _cloudSyncProgress.value = null
+                    val chosen = graph.launcher.awaitCloudConflictResolution(current, outcome)
+                    if (chosen != null) {
+                        outcome =
+                            graph.plugins.syncGameSaves(
+                                game = current,
+                                direction = SyncDirection.MANUAL,
+                                resolution = chosen,
+                                allowMetered = true,
+                                onProgress = { _cloudSyncProgress.value = it },
+                            )
+                    } else {
+                        return@launch
+                    }
+                }
+                showManualCloudSyncMessage(current, outcome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.messages.show(
+                    graph.string(R.string.msg_cloud_sync_failed, e.message ?: e.javaClass.simpleName),
+                    Message.Tone.Error,
+                )
+            } finally {
+                _cloudSyncProgress.value = null
+                _cloudSyncing.value = false
+                prefixChanged.value++
+            }
+        }
+    }
+
+    private fun showManualCloudSyncMessage(game: Game, outcome: CloudSyncOutcome) {
+        when (outcome.status) {
+            SyncStatus.UP_TO_DATE ->
+                graph.messages.show(graph.string(R.string.msg_cloud_up_to_date, game.title), Message.Tone.Ok)
+            SyncStatus.SYNCED -> {
+                val total = outcome.downloadedFiles + outcome.uploadedFiles + outcome.deletedFiles
+                graph.messages.show(
+                    graph.plural(R.plurals.msg_cloud_synced, total, game.title, total),
+                    Message.Tone.Ok,
+                )
+            }
+            SyncStatus.SKIPPED_OFFLINE, SyncStatus.PENDING_UPLOAD ->
+                graph.messages.show(
+                    outcome.message ?: graph.string(R.string.msg_cloud_offline),
+                    Message.Tone.Warn,
+                )
+            SyncStatus.SKIPPED_UNSUPPORTED ->
+                graph.messages.show(
+                    outcome.message ?: graph.string(R.string.msg_cloud_unsupported),
+                    Message.Tone.Info,
+                )
+            SyncStatus.ERROR ->
+                graph.messages.show(
+                    graph.string(R.string.msg_cloud_sync_failed, outcome.message ?: "unknown"),
+                    Message.Tone.Error,
+                )
         }
     }
 

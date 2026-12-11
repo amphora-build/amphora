@@ -83,7 +83,10 @@ import build.amphora.library.HeroSpecColumn
 import build.amphora.library.rememberGameArtwork
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
+import build.amphora.plugin.SyncPhase
+import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.ActiveInstall
+import build.amphora.plugin.host.CloudSyncProgress
 import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugin.host.StoredLaunchTarget
 import build.amphora.plugins.InstallRow
@@ -199,6 +202,9 @@ private fun GameContent(
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
     val sourceUpdate by model.sourceUpdate.collectAsStateWithLifecycle()
+    val cloudSyncSupported by model.cloudSyncSupported.collectAsStateWithLifecycle()
+    val cloudSyncing by model.cloudSyncing.collectAsStateWithLifecycle()
+    val cloudSyncProgress by model.cloudSyncProgress.collectAsStateWithLifecycle()
     val backupBusy by model.backupBusy.collectAsStateWithLifecycle()
     val updating = activeInstall != null
     val uninstall = managed != null
@@ -324,6 +330,11 @@ private fun GameContent(
                         onSelectLaunchTarget = model::selectLaunchTarget,
                         onControlInstall = model::controlInstall,
                         onRetryInstall = model::retryInstall,
+                        cloudSyncSupported = cloudSyncSupported,
+                        cloudSyncing = cloudSyncing,
+                        cloudSyncProgress = cloudSyncProgress,
+                        onSyncCloudNow = model::syncCloudSavesNow,
+                        onToggleCloudAuto = model::setCloudAutoSync,
                     )
                 }
             }
@@ -793,6 +804,11 @@ private fun SourcePanel(
     onSelectLaunchTarget: (Int) -> Unit,
     onControlInstall: (ActiveInstall, Int) -> Unit,
     onRetryInstall: (ActiveInstall) -> Unit,
+    cloudSyncSupported: Boolean,
+    cloudSyncing: Boolean,
+    cloudSyncProgress: CloudSyncProgress?,
+    onSyncCloudNow: () -> Unit,
+    onToggleCloudAuto: (Boolean) -> Unit,
 ) {
     val colors = Amphora.colors
     val buildLabel = remember(record.buildToken) { formatBuildSummary(record.buildToken) }
@@ -972,6 +988,99 @@ private fun SourcePanel(
                 }
             }
         }
+
+        if (cloudSyncSupported) {
+            Spacer(Modifier.height(6.dp))
+            Hairline()
+            Spacer(Modifier.height(6.dp))
+            CloudSyncRow(
+                record = record,
+                syncing = cloudSyncing,
+                progress = cloudSyncProgress,
+                running = running,
+                onSyncNow = onSyncCloudNow,
+                onToggleAuto = onToggleCloudAuto,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudSyncRow(
+    record: ManagedGameRecord,
+    syncing: Boolean,
+    progress: CloudSyncProgress?,
+    running: Boolean,
+    onSyncNow: () -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
+) {
+    val colors = Amphora.colors
+    val dateFmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val statusLine =
+        when {
+            syncing ->
+                if (progress != null && progress.totalBytes > 0L) {
+                    val totalFiles = progress.totalFiles.coerceAtLeast(1)
+                    pluralStringResource(
+                        R.plurals.cloud_sync_progress_detail,
+                        totalFiles,
+                        progress.doneFiles,
+                        totalFiles,
+                        Formats.bytes(progress.doneBytes),
+                        Formats.bytes(progress.totalBytes),
+                    )
+                } else {
+                    when (progress?.phase) {
+                        SyncPhase.DOWNLOADING -> stringResource(R.string.cloud_sync_phase_downloading)
+                        SyncPhase.UPLOADING -> stringResource(R.string.cloud_sync_phase_uploading)
+                        SyncPhase.COMMITTING -> stringResource(R.string.cloud_sync_phase_committing)
+                        else -> stringResource(R.string.cloud_sync_phase_checking)
+                    }
+                }
+            record.cloudPendingUpload -> stringResource(R.string.game_cloud_status_pending)
+            record.lastCloudSyncStatus == SyncStatus.CONFLICT -> stringResource(R.string.game_cloud_status_conflict)
+            record.lastCloudSyncMs > 0L ->
+                stringResource(R.string.game_cloud_status_synced, dateFmt.format(Date(record.lastCloudSyncMs)))
+            else -> stringResource(R.string.game_cloud_status_never)
+        }
+    SectionLabel(stringResource(R.string.game_cloud_title))
+    Text(
+        text = statusLine,
+        style = MaterialTheme.typography.bodySmall,
+        color =
+        when {
+            record.lastCloudSyncStatus == SyncStatus.CONFLICT || record.cloudPendingUpload -> colors.warn
+            else -> colors.textMuted
+        },
+    )
+    if (syncing) {
+        val barProgress =
+            progress?.takeIf { it.totalBytes > 0L }?.let {
+                (it.doneBytes.toFloat() / it.totalBytes.toFloat()).coerceIn(0f, 1f)
+            }
+        ProgressTrack(progress = barProgress, ticks = false, height = 4.dp)
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        AmphoraButton(
+            stringResource(R.string.btn_sync_cloud_now),
+            onSyncNow,
+            kind = ButtonKind.Secondary,
+            size = ButtonSize.Compact,
+            icon = Icons.Outlined.Refresh,
+            enabled = !running && !syncing,
+        )
+        Chip(
+            label =
+            stringResource(
+                if (record.cloudAutoSync) R.string.game_cloud_auto_on else R.string.game_cloud_auto_off,
+            ),
+            selected = record.cloudAutoSync,
+            onClick = { onToggleAuto(!record.cloudAutoSync) },
+        )
     }
 }
 

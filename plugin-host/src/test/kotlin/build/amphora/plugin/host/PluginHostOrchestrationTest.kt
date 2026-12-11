@@ -761,4 +761,130 @@ class PluginHostOrchestrationTest {
             assertEquals(ControllerSupport.PARTIAL, refreshed.controllerSupport)
             assertTrue(refreshed.preferDirectTouch)
         }
+
+    @Test
+    fun `syncGameSaves forwards progress, backs up conflict overwrites, persists state, and blocks active session`() =
+        runBlocking<Unit> {
+            var sessionRunning = false
+            val plugin = FakePlugin().apply {
+                capabilities = Capability.CATALOG or Capability.INSTALL or Capability.CLOUD_SYNC
+            }
+            val library = FakeLibrary()
+            val f =
+                HostFixture(
+                    dir = tmp.root,
+                    plugin = plugin,
+                    library = library,
+                    isSessionRunning = { sessionRunning },
+                ).also { fixtures += it }
+            f.host.enable(PLUGIN_PKG, CERT)
+            val active = f.host.install(PLUGIN_ID, "game-cloud", "win")
+            File(active.gameDir, "game.exe").writeText("mz")
+            plugin.finish(active.installId, exeRel = "game.exe")
+            val gameId = f.awaitStatus(active.installId, InstallState.STATUS_DONE).gameId!!
+            val added = library.added.single()
+            val game = build.amphora.sdk.library.Game(
+                id = gameId,
+                title = "CloudGame",
+                exePath = added.exe.path,
+                exeSha256 = "",
+                exeSize = added.exe.length(),
+                arch = build.amphora.sdk.library.PeArch.X64,
+                addedAt = 0,
+                rootPath = added.rootDir.path,
+            )
+
+            assertTrue(f.host.supportsCloudSync(gameId))
+            assertTrue(f.host.managedGames.value[gameId]!!.cloudAutoSync)
+            f.host.setCloudAutoSync(gameId, false)
+            assertFalse(f.store.readGames()[gameId]!!.cloudAutoSync)
+            f.host.setCloudAutoSync(gameId, true)
+
+            // Active session blocks cloud sync safely.
+            sessionRunning = true
+            val blocked = f.host.syncGameSaves(game, build.amphora.plugin.SyncDirection.DOWNLOAD)
+            assertEquals(build.amphora.plugin.SyncStatus.ERROR, blocked.status)
+            sessionRunning = false
+
+            // Prepare existing local save file so KEEP_REMOTE overwrite triggers host backup.
+            val localSave = File(f.userdataRoot, "${game.prefixId}/steamuser/Documents/MyGame/save.dat").apply {
+                parentFile?.mkdirs()
+                writeText("local-v1")
+            }
+
+            var capturedBroker: build.amphora.plugin.IFileBroker? = null
+            plugin.onSyncSaves = { req, saves, progress ->
+                capturedBroker = saves
+                progress?.onProgress(build.amphora.plugin.SyncPhase.CHECKING, 0, 1, 0, 100, null)
+                if (req.resolution == build.amphora.plugin.SyncResolution.AUTO) {
+                    build.amphora.plugin.SyncResult().apply {
+                        status = build.amphora.plugin.SyncStatus.CONFLICT
+                        localSummary = build.amphora.plugin.SyncSideSummary().apply {
+                            fileCount = 1
+                            totalBytes = 8L
+                            latestMtimeMs = 1_000L
+                        }
+                        remoteSummary = build.amphora.plugin.SyncSideSummary().apply {
+                            fileCount = 1
+                            totalBytes = 12L
+                            latestMtimeMs = 2_000L
+                            deviceName = "DESKTOP-TEST"
+                        }
+                        conflicts = listOf(
+                            build.amphora.plugin.SyncConflictItem().apply {
+                                relPath = "documents/MyGame/save.dat"
+                                localBytes = 8L
+                                localMtimeMs = 1_000L
+                                remoteBytes = 12L
+                                remoteMtimeMs = 2_000L
+                            },
+                        )
+                    }
+                } else {
+                    saves.open("documents/MyGame/save.dat.part", WRITE_CREATE)
+                    File(f.userdataRoot, "${game.prefixId}/steamuser/Documents/MyGame/save.dat.part")
+                        .writeText("remote-v2")
+                    assertTrue(saves.rename("documents/MyGame/save.dat.part", "documents/MyGame/save.dat"))
+                    progress?.onProgress(build.amphora.plugin.SyncPhase.DOWNLOADING, 1, 1, 9, 9, "save.dat")
+                    build.amphora.plugin.SyncResult().apply {
+                        status = build.amphora.plugin.SyncStatus.SYNCED
+                        downloadedFiles = 1
+                        bytesTransferred = 9L
+                        syncedAtEpochMs = 5_000L
+                    }
+                }
+            }
+
+            // 1. AUTO detects conflict without mutating local save or creating backup dir.
+            val progressSeen = mutableListOf<CloudSyncProgress>()
+            val conflict = f.host.syncGameSaves(
+                game = game,
+                direction = build.amphora.plugin.SyncDirection.DOWNLOAD,
+                onProgress = { progressSeen += it },
+            )
+            assertTrue(conflict.isConflict)
+            assertEquals("DESKTOP-TEST", conflict.remoteSummary?.deviceName)
+            assertEquals(1, conflict.conflicts.size)
+            assertEquals(null, conflict.backupDir)
+            assertTrue(progressSeen.isNotEmpty())
+            // Broker must be revoked on return.
+            assertThrows(SecurityException::class.java) { capturedBroker!!.stat("") }
+
+            // 2. KEEP_REMOTE overwrites local save AND automatically creates host conflict backup.
+            val resolved = f.host.syncGameSaves(
+                game = game,
+                direction = build.amphora.plugin.SyncDirection.DOWNLOAD,
+                resolution = build.amphora.plugin.SyncResolution.KEEP_REMOTE,
+            )
+            assertTrue(resolved.isOk)
+            assertEquals(1, resolved.downloadedFiles)
+            assertEquals("remote-v2", localSave.readText())
+            val backupDir = resolved.backupDir!!
+            assertEquals("local-v1", File(backupDir, "documents/MyGame/save.dat").readText())
+
+            val persisted = f.store.readGames()[gameId]!!
+            assertEquals(5_000L, persisted.lastCloudSyncMs)
+            assertEquals(build.amphora.plugin.SyncStatus.SYNCED, persisted.lastCloudSyncStatus)
+            assertFalse(persisted.cloudPendingUpload)
+        }
 }

@@ -8,11 +8,14 @@ import build.amphora.plugin.CatalogPage;
 import build.amphora.plugin.HostInfo;
 import build.amphora.plugin.IFileBroker;
 import build.amphora.plugin.IInstallCallback;
+import build.amphora.plugin.ISyncProgress;
 import build.amphora.plugin.InstallRequest;
 import build.amphora.plugin.LaunchPlan;
 import build.amphora.plugin.LaunchPrepareRequest;
 import build.amphora.plugin.PluginInfo;
 import build.amphora.plugin.SourceGame;
+import build.amphora.plugin.SyncRequest;
+import build.amphora.plugin.SyncResult;
 
 interface IGameSourcePlugin {
     /** 1. Re-entrant handshake: negotiates the version and reports READY | NEEDS_SETUP plus setupIntent. */
@@ -63,4 +66,12 @@ interface IGameSourcePlugin {
      * the session ends or fails to start, after the host has deleted sessionDir.
      */
     void notifySessionEnded(String sessionId, String sourceGameId);
+
+    /**
+     * 12. Stateless cloud save synchronization (requires Capability.CLOUD_SYNC).
+     * Uses a host-provided multi-root FileBroker (CloudSaveRoots.*) revoked on return. On
+     * conflict, returns SyncStatus.CONFLICT with summaries and sample diffs so the host can ask
+     * the user and re-invoke with SyncResolution.KEEP_LOCAL or SyncResolution.KEEP_REMOTE.
+     */
+    SyncResult syncSaves(in SyncRequest req, IFileBroker saves, @nullable ISyncProgress progress);
 }

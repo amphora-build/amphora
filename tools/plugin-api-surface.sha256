@@ -1,6 +1,6 @@
 # :plugin-api public binary API (javap -public -constants), frozen for Protocol v1.0 (M6-Plugin P2). Do not edit by hand.
 # Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
-sha256:5e621724456d9420b54ac35eed39019a8119c80b4bbf8da6a4491c08b171ed73
+sha256:bec4609b34a72c585dbe3ac4ff82c80f385ee5dd8393d4c9b43eb1917e49961a
 public final class build.amphora.plugin.ArtworkKind {
   public static final build.amphora.plugin.ArtworkKind INSTANCE;
   public static final java.lang.String COVER = "cover";
@@ -10,6 +10,7 @@ public final class build.amphora.plugin.ArtworkKind {
 public final class build.amphora.plugin.Capability {
   public static final build.amphora.plugin.Capability INSTANCE;
   public static final int CATALOG = 1;
+  public static final int CLOUD_SYNC = 16;
   public static final int FEEDS = 8;
   public static final int INSTALL = 2;
   public static final int LAUNCH_PREPARE = 32;
@@ -32,6 +33,18 @@ public class build.amphora.plugin.CatalogPage implements android.os.Parcelable {
   public java.lang.String nextPageToken;
   public java.util.List<build.amphora.plugin.SourceGame> games;
   public static final android.os.Parcelable$Creator<build.amphora.plugin.CatalogPage> CREATOR;
+}
+public final class build.amphora.plugin.CloudSaveRoots {
+  public final java.util.List<java.lang.String> getALL();
+  public static final build.amphora.plugin.CloudSaveRoots INSTANCE;
+  public static final java.lang.String APPDATA_LOCAL = "appdata_local";
+  public static final java.lang.String APPDATA_LOCALLOW = "appdata_locallow";
+  public static final java.lang.String APPDATA_ROAMING = "appdata_roaming";
+  public static final java.lang.String DOCUMENTS = "documents";
+  public static final java.lang.String GAME = "game";
+  public static final java.lang.String PUBLIC_DOCUMENTS = "public_documents";
+  public static final java.lang.String RUNTIME = "runtime";
+  public static final java.lang.String SAVED_GAMES = "saved_games";
 }
 public final class build.amphora.plugin.CompatTier {
   public static final build.amphora.plugin.CompatTier INSTANCE;
@@ -99,6 +112,7 @@ public final class build.amphora.plugin.GameSourcePluginService$binder$1 extends
   public build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker);
   public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo);
   public build.amphora.plugin.SourceGame getGame(java.lang.String);
+  public build.amphora.plugin.SyncResult syncSaves(build.amphora.plugin.SyncRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.ISyncProgress);
   public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
   public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback);
   public void controlInstall(java.lang.String, int);
@@ -166,6 +180,7 @@ public interface build.amphora.plugin.IGameSourcePlugin extends android.os.IInte
   public abstract build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker) throws android.os.RemoteException;
   public abstract build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
   public abstract build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
+  public abstract build.amphora.plugin.SyncResult syncSaves(build.amphora.plugin.SyncRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.ISyncProgress) throws android.os.RemoteException;
   public abstract java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public abstract void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public abstract void controlInstall(java.lang.String, int) throws android.os.RemoteException;
@@ -182,6 +197,7 @@ public class build.amphora.plugin.IGameSourcePlugin$Default implements build.amp
   public build.amphora.plugin.LaunchPlan prepareLaunch(build.amphora.plugin.LaunchPrepareRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IFileBroker) throws android.os.RemoteException;
   public build.amphora.plugin.PluginInfo handshake(build.amphora.plugin.HostInfo) throws android.os.RemoteException;
   public build.amphora.plugin.SourceGame getGame(java.lang.String) throws android.os.RemoteException;
+  public build.amphora.plugin.SyncResult syncSaves(build.amphora.plugin.SyncRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.ISyncProgress) throws android.os.RemoteException;
   public java.lang.String startInstall(build.amphora.plugin.InstallRequest, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public void attachInstall(java.lang.String, build.amphora.plugin.IFileBroker, build.amphora.plugin.IInstallCallback) throws android.os.RemoteException;
   public void controlInstall(java.lang.String, int) throws android.os.RemoteException;
@@ -215,6 +231,21 @@ public abstract class build.amphora.plugin.IInstallCallback$Stub extends android
 }
 public class build.amphora.plugin.IInstallCallback$_Parcel {
   public build.amphora.plugin.IInstallCallback$_Parcel();
+}
+public interface build.amphora.plugin.ISyncProgress extends android.os.IInterface {
+  public abstract void onProgress(int, int, int, long, long, java.lang.String) throws android.os.RemoteException;
+  public static final java.lang.String DESCRIPTOR = "build.amphora.plugin.ISyncProgress";
+}
+public class build.amphora.plugin.ISyncProgress$Default implements build.amphora.plugin.ISyncProgress {
+  public android.os.IBinder asBinder();
+  public build.amphora.plugin.ISyncProgress$Default();
+  public void onProgress(int, int, int, long, long, java.lang.String) throws android.os.RemoteException;
+}
+public abstract class build.amphora.plugin.ISyncProgress$Stub extends android.os.Binder implements build.amphora.plugin.ISyncProgress {
+  public android.os.IBinder asBinder();
+  public boolean onTransact(int, android.os.Parcel, android.os.Parcel, int) throws android.os.RemoteException;
+  public build.amphora.plugin.ISyncProgress$Stub();
+  public static build.amphora.plugin.ISyncProgress asInterface(android.os.IBinder);
 }
 public final class build.amphora.plugin.InstallAction {
   public static final build.amphora.plugin.InstallAction INSTANCE;
@@ -378,6 +409,7 @@ public final class build.amphora.plugin.PluginContract {
   public static final int DEFAULT_PAGE_SIZE = 50;
   public static final int MAX_PAGE_BYTES = 65536;
   public static final int MAX_PAGE_SIZE = 100;
+  public static final int MAX_SYNC_CONFLICT_ITEMS = 16;
   public static final java.lang.String ACTION_GAME_SOURCE_PLUGIN = "build.amphora.action.GAME_SOURCE_PLUGIN";
   public static final java.lang.String META_API_VERSION = "build.amphora.plugin.api_version";
   public static final java.lang.String META_DISPLAY_NAME = "build.amphora.plugin.display_name";
@@ -463,6 +495,102 @@ public class build.amphora.plugin.SourceGame implements android.os.Parcelable {
   public long sizeBytes;
   public long steamAppId;
   public static final android.os.Parcelable$Creator<build.amphora.plugin.SourceGame> CREATOR;
+}
+public class build.amphora.plugin.SyncConflictItem implements android.os.Parcelable {
+  public build.amphora.plugin.SyncConflictItem();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public java.lang.String relPath;
+  public long localBytes;
+  public long localMtimeMs;
+  public long remoteBytes;
+  public long remoteMtimeMs;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.SyncConflictItem> CREATOR;
+}
+public final class build.amphora.plugin.SyncDirection {
+  public static final build.amphora.plugin.SyncDirection INSTANCE;
+  public static final int DOWNLOAD = 1;
+  public static final int MANUAL = 3;
+  public static final int UPLOAD = 2;
+}
+public final class build.amphora.plugin.SyncPhase {
+  public static final build.amphora.plugin.SyncPhase INSTANCE;
+  public static final int CHECKING = 1;
+  public static final int COMMITTING = 4;
+  public static final int DOWNLOADING = 2;
+  public static final int UPLOADING = 3;
+}
+public final class build.amphora.plugin.SyncProgress {
+  public build.amphora.plugin.SyncProgress(build.amphora.plugin.ISyncProgress, android.os.ParcelFileDescriptor);
+  public build.amphora.plugin.SyncProgress(build.amphora.plugin.ISyncProgress, android.os.ParcelFileDescriptor, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.plugin.SyncProgress(build.amphora.plugin.ISyncProgress, android.os.ParcelFileDescriptor, kotlin.jvm.functions.Function0<java.lang.Long>, kotlin.jvm.functions.Function1<? super android.os.ParcelFileDescriptor, java.lang.Boolean>);
+  public final boolean isCancelled();
+  public final boolean report(int, int, int, long, long, java.lang.String);
+  public final build.amphora.plugin.ISyncProgress getRemote();
+  public static boolean report$default(build.amphora.plugin.SyncProgress, int, int, int, long, long, java.lang.String, int, java.lang.Object);
+  public static final build.amphora.plugin.SyncProgress$Companion Companion;
+}
+public final class build.amphora.plugin.SyncProgress$Companion {
+  public build.amphora.plugin.SyncProgress$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
+}
+public class build.amphora.plugin.SyncRequest implements android.os.Parcelable {
+  public android.os.ParcelFileDescriptor cancelSignal;
+  public boolean allowMetered;
+  public build.amphora.plugin.SyncRequest();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int direction;
+  public int resolution;
+  public java.lang.String locale;
+  public java.lang.String sourceGameId;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.SyncRequest> CREATOR;
+}
+public final class build.amphora.plugin.SyncResolution {
+  public static final build.amphora.plugin.SyncResolution INSTANCE;
+  public static final int AUTO = 0;
+  public static final int KEEP_LOCAL = 1;
+  public static final int KEEP_REMOTE = 2;
+}
+public class build.amphora.plugin.SyncResult implements android.os.Parcelable {
+  public build.amphora.plugin.SyncResult();
+  public build.amphora.plugin.SyncSideSummary localSummary;
+  public build.amphora.plugin.SyncSideSummary remoteSummary;
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int deletedFiles;
+  public int describeContents();
+  public int downloadedFiles;
+  public int status;
+  public int uploadedFiles;
+  public java.lang.String message;
+  public java.util.List<build.amphora.plugin.SyncConflictItem> conflicts;
+  public long bytesTransferred;
+  public long syncedAtEpochMs;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.SyncResult> CREATOR;
+}
+public class build.amphora.plugin.SyncSideSummary implements android.os.Parcelable {
+  public build.amphora.plugin.SyncSideSummary();
+  public final void readFromParcel(android.os.Parcel);
+  public final void writeToParcel(android.os.Parcel, int);
+  public int describeContents();
+  public int fileCount;
+  public java.lang.String deviceName;
+  public long latestMtimeMs;
+  public long totalBytes;
+  public static final android.os.Parcelable$Creator<build.amphora.plugin.SyncSideSummary> CREATOR;
+}
+public final class build.amphora.plugin.SyncStatus {
+  public static final build.amphora.plugin.SyncStatus INSTANCE;
+  public static final int CONFLICT = 2;
+  public static final int ERROR = 7;
+  public static final int PENDING_UPLOAD = 6;
+  public static final int SKIPPED_CANCELLED = 5;
+  public static final int SKIPPED_OFFLINE = 3;
+  public static final int SKIPPED_UNSUPPORTED = 4;
+  public static final int SYNCED = 1;
+  public static final int UP_TO_DATE = 0;
 }
 public final class build.amphora.plugin.UnsupportedCapabilityException extends build.amphora.plugin.PluginException {
   public build.amphora.plugin.UnsupportedCapabilityException(java.lang.String);

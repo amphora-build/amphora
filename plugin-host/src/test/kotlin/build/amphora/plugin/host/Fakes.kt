@@ -8,6 +8,7 @@ import build.amphora.plugin.HostInfo
 import build.amphora.plugin.IFileBroker
 import build.amphora.plugin.IGameSourcePlugin
 import build.amphora.plugin.IInstallCallback
+import build.amphora.plugin.ISyncProgress
 import build.amphora.plugin.InstallRequest
 import build.amphora.plugin.InstallResult
 import build.amphora.plugin.InstallState
@@ -16,6 +17,9 @@ import build.amphora.plugin.LaunchPrepareRequest
 import build.amphora.plugin.LaunchTargetSpec
 import build.amphora.plugin.PluginInfo
 import build.amphora.plugin.SourceGame
+import build.amphora.plugin.SyncRequest
+import build.amphora.plugin.SyncResult
+import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.internal.HostEnvironment
 import build.amphora.plugin.host.internal.LibraryPort
 import build.amphora.plugin.host.internal.PluginConnection
@@ -174,6 +178,7 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
     var onAttach: ((String) -> Unit)? = null
     var onHandshake: (() -> Unit)? = null
     var onPrepareLaunch: ((LaunchPrepareRequest, IFileBroker, IFileBroker) -> LaunchPlan?)? = null
+    var onSyncSaves: ((SyncRequest, IFileBroker, ISyncProgress?) -> SyncResult)? = null
     var fixedInstallId: String? = null
     private val nextId = AtomicInteger()
 
@@ -253,6 +258,12 @@ internal class FakePlugin(var pluginId: String = PLUGIN_ID) : IGameSourcePlugin.
         calls += "notifySessionEnded($sessionId,$sourceGameId)"
     }
 
+    override fun syncSaves(req: SyncRequest, saves: IFileBroker, progress: ISyncProgress?): SyncResult {
+        calls += "syncSaves(${req.sourceGameId},${req.direction},${req.resolution})"
+        return onSyncSaves?.invoke(req, saves, progress)
+            ?: SyncResult().apply { status = SyncStatus.SKIPPED_UNSUPPORTED }
+    }
+
     /** Writes [writeRel] through the current broker and records DONE; [deliver] sends it to the host now. */
     fun finish(
         installId: String,
@@ -306,6 +317,7 @@ internal class HostFixture(
     extraPlugins: Map<String, IGameSourcePlugin> = emptyMap(),
     handshakeTimeoutMs: Long = 15_000L,
     controlTimeoutMs: Long = 30_000L,
+    isSessionRunning: () -> Boolean = { false },
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val connector = FakeConnector(mapOf(PLUGIN_PKG to plugin) + extraPlugins)
@@ -313,6 +325,7 @@ internal class HostFixture(
     val store = PluginStore(File(dir, "plugin-host"))
     val gamesRoot = File(dir, "games")
     val runtimeRoot = File(dir, "plugin-host/runtime")
+    val userdataRoot = File(dir, "userdata")
     val host = PluginHost(
         packages = packages,
         connector = connector,
@@ -334,6 +347,8 @@ internal class HostFixture(
         scope = scope,
         io = Dispatchers.IO,
         runtimeRoot = runtimeRoot,
+        userdataDir = { prefixId -> File(userdataRoot, prefixId) },
+        isSessionRunning = isSessionRunning,
     )
 }
 

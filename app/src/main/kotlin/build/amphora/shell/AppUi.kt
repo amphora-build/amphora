@@ -240,6 +240,10 @@ fun AmphoraAppUi() {
                 }
             }
             LaunchRevealOverlay(onProgress = { floodProgress = it })
+            val pendingCloudConflict by graph.launcher.pendingCloudConflict.collectAsStateWithLifecycle()
+            pendingCloudConflict?.let { conflict ->
+                CloudSyncConflictDialog(conflict = conflict)
+            }
             val pendingExternalAdd by graph.pendingExternalAdd.collectAsStateWithLifecycle()
             pendingExternalAdd?.let { pending ->
                 val hostContext = LocalContext.current

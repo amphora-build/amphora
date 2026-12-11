@@ -125,6 +125,14 @@ public data class ManagedGameRecord(
     val controllerSupport: Int = 0,
     /** True when the source recommends direct/absolute pointer touch input. */
     val preferDirectTouch: Boolean = false,
+    /** Whether pre-launch / post-exit cloud save sync runs automatically when supported. */
+    val cloudAutoSync: Boolean = true,
+    /** Epoch ms of the last successful cloud sync (0 when never synced). */
+    val lastCloudSyncMs: Long = 0L,
+    /** Last `SyncStatus.*` recorded for this game (-1 when never synced). */
+    val lastCloudSyncStatus: Int = -1,
+    /** True when local changes are waiting to be uploaded on the next online sync. */
+    val cloudPendingUpload: Boolean = false,
 ) {
     /** Currently active launch option, or null when the install predates multi-target storage. */
     public val selectedLaunchTarget: StoredLaunchTarget?
@@ -142,3 +150,83 @@ public data class PreparedPluginLaunch(
     val extras: LaunchExtras,
     internal val sessionDir: File,
 )
+
+/** Live progress sample forwarded during [PluginHost.syncGameSaves]. */
+public data class CloudSyncProgress(
+    /** `SyncPhase.*` value. */
+    val phase: Int,
+    val doneFiles: Int,
+    val totalFiles: Int,
+    val doneBytes: Long,
+    val totalBytes: Long,
+    val currentFile: String? = null,
+)
+
+/** Summary of local or cloud saves returned when [CloudSyncOutcome.isConflict] is true. */
+public data class CloudSyncSideSummary(
+    val fileCount: Int,
+    val totalBytes: Long,
+    val latestMtimeMs: Long,
+    val deviceName: String? = null,
+)
+
+/** One sample differing save file returned on [build.amphora.plugin.SyncStatus.CONFLICT]. */
+public data class CloudSyncConflictItem(
+    val relPath: String,
+    val localBytes: Long,
+    val localMtimeMs: Long,
+    val remoteBytes: Long,
+    val remoteMtimeMs: Long,
+)
+
+/** Final result of one [PluginHost.syncGameSaves] invocation. */
+public data class CloudSyncOutcome(
+    /** `SyncStatus.*` value. */
+    val status: Int,
+    val downloadedFiles: Int = 0,
+    val uploadedFiles: Int = 0,
+    val deletedFiles: Int = 0,
+    val bytesTransferred: Long = 0L,
+    val syncedAtEpochMs: Long = 0L,
+    val message: String? = null,
+    val localSummary: CloudSyncSideSummary? = null,
+    val remoteSummary: CloudSyncSideSummary? = null,
+    val conflicts: List<CloudSyncConflictItem> = emptyList(),
+    /** Non-null when the host backed up overwritten/deleted local saves before mutating them. */
+    val backupDir: File? = null,
+) {
+    /** True when user conflict resolution (`KEEP_LOCAL` / `KEEP_REMOTE`) is required. */
+    public val isConflict: Boolean get() = status == build.amphora.plugin.SyncStatus.CONFLICT
+
+    /** True when the sync transferred data or confirmed local and remote match. */
+    public val isOk: Boolean
+        get() = status == build.amphora.plugin.SyncStatus.UP_TO_DATE || status == build.amphora.plugin.SyncStatus.SYNCED
+}
+
+/** Cooperative cancellation token passed to [PluginHost.syncGameSaves] (e.g. from a Skip button). */
+public class CloudSyncCancelHandle {
+    @Volatile
+    private var cancelled: Boolean = false
+
+    @Volatile
+    private var onCancelAction: (() -> Unit)? = null
+
+    /** True once [cancel] has been invoked. */
+    public val isCancelled: Boolean get() = cancelled
+
+    internal fun attach(action: () -> Unit) {
+        onCancelAction = action
+        if (cancelled) action()
+    }
+
+    internal fun detach() {
+        onCancelAction = null
+    }
+
+    /** Signals the plugin to abort cooperatively and revokes its save broker immediately. */
+    public fun cancel() {
+        if (cancelled) return
+        cancelled = true
+        onCancelAction?.invoke()
+    }
+}

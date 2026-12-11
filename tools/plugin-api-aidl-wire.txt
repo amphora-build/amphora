@@ -1,7 +1,7 @@
 # :plugin-api ordered AIDL wire layout & base-class abstract methods, frozen for Protocol v1.0.
 # Transaction codes and structured Parcelable fields are strictly append-only (order matters).
 # Regenerate after an intentional append-only change: tools/check-plugin-api.sh --update
-sha256:6d173a80b5c11d0814a65da677a347bdd530f986269661352843ec8ce7dc9814
+sha256:13cdabc4576a401fb4a491626b525594ea7a6781cef643fbff604b497e13ffa6
 parcelable CatalogFeed {
   #1 String id;
   #2 String label;
@@ -53,10 +53,14 @@ interface IGameSourcePlugin {
   #9 CatalogPage listFeedGames(String feedId, @nullable String pageToken, int pageSize);
   #10 @nullable LaunchPlan prepareLaunch(in LaunchPrepareRequest req, IFileBroker runtimeDir, IFileBroker sessionDir);
   #11 void notifySessionEnded(String sessionId, String sourceGameId);
+  #12 SyncResult syncSaves(in SyncRequest req, IFileBroker saves, @nullable ISyncProgress progress);
 }
 oneway interface IInstallCallback {
   #1 void onProgress(in InstallProgress p);
   #2 void onState(in InstallState s);
+}
+oneway interface ISyncProgress {
+  #1 void onProgress(int phase, int doneFiles, int totalFiles, long doneBytes, long totalBytes, @nullable String currentFile);
 }
 parcelable InstallProgress {
   #1 String installId;
@@ -195,6 +199,39 @@ parcelable SourceGame {
   #14 @nullable String compatNote;
   #15 int controllerSupport = 0;
   #16 boolean preferDirectTouch = false;
+}
+parcelable SyncConflictItem {
+  #1 String relPath;
+  #2 long localBytes;
+  #3 long localMtimeMs;
+  #4 long remoteBytes;
+  #5 long remoteMtimeMs;
+}
+parcelable SyncRequest {
+  #1 String sourceGameId;
+  #2 int direction;
+  #3 int resolution;
+  #4 boolean allowMetered;
+  #5 @nullable String locale;
+  #6 @nullable ParcelFileDescriptor cancelSignal;
+}
+parcelable SyncResult {
+  #1 int status;
+  #2 int downloadedFiles;
+  #3 int uploadedFiles;
+  #4 int deletedFiles;
+  #5 long bytesTransferred;
+  #6 long syncedAtEpochMs;
+  #7 @nullable String message;
+  #8 @nullable SyncSideSummary localSummary;
+  #9 @nullable SyncSideSummary remoteSummary;
+  #10 @nullable List<SyncConflictItem> conflicts;
+}
+parcelable SyncSideSummary {
+  #1 int fileCount;
+  #2 long totalBytes;
+  #3 long latestMtimeMs;
+  #4 @nullable String deviceName;
 }
 abstract-methods build.amphora.plugin.GameSourcePluginService {
   protected abstract build.amphora.plugin.PluginInfo onHandshake(int, build.amphora.plugin.HostInfo);

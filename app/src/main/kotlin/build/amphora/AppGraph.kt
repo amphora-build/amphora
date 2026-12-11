@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
 import android.util.Log
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
@@ -19,6 +21,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.PluginContract
+import build.amphora.plugin.SyncDirection
+import build.amphora.plugin.SyncResolution
+import build.amphora.plugin.SyncStatus
+import build.amphora.plugin.host.CloudSyncCancelHandle
+import build.amphora.plugin.host.CloudSyncOutcome
+import build.amphora.plugin.host.CloudSyncProgress
 import build.amphora.plugin.host.PluginHost
 import build.amphora.plugin.host.PreparedPluginLaunch
 import build.amphora.plugins.DownloadSpeedTracker
@@ -69,7 +77,13 @@ class AppGraph(val app: Application) {
     val sdk: AmphoraSdk = AmphoraSdk.get(app)
     val messages = Messages()
     val prefs = UiPrefs(app)
-    val launcher = Launcher(sdk, messages, scope, ::string, ::plugins)
+    val launcher = Launcher(sdk, messages, scope, ::string, ::plural, ::plugins, ::isMeteredNetwork)
+
+    /** True when the active network is metered (cellular / hotspot); used to guard large cloud transfers. */
+    fun isMeteredNetwork(): Boolean = runCatching {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        cm?.isActiveNetworkMetered == true
+    }.getOrDefault(false)
 
     /** Game-source plugins (17-PLUGIN-ARCHITECTURE), created on first use like the SDK. */
     val plugins: PluginHost by lazy { PluginHost.get(app, sdk) }
@@ -95,6 +109,10 @@ class AppGraph(val app: Application) {
 
     /** Resolves a string resource using the currently active in-app language. */
     fun string(@StringRes id: Int, vararg args: Any): String = AmphoraLocale.wrap(app).getString(id, *args)
+
+    /** Resolves a plural resource using the currently active in-app language. */
+    fun plural(@PluralsRes id: Int, quantity: Int, vararg args: Any): String =
+        AmphoraLocale.wrap(app).resources.getQuantityString(id, quantity, *args)
 
     private var monoJob: Job? = null
 
@@ -313,6 +331,17 @@ data class LaunchTransition(
     val onCovered: () -> Unit,
 )
 
+/** Live cloud save sync state displayed on [LaunchRevealOverlay] when pre-launch sync takes > 350 ms. */
+data class CloudSyncOverlayState(val gameTitle: String, val progress: CloudSyncProgress?, val onSkip: () -> Unit)
+
+/** Pending cloud save conflict awaiting a Keep Local / Keep Cloud choice from the user. */
+data class PendingCloudConflict(
+    val game: Game,
+    val outcome: CloudSyncOutcome,
+    val onResolve: (resolution: Int) -> Unit,
+    val onCancel: () -> Unit,
+)
+
 /**
  * Starts sessions and turns every outcome into something the user can read.
  * Launches run in the app scope: leaving the screen must not cancel one
@@ -323,7 +352,9 @@ class Launcher(
     private val messages: Messages,
     private val scope: CoroutineScope,
     private val string: (Int, Array<out Any>) -> String,
+    private val plural: (Int, Int, Array<out Any>) -> String = { _, _, _ -> "" },
     private val plugins: () -> PluginHost,
+    private val isMeteredNetwork: () -> Boolean = { false },
 ) {
     private val _transition = MutableStateFlow<LaunchTransition?>(null)
     val transition: StateFlow<LaunchTransition?> = _transition.asStateFlow()
@@ -332,8 +363,40 @@ class Launcher(
     val returning: StateFlow<ReturnFlood?> = _returning.asStateFlow()
     private val _preparingPlugin = MutableStateFlow(false)
     val preparingPlugin: StateFlow<Boolean> = _preparingPlugin.asStateFlow()
+    private val _cloudSync = MutableStateFlow<CloudSyncOverlayState?>(null)
+    val cloudSync: StateFlow<CloudSyncOverlayState?> = _cloudSync.asStateFlow()
+    private val _pendingCloudConflict = MutableStateFlow<PendingCloudConflict?>(null)
+    val pendingCloudConflict: StateFlow<PendingCloudConflict?> = _pendingCloudConflict.asStateFlow()
     private val preparing = AtomicBoolean(false)
     val anchors = LaunchAnchors()
+
+    /**
+     * Prompts the user to resolve a [CloudSyncOutcome] conflict via the global conflict dialog.
+     * Returns `SyncResolution.KEEP_LOCAL`, `SyncResolution.KEEP_REMOTE`, or null if cancelled.
+     */
+    suspend fun awaitCloudConflictResolution(game: Game, outcome: CloudSyncOutcome): Int? {
+        val choice = CompletableDeferred<Int?>()
+        _pendingCloudConflict.value =
+            PendingCloudConflict(
+                game = game,
+                outcome = outcome,
+                onResolve = { resolution ->
+                    _pendingCloudConflict.value = null
+                    choice.complete(resolution)
+                },
+                onCancel = {
+                    _pendingCloudConflict.value = null
+                    choice.complete(null)
+                },
+            )
+        return try {
+            choice.await()
+        } finally {
+            if (_pendingCloudConflict.value?.game?.id == game.id) {
+                _pendingCloudConflict.value = null
+            }
+        }
+    }
 
     /** The component [target] needs that this recipe lacks (x86 without FEX), if any. */
     fun missingComponent(target: LaunchTarget): Component? {
@@ -395,6 +458,19 @@ class Launcher(
                 launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
             )
         scope.launch {
+            // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
+            //    depotcore still hold their CM connection before handing off to dockhost).
+            if (target is LaunchTarget.Play && canFlood) {
+                val keepGoing = runPreLaunchCloudSync(target.game, active)
+                if (!keepGoing) {
+                    covered.cancel()
+                    if (active != null && _transition.value === active) _transition.value = null
+                    preparing.set(false)
+                    return@launch
+                }
+            }
+
+            // 2. Plugin launch preparation (runtime helpers, launch targets, auth handoff).
             val prepared =
                 if (target is LaunchTarget.Play && canFlood) {
                     _preparingPlugin.value = true
@@ -455,7 +531,12 @@ class Launcher(
                 }
             when (result) {
                 is LaunchResult.Started -> {
-                    if (prepared != null) watchSessionEnd(result.sessionId, prepared)
+                    val playGame = (target as? LaunchTarget.Play)?.game
+                    if (prepared != null ||
+                        (playGame != null && plugins().managedGames.value.containsKey(playGame.id))
+                    ) {
+                        watchSessionEnd(result.sessionId, playGame, prepared)
+                    }
                     result.warnings.forEach { messages.show(it, Message.Tone.Warn) }
                     if (active != null) {
                         // Hold solid flood until SessionActivity covers MainActivity (ON_STOP),
@@ -490,7 +571,63 @@ class Launcher(
         }
     }
 
-    private fun watchSessionEnd(sdkSessionId: String, prepared: PreparedPluginLaunch) {
+    private suspend fun runPreLaunchCloudSync(game: Game, active: LaunchTransition?): Boolean {
+        val host = plugins()
+        val record = host.managedGames.value[game.id] ?: return true
+        if (!record.cloudAutoSync) return true
+        if (!host.supportsCloudSync(game.id)) return true
+
+        val cancelHandle = CloudSyncCancelHandle()
+        _cloudSync.value = CloudSyncOverlayState(game.title, null, cancelHandle::cancel)
+        val outcome =
+            try {
+                host.syncGameSaves(
+                    game = game,
+                    direction = SyncDirection.DOWNLOAD,
+                    resolution = SyncResolution.AUTO,
+                    allowMetered = !isMeteredNetwork(),
+                    onProgress = { progress ->
+                        _cloudSync.value = CloudSyncOverlayState(game.title, progress, cancelHandle::cancel)
+                    },
+                    cancelHandle = cancelHandle,
+                )
+            } finally {
+                _cloudSync.value = null
+            }
+
+        if (outcome.isConflict) {
+            // Briefly lower the launch flood so the conflict dialog sits cleanly over the host UI.
+            val hidden = active != null && _transition.value === active
+            if (hidden) _transition.value = null
+            val chosen = awaitCloudConflictResolution(game, outcome) ?: return false
+            if (hidden) _transition.value = active
+            val resolveCancel = CloudSyncCancelHandle()
+            _cloudSync.value = CloudSyncOverlayState(game.title, null, resolveCancel::cancel)
+            val resolved =
+                try {
+                    host.syncGameSaves(
+                        game = game,
+                        direction = SyncDirection.DOWNLOAD,
+                        resolution = chosen,
+                        allowMetered = true,
+                        onProgress = { progress ->
+                            _cloudSync.value = CloudSyncOverlayState(game.title, progress, resolveCancel::cancel)
+                        },
+                        cancelHandle = resolveCancel,
+                    )
+                } finally {
+                    _cloudSync.value = null
+                }
+            if (resolved.status == SyncStatus.ERROR && !resolved.message.isNullOrBlank()) {
+                messages.show(string(R.string.msg_cloud_sync_failed, arrayOf(resolved.message!!)), Message.Tone.Warn)
+            }
+        } else if (outcome.status == SyncStatus.ERROR && !outcome.message.isNullOrBlank()) {
+            messages.show(string(R.string.msg_cloud_sync_failed, arrayOf(outcome.message!!)), Message.Tone.Warn)
+        }
+        return true
+    }
+
+    private fun watchSessionEnd(sdkSessionId: String, game: Game?, prepared: PreparedPluginLaunch?) {
         scope.launch {
             try {
                 // First wait briefly for the session to appear Live (or already have ended with this id).
@@ -511,8 +648,49 @@ class Launcher(
                     }
                 }
             } finally {
-                withContext(NonCancellable) { cleanupPrepared(prepared) }
+                withContext(NonCancellable) {
+                    if (prepared != null) cleanupPrepared(prepared)
+                    if (game != null) runPostExitCloudSync(game)
+                }
             }
+        }
+    }
+
+    private suspend fun runPostExitCloudSync(game: Game) {
+        val host = plugins()
+        val record = host.managedGames.value[game.id] ?: return
+        if (!record.cloudAutoSync) return
+        if (!host.supportsCloudSync(game.id)) return
+        val outcome =
+            try {
+                host.syncGameSaves(
+                    game = game,
+                    direction = SyncDirection.UPLOAD,
+                    resolution = SyncResolution.AUTO,
+                    allowMetered = !isMeteredNetwork(),
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "post-exit cloud sync failed for ${game.id}", e)
+                return
+            }
+        when (outcome.status) {
+            SyncStatus.SYNCED -> {
+                val touched = outcome.uploadedFiles + outcome.deletedFiles
+                if (touched > 0) {
+                    messages.show(
+                        plural(R.plurals.msg_cloud_uploaded, touched, arrayOf<Any>(game.title, touched)),
+                        Message.Tone.Ok,
+                    )
+                }
+            }
+            SyncStatus.PENDING_UPLOAD ->
+                messages.show(string(R.string.msg_cloud_pending_upload, arrayOf(game.title)), Message.Tone.Warn)
+            SyncStatus.CONFLICT ->
+                messages.show(string(R.string.msg_cloud_conflict_after_exit, arrayOf(game.title)), Message.Tone.Warn)
+            SyncStatus.ERROR ->
+                outcome.message?.let { msg ->
+                    messages.show(string(R.string.msg_cloud_sync_failed, arrayOf(msg)), Message.Tone.Warn)
+                }
         }
     }
 

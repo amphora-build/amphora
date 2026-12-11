@@ -2,12 +2,14 @@ package build.amphora.plugin.host
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.HostInfo
 import build.amphora.plugin.IGameSourcePlugin
+import build.amphora.plugin.ISyncProgress
 import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallRequest
 import build.amphora.plugin.InstallResult
@@ -20,8 +22,15 @@ import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
 import build.amphora.plugin.PluginInfo
 import build.amphora.plugin.SourceGame
+import build.amphora.plugin.SyncDirection
+import build.amphora.plugin.SyncRequest
+import build.amphora.plugin.SyncResolution
+import build.amphora.plugin.SyncResult
+import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.internal.AndroidPluginConnector
 import build.amphora.plugin.host.internal.AndroidPluginPackages
+import build.amphora.plugin.host.internal.CloudConflictBackup
+import build.amphora.plugin.host.internal.CloudSaveFileBroker
 import build.amphora.plugin.host.internal.HostEnvironment
 import build.amphora.plugin.host.internal.HostFileBroker
 import build.amphora.plugin.host.internal.HostInstallCallback
@@ -47,6 +56,7 @@ import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchRegistryEntry
 import build.amphora.sdk.session.RegistryHive
+import build.amphora.sdk.session.SessionState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -68,6 +78,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -91,13 +102,19 @@ public class PluginHost internal constructor(
     private val io: CoroutineContext,
     private val runtimeRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/runtime"),
     private val sessionsRoot: File = File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "plugin-host/sessions"),
+    private val userdataDir: suspend (String) -> File = { prefixId ->
+        File(File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "userdata"), prefixId)
+    },
+    private val isSessionRunning: () -> Boolean = { false },
 ) {
     // Lock order: installLock(pluginId, sourceGameId), then attachLock(installId), then
-    // connectLock(pluginId), then mutex. Binder calls never run under mutex.
+    // syncLock(gameId), then connectLock(pluginId), then mutex. Binder calls never run under mutex.
     private val mutex = Mutex()
     private val connectLocks = ConcurrentHashMap<String, Mutex>()
     private val installLocks = ConcurrentHashMap<Pair<String, String>, Mutex>()
     private val attachLocks = ConcurrentHashMap<String, Mutex>()
+    private val syncLocks = ConcurrentHashMap<String, Mutex>()
+    private val syncSlots = Semaphore(CLOUD_SYNC_PERMITS)
 
     private fun connectLock(pluginId: String): Mutex = connectLocks.computeIfAbsent(pluginId) { Mutex() }
 
@@ -105,6 +122,8 @@ public class PluginHost internal constructor(
         installLocks.computeIfAbsent(pluginId to sourceGameId) { Mutex() }
 
     private fun attachLock(installId: String): Mutex = attachLocks.computeIfAbsent(installId) { Mutex() }
+
+    private fun syncLock(gameId: String): Mutex = syncLocks.computeIfAbsent(gameId) { Mutex() }
 
     @Volatile private var loaded = false
 
@@ -642,6 +661,270 @@ public class PluginHost internal constructor(
                 ?.takeIf { it.supportsLaunchPrepare }
                 ?.notifySessionEnded(prepared.sessionId, prepared.sourceGameId)
         }.onFailure { Log.w(TAG, "notifySessionEnded(${prepared.sessionId}) not delivered", it) }
+    }
+
+    /**
+     * Returns true when [gameId] belongs to an enabled plugin that declares [Capability.CLOUD_SYNC].
+     * Never throws when the plugin is unavailable or still needs setup.
+     */
+    public suspend fun supportsCloudSync(gameId: String): Boolean {
+        ensureLoaded()
+        val record = _managedGames.value[gameId] ?: return false
+        val session = runCatching { connect(record.pluginId) }.getOrNull() ?: return false
+        return session.supportsCloudSync
+    }
+
+    /** Updates whether pre-launch / post-exit cloud sync runs automatically for [gameId]. */
+    public suspend fun setCloudAutoSync(gameId: String, enabled: Boolean) {
+        ensureLoaded()
+        mutex.withLock {
+            val existing = _managedGames.value[gameId] ?: return
+            if (existing.cloudAutoSync == enabled) return
+            val updated = _managedGames.value + (gameId to existing.copy(cloudAutoSync = enabled))
+            withContext(io) { store.writeGames(updated) }
+            _managedGames.value = updated
+        }
+    }
+
+    /**
+     * Runs one stateless cloud save synchronization pass for [game] (19-CLOUD-SYNC-DESIGN §4-§6).
+     *
+     * Uses a per-game lock and dedicated sync concurrency slots (separate from the catalog data
+     * plane), refuses to run while a Wine session is active, automatically backs up existing local
+     * saves before overwrites/deletes under `userdata/<prefix>/.amphora-cloud-conflict/`, and
+     * revokes the multi-root save broker immediately on return.
+     */
+    public suspend fun syncGameSaves(
+        game: Game,
+        direction: Int,
+        resolution: Int = SyncResolution.AUTO,
+        allowMetered: Boolean = true,
+        onProgress: ((CloudSyncProgress) -> Unit)? = null,
+        cancelHandle: CloudSyncCancelHandle? = null,
+    ): CloudSyncOutcome {
+        require(direction in SyncDirection.DOWNLOAD..SyncDirection.MANUAL) { "Unknown sync direction $direction" }
+        require(resolution in SyncResolution.AUTO..SyncResolution.KEEP_REMOTE) { "Unknown sync resolution $resolution" }
+        ensureLoaded()
+        val record = _managedGames.value[game.id]
+            ?: return CloudSyncOutcome(status = SyncStatus.SKIPPED_UNSUPPORTED)
+        if (isSessionRunning()) {
+            return CloudSyncOutcome(
+                status = SyncStatus.ERROR,
+                message = "Cannot sync saves while a game session is active",
+            )
+        }
+        val session =
+            try {
+                connect(record.pluginId)
+            } catch (e: PluginException) {
+                return CloudSyncOutcome(status = SyncStatus.SKIPPED_OFFLINE, message = e.error.userMessage)
+            }
+        if (session == null || !session.supportsCloudSync) {
+            return CloudSyncOutcome(status = SyncStatus.SKIPPED_UNSUPPORTED)
+        }
+        if (session.state.value.needsSetup) {
+            return CloudSyncOutcome(
+                status = SyncStatus.SKIPPED_OFFLINE,
+                message = session.state.value.info.setupHint,
+            )
+        }
+        return syncLock(game.id).withLock {
+            syncSlots.withPermit {
+                if (isSessionRunning()) {
+                    return@withPermit CloudSyncOutcome(
+                        status = SyncStatus.ERROR,
+                        message = "Cannot sync saves while a game session is active",
+                    )
+                }
+                if (cancelHandle?.isCancelled == true) {
+                    return@withPermit CloudSyncOutcome(status = SyncStatus.SKIPPED_CANCELLED)
+                }
+                val gameDir = File(record.gameDir)
+                val runtimeDir = File(runtimeRoot, safeDirName(record.pluginId))
+                val userDir = userdataDir(game.prefixId)
+                withContext(io) {
+                    if (!runtimeDir.isDirectory) runtimeDir.mkdirs()
+                }
+                val enableBackup =
+                    direction == SyncDirection.DOWNLOAD ||
+                        direction == SyncDirection.MANUAL ||
+                        resolution == SyncResolution.KEEP_REMOTE
+                val backup =
+                    if (enableBackup) {
+                        CloudConflictBackup(File(userDir, CLOUD_CONFLICT_BACKUP_DIR), clock = env.clock)
+                    } else {
+                        null
+                    }
+                val roots = CloudSaveFileBroker.buildRoots(userDir, gameDir, runtimeDir)
+                val broker =
+                    CloudSaveFileBroker(
+                        roots = roots,
+                        pluginUid = session.plugin.uid,
+                        callingUid = env.callingUid,
+                        opener = env.opener,
+                        allocatable = env.allocatable,
+                        backup = backup,
+                    )
+                val cancelPipe =
+                    if (cancelHandle != null) {
+                        runCatching { ParcelFileDescriptor.createPipe() }.getOrNull()?.takeIf { it.size == 2 }
+                    } else {
+                        null
+                    }
+                val cancelRead = cancelPipe?.get(0)
+                val cancelWrite = cancelPipe?.get(1)
+                cancelHandle?.attach {
+                    broker.revoke()
+                    runCatching { cancelWrite?.close() }
+                }
+                val progressStub =
+                    if (onProgress != null) {
+                        object : ISyncProgress.Stub() {
+                            override fun onProgress(
+                                phase: Int,
+                                doneFiles: Int,
+                                totalFiles: Int,
+                                doneBytes: Long,
+                                totalBytes: Long,
+                                currentFile: String?,
+                            ) {
+                                onProgress(
+                                    CloudSyncProgress(
+                                        phase = phase,
+                                        doneFiles = doneFiles,
+                                        totalFiles = totalFiles,
+                                        doneBytes = doneBytes,
+                                        totalBytes = totalBytes,
+                                        currentFile = currentFile,
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                val request =
+                    SyncRequest().apply {
+                        sourceGameId = record.sourceGameId
+                        this.direction = direction
+                        this.resolution = resolution
+                        this.allowMetered = allowMetered
+                        locale = env.locale()
+                        cancelSignal = cancelRead
+                    }
+                val outcome =
+                    try {
+                        val raw = session.syncSaves(request, broker, progressStub)
+                        toCloudSyncOutcome(raw, backup?.snapshotDir)
+                    } catch (e: PluginException) {
+                        if (cancelHandle?.isCancelled == true) {
+                            CloudSyncOutcome(status = SyncStatus.SKIPPED_CANCELLED, backupDir = backup?.snapshotDir)
+                        } else {
+                            val status =
+                                if (e.error.code == PluginError.CODE_NETWORK ||
+                                    e.error.code == PluginError.CODE_NEEDS_SETUP
+                                ) {
+                                    if (direction ==
+                                        SyncDirection.UPLOAD
+                                    ) {
+                                        SyncStatus.PENDING_UPLOAD
+                                    } else {
+                                        SyncStatus.SKIPPED_OFFLINE
+                                    }
+                                } else {
+                                    SyncStatus.ERROR
+                                }
+                            CloudSyncOutcome(
+                                status = status,
+                                message = e.error.userMessage,
+                                backupDir = backup?.snapshotDir,
+                            )
+                        }
+                    } finally {
+                        cancelHandle?.detach()
+                        broker.revoke()
+                        runCatching { cancelWrite?.close() }
+                        runCatching { cancelRead?.close() }
+                    }
+                recordCloudSyncOutcome(game.id, outcome)
+                outcome
+            }
+        }
+    }
+
+    private fun toCloudSyncOutcome(raw: SyncResult, backupDir: File?): CloudSyncOutcome {
+        val local =
+            raw.localSummary?.let {
+                CloudSyncSideSummary(
+                    fileCount = it.fileCount.coerceAtLeast(0),
+                    totalBytes = it.totalBytes.coerceAtLeast(0L),
+                    latestMtimeMs = it.latestMtimeMs.coerceAtLeast(0L),
+                    deviceName = it.deviceName?.trim()?.take(120)?.ifEmpty { null },
+                )
+            }
+        val remote =
+            raw.remoteSummary?.let {
+                CloudSyncSideSummary(
+                    fileCount = it.fileCount.coerceAtLeast(0),
+                    totalBytes = it.totalBytes.coerceAtLeast(0L),
+                    latestMtimeMs = it.latestMtimeMs.coerceAtLeast(0L),
+                    deviceName = it.deviceName?.trim()?.take(120)?.ifEmpty { null },
+                )
+            }
+        val conflicts =
+            raw.conflicts
+                .orEmpty()
+                .filterNotNull()
+                .take(PluginContract.MAX_SYNC_CONFLICT_ITEMS)
+                .map { item ->
+                    CloudSyncConflictItem(
+                        relPath = item.relPath.orEmpty().take(260),
+                        localBytes = item.localBytes.coerceAtLeast(0L),
+                        localMtimeMs = item.localMtimeMs.coerceAtLeast(0L),
+                        remoteBytes = item.remoteBytes.coerceAtLeast(0L),
+                        remoteMtimeMs = item.remoteMtimeMs.coerceAtLeast(0L),
+                    )
+                }
+        return CloudSyncOutcome(
+            status = raw.status,
+            downloadedFiles = raw.downloadedFiles.coerceAtLeast(0),
+            uploadedFiles = raw.uploadedFiles.coerceAtLeast(0),
+            deletedFiles = raw.deletedFiles.coerceAtLeast(0),
+            bytesTransferred = raw.bytesTransferred.coerceAtLeast(0L),
+            syncedAtEpochMs = if (raw.syncedAtEpochMs > 0L) raw.syncedAtEpochMs else env.clock(),
+            message = raw.message?.trim()?.take(300)?.ifEmpty { null },
+            localSummary = local,
+            remoteSummary = remote,
+            conflicts = conflicts,
+            backupDir = backupDir,
+        )
+    }
+
+    private suspend fun recordCloudSyncOutcome(gameId: String, outcome: CloudSyncOutcome) {
+        if (outcome.status == SyncStatus.SKIPPED_UNSUPPORTED || outcome.status == SyncStatus.SKIPPED_CANCELLED) return
+        mutex.withLock {
+            val existing = _managedGames.value[gameId] ?: return
+            val next =
+                when (outcome.status) {
+                    SyncStatus.UP_TO_DATE, SyncStatus.SYNCED ->
+                        existing.copy(
+                            lastCloudSyncMs = outcome.syncedAtEpochMs.takeIf { it > 0L } ?: env.clock(),
+                            lastCloudSyncStatus = outcome.status,
+                            cloudPendingUpload = false,
+                        )
+                    SyncStatus.PENDING_UPLOAD ->
+                        existing.copy(
+                            lastCloudSyncStatus = outcome.status,
+                            cloudPendingUpload = true,
+                        )
+                    else ->
+                        existing.copy(lastCloudSyncStatus = outcome.status)
+                }
+            if (next == existing) return
+            val updated = _managedGames.value + (gameId to next)
+            withContext(io) { store.writeGames(updated) }
+            _managedGames.value = updated
+        }
     }
 
     private data class ResolvedSelectedTarget(
@@ -1303,6 +1586,11 @@ public class PluginHost internal constructor(
         /** Concurrent data-plane calls (`listGames`, `getGame`, `openArtwork`) allowed per plugin. */
         public const val DATA_PLANE_PERMITS: Int = 4
 
+        /** Concurrent cloud save sync calls allowed across games (isolated from [DATA_PLANE_PERMITS]). */
+        public const val CLOUD_SYNC_PERMITS: Int = 2
+
+        internal const val CLOUD_CONFLICT_BACKUP_DIR: String = ".amphora-cloud-conflict"
+
         /** Consecutive plugin deaths without progress/state before auto-reattach pauses (17 §5.2). */
         internal const val MAX_AUTO_RECONNECT_DEATHS: Int = 3
 
@@ -1363,6 +1651,8 @@ public class PluginHost internal constructor(
             io = Dispatchers.IO,
             runtimeRoot = File(sdk.dataDir, "plugin-host/runtime"),
             sessionsRoot = File(app.cacheDir, "plugin-host/sessions"),
+            userdataDir = { prefixId -> sdk.prefixes.info(prefixId).userdata },
+            isSessionRunning = { sdk.sessions.state.value !is SessionState.Idle },
         )
     }
 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,19 +58,25 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import build.amphora.CloudSyncOverlayState
 import build.amphora.LaunchTransition
 import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.ReturnFlood
 import build.amphora.findActivity
+import build.amphora.plugin.SyncPhase
 import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.session.SessionState
+import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMark
+import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.rememberAnimatorScale
 import build.amphora.ui.components.rememberFilmGrain
 import build.amphora.ui.components.scaledMs
+import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlin.math.PI
 import kotlin.math.sin
@@ -108,6 +115,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
     val transition by launcher.transition.collectAsState()
     val returning by launcher.returning.collectAsState()
     val preparingPlugin by launcher.preparingPlugin.collectAsState()
+    val cloudSync by launcher.cloudSync.collectAsState()
     val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
@@ -135,6 +143,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
             LaunchFloodCanvas(
                 transition = current,
                 preparingPlugin = preparingPlugin,
+                cloudSync = cloudSync,
                 step = (session as? SessionState.Launching)?.step,
                 onProgress = progressCallback,
             )
@@ -183,6 +192,7 @@ private fun edgeTravel(origin: Rect, viewport: Size): List<Float> = listOf(
 private fun LaunchFloodCanvas(
     transition: LaunchTransition,
     preparingPlugin: Boolean,
+    cloudSync: CloudSyncOverlayState?,
     step: LaunchStep?,
     onProgress: (Float) -> Unit,
 ) {
@@ -248,14 +258,15 @@ private fun LaunchFloodCanvas(
     // (runtime download, Wine template/prefix creation, Mono, slow shader prep) holds us here
     // past the fast-launch window, so normal launches stay one seamless handoff into BootScreen.
     val isSlowWork =
-        preparingPlugin ||
+        cloudSync != null ||
+            preparingPlugin ||
             step == LaunchStep.Template ||
             step == LaunchStep.Prefix ||
             step == LaunchStep.Mono ||
             step == LaunchStep.Shaders
-    LaunchedEffect(covered, isSlowWork) {
+    LaunchedEffect(covered, isSlowWork, cloudSync != null) {
         if (covered && isSlowWork) {
-            delay(650)
+            delay(if (cloudSync != null) 350 else 650)
             showSlowHint = true
         } else {
             showSlowHint = false
@@ -273,10 +284,9 @@ private fun LaunchFloodCanvas(
         modifier =
         Modifier
             .fillMaxSize()
-            .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
-            .consumeAllTouches(),
+            .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().consumeAllTouches()) {
             val origin = transition.origin?.takeIf { it.width > 1f && it.height > 1f } ?: fallbackOrigin(size)
             drawLiquidFlood(
                 origin = origin,
@@ -295,23 +305,49 @@ private fun LaunchFloodCanvas(
             exit = fadeOut(tween(140)),
             modifier = Modifier.align(Alignment.Center),
         ) {
+            val sync = cloudSync
+            val syncProg = sync?.progress
             val titleText =
-                if (preparingPlugin) {
-                    stringResource(R.string.session_plugin_runtime_title)
-                } else {
-                    step?.let { stringResource(it.labelRes) } ?: return@AnimatedVisibility
+                when {
+                    sync != null ->
+                        when (syncProg?.phase) {
+                            SyncPhase.DOWNLOADING -> stringResource(R.string.cloud_sync_phase_downloading)
+                            SyncPhase.UPLOADING -> stringResource(R.string.cloud_sync_phase_uploading)
+                            SyncPhase.COMMITTING -> stringResource(R.string.cloud_sync_phase_committing)
+                            else -> stringResource(R.string.cloud_sync_phase_checking)
+                        }
+                    preparingPlugin -> stringResource(R.string.session_plugin_runtime_title)
+                    else -> step?.let { stringResource(it.labelRes) } ?: return@AnimatedVisibility
                 }
             val detailText =
-                if (preparingPlugin) {
-                    stringResource(R.string.session_plugin_runtime_hint)
-                } else {
-                    when (step) {
-                        LaunchStep.Template -> stringResource(R.string.session_template_hint)
-                        LaunchStep.Prefix -> stringResource(R.string.session_prefix_hint)
-                        LaunchStep.Mono -> stringResource(R.string.session_mono_hint)
-                        LaunchStep.Shaders -> stringResource(R.string.session_shaders_hint)
-                        else -> null
-                    }
+                when {
+                    sync != null ->
+                        if (syncProg != null && syncProg.totalBytes > 0L) {
+                            val totalFiles = syncProg.totalFiles.coerceAtLeast(1)
+                            pluralStringResource(
+                                R.plurals.cloud_sync_progress_detail,
+                                totalFiles,
+                                syncProg.doneFiles,
+                                totalFiles,
+                                Formats.bytes(syncProg.doneBytes),
+                                Formats.bytes(syncProg.totalBytes),
+                            )
+                        } else {
+                            syncProg?.currentFile ?: stringResource(R.string.cloud_sync_checking_hint)
+                        }
+                    preparingPlugin -> stringResource(R.string.session_plugin_runtime_hint)
+                    else ->
+                        when (step) {
+                            LaunchStep.Template -> stringResource(R.string.session_template_hint)
+                            LaunchStep.Prefix -> stringResource(R.string.session_prefix_hint)
+                            LaunchStep.Mono -> stringResource(R.string.session_mono_hint)
+                            LaunchStep.Shaders -> stringResource(R.string.session_shaders_hint)
+                            else -> null
+                        }
+                }
+            val barProgress =
+                syncProg?.takeIf { it.totalBytes > 0L }?.let {
+                    (it.doneBytes.toFloat() / it.totalBytes.toFloat()).coerceIn(0f, 1f)
                 }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,7 +363,7 @@ private fun LaunchFloodCanvas(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(12.dp))
-                ProgressTrack(progress = null, ticks = false, height = 4.dp, modifier = Modifier.width(220.dp))
+                ProgressTrack(progress = barProgress, ticks = false, height = 4.dp, modifier = Modifier.width(220.dp))
                 if (detailText != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -337,7 +373,15 @@ private fun LaunchFloodCanvas(
                         textAlign = TextAlign.Center,
                     )
                 }
-                if (elapsedSec >= 2) {
+                if (sync != null) {
+                    Spacer(Modifier.height(14.dp))
+                    AmphoraButton(
+                        text = stringResource(R.string.btn_skip_sync),
+                        onClick = sync.onSkip,
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
+                    )
+                } else if (elapsedSec >= 2) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.session_elapsed_seconds, elapsedSec),

@@ -7,12 +7,15 @@ import build.amphora.plugin.CatalogFeed
 import build.amphora.plugin.CatalogPage
 import build.amphora.plugin.IFileBroker
 import build.amphora.plugin.IGameSourcePlugin
+import build.amphora.plugin.ISyncProgress
 import build.amphora.plugin.LaunchPlan
 import build.amphora.plugin.LaunchPrepareRequest
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginException
 import build.amphora.plugin.SourceGame
+import build.amphora.plugin.SyncRequest
+import build.amphora.plugin.SyncResult
 import build.amphora.plugin.UnsupportedCapabilityException
 import build.amphora.plugin.host.internal.ParcelSize
 import build.amphora.plugin.host.internal.PluginConnection
@@ -93,6 +96,10 @@ public class PluginSession internal constructor(
     public val supportsLaunchPrepare: Boolean
         get() = (_state.value.info.capabilities and Capability.LAUNCH_PREPARE) != 0
 
+    /** Whether the plugin declared [Capability.CLOUD_SYNC]. */
+    public val supportsCloudSync: Boolean
+        get() = (_state.value.info.capabilities and Capability.CLOUD_SYNC) != 0
+
     /** Browsable feeds declared by the plugin when [Capability.FEEDS] is set. */
     public val feeds: List<CatalogFeed>
         get() = if ((_state.value.info.capabilities and Capability.FEEDS) != 0) {
@@ -169,6 +176,16 @@ public class PluginSession internal constructor(
     internal suspend fun notifySessionEnded(sessionId: String, sourceGameId: String) {
         requireCapability(Capability.LAUNCH_PREPARE)
         callWithWatchdog(controlTimeoutMs) { it.notifySessionEnded(sessionId, sourceGameId) }
+    }
+
+    internal suspend fun syncSaves(
+        req: SyncRequest,
+        saves: IFileBroker,
+        progress: ISyncProgress?,
+        timeoutMs: Long = SYNC_TIMEOUT_MS,
+    ): SyncResult {
+        requireCapability(Capability.CLOUD_SYNC)
+        return callWithWatchdog(timeoutMs) { it.syncSaves(req, saves, progress) }
     }
 
     internal fun requireCapability(bit: Int) {
@@ -248,5 +265,10 @@ public class PluginSession internal constructor(
         if (!alive.compareAndSet(true, false)) return false
         connection.unbind()
         return true
+    }
+
+    private companion object {
+        /** Generous watchdog for large cloud save transfers (up to 3 minutes). */
+        const val SYNC_TIMEOUT_MS: Long = 180_000L
     }
 }

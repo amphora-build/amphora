@@ -708,4 +708,52 @@
     <string name="session_hint_vulkan">Vulkan initialization failed. Check that your GPU is supported, or try adjusting D3D12 Feature Level / switching to DX11.</string>
     <string name="session_hint_phantom_kill">If the game exited right after starting or after switching apps, Android may have killed Wine\'s child processes. On Android 14+, enable \"Disable child process restrictions\" in Developer Options and exempt Amphora from battery optimization.</string>
     <string name="session_hint_cpu_cap">System power policy capped CPU speed (prime cluster %1$d%%, %2$s / %3$s GHz). Enable Performance mode for Amphora in your device\'s Game Assistant to speed up loading and frame rates.</string>
+    <string name="cloud_sync_phase_checking">Checking cloud saves…</string>
+    <string name="cloud_sync_phase_downloading">Downloading cloud saves…</string>
+    <string name="cloud_sync_phase_uploading">Uploading cloud saves…</string>
+    <string name="cloud_sync_phase_committing">Finalizing cloud saves…</string>
+    <string name="cloud_sync_checking_hint">Comparing local and cloud save revisions</string>
+    <plurals name="cloud_sync_progress_detail">
+        <item quantity="one">%1$d/%2$d file · %3$s / %4$s</item>
+        <item quantity="other">%1$d/%2$d files · %3$s / %4$s</item>
+    </plurals>
+    <string name="btn_skip_sync">Skip Sync</string>
+    <string name="cloud_conflict_overline">Cloud Saves</string>
+    <string name="cloud_conflict_title">Save conflict for \"%1$s\"</string>
+    <string name="cloud_conflict_body">Both local and cloud saves changed since the last sync. Choose which copy to keep.</string>
+    <string name="cloud_conflict_side_local">This device</string>
+    <string name="cloud_conflict_side_remote">Cloud saves</string>
+    <string name="cloud_conflict_newer">Newer</string>
+    <plurals name="cloud_conflict_stats">
+        <item quantity="one">%1$d file · %2$s</item>
+        <item quantity="other">%1$d files · %2$s</item>
+    </plurals>
+    <string name="cloud_conflict_no_saves">No saves</string>
+    <string name="cloud_conflict_files">Differing files: %1$s</string>
+    <string name="cloud_conflict_backup_note">Choosing Cloud automatically backs up this device\'s saves first.</string>
+    <string name="cloud_conflict_keep_local">Keep Local</string>
+    <string name="cloud_conflict_keep_remote">Use Cloud</string>
+    <string name="game_cloud_title">Cloud Saves</string>
+    <string name="game_cloud_status_synced">Synced · %1$s</string>
+    <string name="game_cloud_status_pending">Local saves waiting to upload</string>
+    <string name="game_cloud_status_conflict">Conflict needs resolution</string>
+    <string name="game_cloud_status_never">Not synced yet</string>
+    <string name="btn_sync_cloud_now">Sync Now</string>
+    <string name="game_cloud_auto_on">Auto Sync: On</string>
+    <string name="game_cloud_auto_off">Auto Sync: Off</string>
+    <plurals name="msg_cloud_uploaded">
+        <item quantity="one">Uploaded %2$d cloud save file for \"%1$s\"</item>
+        <item quantity="other">Uploaded %2$d cloud save files for \"%1$s\"</item>
+    </plurals>
+    <plurals name="msg_cloud_synced">
+        <item quantity="one">Synced %2$d cloud save file for \"%1$s\"</item>
+        <item quantity="other">Synced %2$d cloud save files for \"%1$s\"</item>
+    </plurals>
+    <string name="msg_cloud_up_to_date">Cloud saves for \"%1$s\" are up to date</string>
+    <string name="msg_cloud_pending_upload">Offline: local saves for \"%1$s\" will upload next time</string>
+    <string name="msg_cloud_conflict_after_exit">Cloud saves for \"%1$s\" conflicted after exit; resolve on next sync</string>
+    <string name="msg_cloud_sync_failed">Cloud sync failed: %1$s</string>
+    <string name="msg_cloud_busy_session">End the running session before syncing cloud saves</string>
+    <string name="msg_cloud_offline">Cannot reach cloud saves while offline</string>
+    <string name="msg_cloud_unsupported">Cloud saves are not available for this game</string>
 </resources>

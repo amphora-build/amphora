@@ -115,7 +115,7 @@ class PluginTckSuite {
             info.capabilities and
                 (
                     Capability.CATALOG or Capability.INSTALL or Capability.SEARCH or Capability.FEEDS or
-                        Capability.LAUNCH_PREPARE
+                        Capability.CLOUD_SYNC or Capability.LAUNCH_PREPARE
                     ).inv(),
         )
         assertTrue(info.state == PluginInfo.STATE_READY || info.state == PluginInfo.STATE_NEEDS_SETUP)
