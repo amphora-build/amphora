@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +64,8 @@ import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.of
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatEta
 import build.amphora.ui.theme.Amphora
@@ -265,7 +266,7 @@ fun DownloadsSummaryBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .clickable(onClick = onOpenSheet)
+                    .focusableClick(MaterialTheme.shapes.large, onClick = onOpenSheet)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -459,6 +460,13 @@ private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
                 .fillMaxWidth()
                 .height(84.dp),
         ) {
+            val finished = telemetry.bytesTotal > 0L && telemetry.bytesDone >= telemetry.bytesTotal
+            val tone = when {
+                telemetry.currentBps > 0L -> Tone.Accent
+                samples.isNotEmpty() && finished -> Tone.Ok
+                else -> Tone.Neutral
+            }
+            val ink = if (tone == Tone.Neutral) colors.textMuted else colors.of(tone)
             Canvas(Modifier.fillMaxWidth().height(84.dp)) {
                 val w = size.width
                 val h = size.height
@@ -493,7 +501,7 @@ private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
 
                     if (barH > 0f) {
                         drawRoundRect(
-                            color = colors.accent.copy(alpha = 0.24f),
+                            color = ink.copy(alpha = 0.24f),
                             topLeft = Offset(xLeft, yTop),
                             size = Size(barW, barH),
                             cornerRadius = CornerRadius(1.5f, 1.5f),
@@ -516,12 +524,12 @@ private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
                     drawPath(
                         path = fillPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(colors.accent.copy(alpha = 0.22f), colors.accent.copy(alpha = 0.0f)),
+                            colors = listOf(ink.copy(alpha = 0.22f), ink.copy(alpha = 0.0f)),
                         ),
                     )
                     drawPath(
                         path = linePath,
-                        color = colors.accent,
+                        color = ink,
                         style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
                 }

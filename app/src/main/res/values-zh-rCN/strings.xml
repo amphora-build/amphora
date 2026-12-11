@@ -5,11 +5,12 @@
     <string name="tab_settings">设置</string>
     <string name="tab_system">系统</string>
     <string name="nav_back">返回</string>
-    <string name="status_session">会话</string>
     <string name="status_resume_session">回到会话</string>
-    <string name="status_runtime_installing">安装</string>
-    <string name="status_runtime_error">错误</string>
-    <string name="status_runtime_missing">未装</string>
+    <string name="status_runtime">运行时</string>
+    <string name="status_runtime_ready">就绪</string>
+    <string name="status_runtime_installing">安装中</string>
+    <string name="status_runtime_error">出错</string>
+    <string name="status_runtime_missing">未安装</string>
 
     <!-- Common Actions & Messages -->
     <string name="btn_cancel">取消</string>
@@ -80,8 +81,6 @@
         <item quantity="other">展开全部 %1$d 项工具</item>
     </plurals>
     <string name="library_utilities_toggle_collapse">收起工具</string>
-    <string name="library_readiness_overline">初次设置</string>
-    <string name="library_readiness_title">完成环境准备</string>
     <string name="library_readiness_storage_title">存储访问权限</string>
     <string name="library_readiness_storage_detail">用于浏览游戏目录并将其挂载为 D: 盘</string>
     <string name="library_readiness_notif_title">会话通知</string>
@@ -94,19 +93,24 @@
     <string name="library_tools_ready">不用添加，直接运行</string>
     <string name="library_tools_need_runtime">装好运行时后可用</string>
     <string name="library_never_played">还没玩过</string>
-    <string name="library_source_local">本地</string>
     <string name="library_open_game">打开 %1$s</string>
+    <plurals name="library_search_placeholder">
+        <item quantity="other">搜索 %1$d 个游戏…</item>
+    </plurals>
+    <string name="library_section_results">搜索结果</string>
+    <string name="library_search_empty_title">没有匹配「%1$s」的游戏</string>
+    <string name="library_search_empty_detail">换个关键词，或清空搜索。</string>
+    <string name="library_add_local_detail">从设备存储里选一个 .exe</string>
+    <string name="library_add_source_detail">浏览商店并安装</string>
     <string name="pill_running">运行中</string>
     <string name="pill_live">实时</string>
     <string name="pill_following">跟随中</string>
 
     <!-- Session Banners -->
-    <string name="session_banner_overline">SESSION · %1$s</string>
+    <string name="session_banner_overline">会话 · %1$s</string>
     <string name="session_waiting_desktop">等待桌面</string>
     <string name="session_desktop_size">桌面 %1$s</string>
-    <string name="session_banner_active_detail">会话运行中</string>
     <string name="session_banner_ending_detail">正在关闭 Wine 会话…</string>
-    <string name="session_btn_resume">回到会话</string>
     <string name="session_btn_end">结束会话</string>
     <string name="session_btn_ending">正在结束…</string>
     <string name="session_template_hint">这个运行时第一次启动：Wine 先建一份 Windows 环境，约半分钟。之后每个游戏的前缀都从它复制，不用再等。</string>
@@ -176,7 +180,7 @@
     <string name="game_title_fallback">游戏</string>
     <string name="game_missing_title">这个游戏不在游戏库里了</string>
     <string name="game_missing_detail">可能已在别处移除。</string>
-    <string name="game_overline">Game</string>
+    <string name="game_overline">游戏</string>
     <string name="game_action_rename">重命名</string>
     <string name="game_btn_settings">设置</string>
     <plurals name="game_btn_settings_count">
@@ -194,9 +198,6 @@
     <string name="game_panel_expand">展开%1$s</string>
     <string name="game_panel_collapse">收起%1$s</string>
     <string name="prefix_summary_measuring">统计中…</string>
-    <string name="game_arch_native">%1$s 原生</string>
-    <string name="game_arch_fex">%1$s · FEX 翻译</string>
-    <string name="game_arch_no_fex">%1$s · 缺 FEX</string>
     <string name="game_readout_playtime">游戏时间</string>
     <string name="game_readout_last">上次</string>
     <string name="game_readout_current">本次</string>
@@ -239,7 +240,7 @@
     <string name="game_rename_title">重命名</string>
     <string name="game_rename_blank">名字不能为空</string>
     <string name="game_remove_dialog_title">移除「%1$s」？</string>
-    <string name="game_remove_dialog_body">游戏时间、设置、前缀和 C:\\users 里的存档会删除，不能恢复；%1$s 里的文件不动，随时可以再加回来。</string>
+    <string name="game_remove_dialog_body">游戏时间、设置、前缀和 C:\\users 里的存档会删除，不能恢复。下方游戏目录里的文件不动，随时可以再加回来。</string>
     <string name="prefix_reset_dialog_title">重建前缀？</string>
     <string name="prefix_reset_dialog_body">注册表和 C: 盘里装过、改过的东西回到初始状态；C:\\users 里的存档保留，游戏目录（D:）不受影响。下次启动时从模板重建，只要一两秒。</string>
     <string name="prefix_delete_dialog_title">删除前缀和存档？</string>
@@ -274,9 +275,7 @@
     <string name="tag_available">可用</string>
 
     <!-- Runtime Panel -->
-    <string name="runtime_overline">Runtime</string>
     <string name="runtime_checking">正在检查运行时</string>
-    <string name="runtime_overline_missing">Runtime · 未安装</string>
     <string name="runtime_install_title">安装 Wine 运行时</string>
     <string name="pill_sideload">侧载</string>
     <string name="pill_missing">未安装</string>
@@ -292,13 +291,11 @@
     <string name="runtime_readout_downloaded">已下载</string>
     <string name="runtime_readout_extracted">解包后</string>
     <string name="runtime_sideload_hint">电脑上有这个包时，推到下面的目录，回到这里就会识别（大小必须一致，安装时照样校验 sha256）：</string>
-    <string name="runtime_overline_working">Runtime · 安装中</string>
     <string name="runtime_phase_progress">%1$s…</string>
     <string name="runtime_readout_progress">进度</string>
     <string name="runtime_readout_speed">速度</string>
     <string name="runtime_readout_eta">剩余</string>
     <string name="runtime_btn_pause">暂停</string>
-    <string name="runtime_overline_failed">Runtime · 安装失败</string>
     <string name="pill_failed">失败</string>
     <string name="runtime_err_network_title">下载中断</string>
     <string name="runtime_err_integrity_title">校验没通过</string>
@@ -314,8 +311,8 @@
     <!-- Settings & Setting Editor -->
     <string name="settings_title">设置</string>
     <string name="settings_game_title">游戏设置</string>
-    <string name="settings_overline_global">Settings · 全局</string>
-    <string name="settings_overline_game">Game settings</string>
+    <string name="settings_overline_global">全局默认</string>
+    <string name="settings_overline_game">游戏设置</string>
     <string name="settings_subtitle_game">只对这个游戏生效；没改的跟随全局设置。</string>
     <string name="settings_subtitle_global">所有游戏的默认值，单个游戏可以在它的设置里覆盖。</string>
     <string name="settings_reset_all_desc">全部恢复</string>
@@ -385,10 +382,10 @@
     <string name="logs_clear_dialog_title">清空日志？</string>
     <string name="logs_clear_dialog_body">删除所有会话日志。正在运行的会话会继续写它自己的日志。</string>
     <string name="msg_logs_cleared">日志已清空</string>
-    <string name="log_overline">Log</string>
+    <string name="log_overline">日志</string>
     <string name="log_filter_all">全部</string>
     <string name="log_filter_errors">错误</string>
-    <string name="log_filter_warnings">警告+</string>
+    <string name="log_filter_warnings">警告和错误</string>
     <plurals name="log_lines_count">
         <item quantity="other">%d 行</item>
     </plurals>
@@ -410,7 +407,6 @@
 
     <!-- System -->
     <string name="system_title">系统</string>
-    <string name="system_subtitle">运行时、设备、前缀、日志与语言</string>
     <string name="system_uninstall_title">卸载运行时？</string>
     <string name="system_uninstall_body">删除已安装的 Wine 运行时和下载缓存（约 %1$s）。游戏、设置和存档都保留；前缀链接着运行时，重新安装后第一次启动时重建。</string>
     <string name="btn_uninstall">卸载</string>
@@ -469,7 +465,6 @@
     <string name="prefix_owner_sep">、</string>
     <string name="system_section_storage">存储访问</string>
     <string name="pill_granted">已授权</string>
-    <string name="pill_denied">未授权</string>
     <string name="system_storage_granted">可以读取任意目录里的游戏，并把游戏目录挂成 D: 盘。</string>
     <string name="system_storage_denied">要从任意目录添加游戏，需要「所有文件访问」权限：Wine 直接读写游戏目录，系统的文件选择器做不到这一点。</string>
     <string name="system_section_logs">日志</string>
@@ -477,12 +472,10 @@
     <plurals name="system_logs_summary">
         <item quantity="other">%1$d 份 · %2$s · 每个会话一份，保留最近 20 份</item>
     </plurals>
-    <string name="btn_view_logs">查看日志</string>
     <string name="system_section_language">语言</string>
     <string name="system_language_desc">应用界面语言，不影响游戏内的 Windows 语言（区域）设置。</string>
     <string name="lang_follow_system">跟随系统</string>
     <string name="system_section_about">关于</string>
-    <string name="kv_version">版本</string>
     <string name="kv_package">包名</string>
     <string name="kv_data">数据</string>
     <string name="kv_engine">引擎</string>
@@ -500,7 +493,6 @@
     <string name="system_addons_desc">可选组件，按需从上游下载，由配方锁定校验值。不在运行时里；所有前缀链接同一份。</string>
     <string name="system_mono_detail">.NET Framework · XNA / FNA · 下载 %1$s · 安装后 %2$s</string>
     <string name="pill_installed">已安装</string>
-    <string name="pill_not_installed">未安装</string>
     <string name="pill_installing">安装中</string>
     <string name="btn_install">安装</string>
     <string name="system_mono_remove_title">移除 Wine Mono？</string>
@@ -509,15 +501,11 @@
     <!-- 游戏来源（插件，17-PLUGIN-ARCHITECTURE） -->
     <string name="plugins_title">游戏来源</string>
     <string name="plugins_subtitle">提供商店目录和下载的插件应用。登录在插件自己里面完成，Amphora 接触不到你的账号。</string>
-    <string name="plugins_panel_desc">从商店或 NAS 插件安装游戏。每个插件是一个独立应用，核对签名证书后才能启用。</string>
-    <string name="btn_manage_sources">管理来源</string>
     <string name="plugins_section_installs">安装任务</string>
-    <string name="plugins_section_installed">已安装的插件</string>
     <string name="plugins_empty_title">没有安装插件</string>
     <string name="plugins_empty_detail">先安装游戏来源插件 APK，再点刷新。插件在这里启用之前一直是停用的。</string>
     <string name="plugins_security_note">只启用你信任其开发者的插件：它们装的游戏以 Amphora 的权限运行。插件的签名证书一旦变化就会停用，需要你重新确认。</string>
     <string name="kv_plugin_id">插件 ID</string>
-    <string name="kv_plugin_games">游戏</string>
     <string name="kv_homepage">主页</string>
     <plurals name="plugins_games_installed">
         <item quantity="other">已安装 %1$d 个游戏</item>
@@ -537,7 +525,6 @@
     <string name="plugins_trust_invalid">插件声明格式有误：%1$s</string>
     <string name="btn_enable">启用</string>
     <string name="btn_disable">停用</string>
-    <string name="btn_browse">浏览</string>
     <string name="plugins_trust_title">信任「%1$s」？</string>
     <string name="plugins_trust_body">把下面的证书和开发者公布的核对一下。Amphora 会钉住它，每次使用插件都会重新校验。</string>
     <string name="plugins_trust_cert">签名证书 · SHA-256</string>
@@ -607,13 +594,13 @@
     <string name="catalog_readout_version">版本</string>
     <string name="catalog_variants">版本分支</string>
     <string name="catalog_no_variants">插件没有提供这个游戏可安装的版本。</string>
-    <string name="catalog_status_update">已安装的版本有更新。</string>
-    <string name="catalog_status_current">已安装，是最新版。校验会检查并修复它的文件。</string>
+    <string name="catalog_status_update">有可用更新</string>
+    <string name="catalog_status_current">已是最新版</string>
     <string name="btn_update">更新</string>
     <string name="game_uninstall_title">卸载</string>
     <string name="game_uninstall_detail">由游戏来源安装：删除游戏文件、条目、游戏时间、设置，还有它的前缀和 C:\\users 里的存档。</string>
     <string name="game_uninstall_dialog_title">卸载「%1$s」？</string>
-    <string name="game_uninstall_dialog_body">%1$s 里的所有文件都会删除，游戏时间、设置、前缀和 C:\\users 里的存档也一起删除。游戏来源可以重新安装。</string>
+    <string name="game_uninstall_dialog_body">下方游戏目录里的所有文件都会删除，游戏时间、设置、前缀和 C:\\users 里的存档也一起删除。游戏来源可以重新安装。</string>
     <string name="msg_game_uninstalled">已卸载「%1$s」</string>
     <string name="game_source_title">来源与更新</string>
     <string name="game_source_branch">分支</string>
@@ -624,7 +611,7 @@
     <string name="compat_tier_unsupported">ARM64 不支持</string>
     <string name="compat_tier_verified_short">ARM64 ✓</string>
     <string name="compat_tier_playable_short">可玩</string>
-    <string name="compat_tier_unsupported_short">ARM64 !</string>
+    <string name="compat_tier_unsupported_short">ARM64 ✕</string>
     <string name="controller_support_full">完整手柄</string>
     <string name="controller_support_partial">部分手柄</string>
     <string name="controller_support_none">键鼠操作</string>
@@ -695,6 +682,7 @@
     </plurals>
     <string name="cloud_conflict_no_saves">暂无存档</string>
     <string name="cloud_conflict_files">差异文件：%1$s</string>
+    <string name="cloud_conflict_files_more">差异文件：%1$s（+%2$d）</string>
     <string name="cloud_conflict_backup_note">选择云端存档前，会自动将本机存档备份到本机目录。</string>
     <string name="cloud_conflict_keep_local">保留本机</string>
     <string name="cloud_conflict_keep_remote">使用云端</string>
@@ -719,4 +707,38 @@
     <string name="msg_cloud_busy_session">请先结束运行中的会话，再同步云存档</string>
     <string name="msg_cloud_offline">当前离线，暂无法连接云存档</string>
     <string name="msg_cloud_unsupported">该游戏暂不支持云存档</string>
+    <string name="game_source_updates">更新</string>
+    <string name="game_warnings_title">启动前请留意</string>
+    <string name="game_section_danger">危险操作</string>
+    <string name="game_more_actions">更多操作</string>
+    <string name="pill_syncing">同步中</string>
+    <string name="pill_pending">待上传</string>
+    <string name="pill_synced">已同步</string>
+    <string name="settings_search_open">搜索设置</string>
+    <string name="settings_search_close">关闭搜索</string>
+    <string name="catalog_section_compat">兼容性与输入</string>
+    <string name="catalog_section_about">简介</string>
+    <string name="plugins_details_show">详情</string>
+    <string name="btn_reinstall">重新安装</string>
+    <string name="system_section_general">通用</string>
+    <string name="system_sources_none">还没有启用的来源</string>
+    <string name="system_runtime_details">组件与版本</string>
+    <string name="system_device_details">硬件详情</string>
+    <string name="system_about_details">包名与数据目录</string>
+    <string name="system_btn_uninstall_runtime">卸载运行时</string>
+    <string name="log_menu_copy_visible">复制当前显示的行</string>
+    <string name="logs_group_today">今天</string>
+    <string name="logs_group_yesterday">昨天</string>
+    <string name="logs_group_undated">其他</string>
+    <string name="plugins_section_enabled">使用中</string>
+    <string name="plugins_section_available">可启用</string>
+    <string name="readout_userdata">用户数据</string>
+    <string name="settings_filter_desc">按分组筛选</string>
+    <plurals name="catalog_count">
+        <item quantity="other">%d 款</item>
+    </plurals>
+    <plurals name="catalog_count_more">
+        <item quantity="other">%d+ 款</item>
+    </plurals>
+    <string name="library_spec_arch">架构</string>
 </resources>

@@ -312,13 +312,16 @@ class CloudMatrixTest {
             snap("07_system_ready.png")
 
             // Scroll System to find View Logs button (below the fold on portrait phones).
-            var logsButton = device.wait(Until.findObject(By.text(context.getString(R.string.btn_view_logs))), 1_500)
+            var logsButton = device.wait(
+                Until.findObject(By.text(context.getString(R.string.system_section_logs))),
+                1_500,
+            )
             repeat(3) {
                 if (logsButton == null) {
                     swipeUp()
                     waitForUi(500)
                     logsButton =
-                        device.wait(Until.findObject(By.text(context.getString(R.string.btn_view_logs))), 1_000)
+                        device.wait(Until.findObject(By.text(context.getString(R.string.system_section_logs))), 1_000)
                 }
             }
             if (logsButton != null) {

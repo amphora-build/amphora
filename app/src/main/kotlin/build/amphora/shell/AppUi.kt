@@ -12,7 +12,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,11 +27,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -61,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,6 +75,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,19 +122,24 @@ import build.amphora.sdk.session.SessionState
 import build.amphora.settings.SettingsScreen
 import build.amphora.system.LicensesScreen
 import build.amphora.system.SystemScreen
+import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraHaptics
 import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.Backdrop
+import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.of
 import build.amphora.ui.theme.Amphora
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any) {
-    Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph),
-    Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph),
-    System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph),
+private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any, val root: Any) {
+    Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph, LibraryRoute),
+    Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph, SettingsRoute),
+    System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph, SystemRoute),
 }
 
 /** The tab a destination belongs to; null for screens outside the tabs (logs). */
@@ -170,7 +181,16 @@ fun AmphoraAppUi() {
     LaunchedEffect(current) { if (current != null) lastTab = current }
     val selected = current ?: lastTab
     val visibleTabs = Tab.entries
-    val onTab: (Tab) -> Unit = { tab -> nav.openTab(tab) }
+    // Re-selecting the current tab returns to its root, as on every platform tab bar.
+    val onTab: (Tab) -> Unit = { tab ->
+        if (tab ==
+            current
+        ) {
+            nav.popBackStack(tab.root, inclusive = false)
+        } else {
+            nav.openTab(tab)
+        }
+    }
 
     val messages: @Composable (Modifier) -> Unit = { modifier ->
         SnackbarHost(snackbar, modifier) { data ->
@@ -221,8 +241,12 @@ fun AmphoraAppUi() {
                             messages(
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                                    .padding(bottom = 16.dp),
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing
+                                            .union(WindowInsets.mandatorySystemGestures)
+                                            .only(WindowInsetsSides.Bottom),
+                                    )
+                                    .padding(bottom = 24.dp),
                             )
                         }
                     }
@@ -233,7 +257,7 @@ fun AmphoraAppUi() {
                             ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
                                 AppNavHost(nav = nav)
                             }
-                            messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                            messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
                         }
                         BottomBar(visibleTabs, selected, onTab)
                     }
@@ -402,7 +426,6 @@ private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
                     RailItem(
                         tab = tab,
                         selected = tab == selected,
-                        drawOwnPill = false,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             itemTops[tab] = coords.positionInParent().y
                         },
@@ -425,18 +448,8 @@ private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun RailItem(
-    tab: Tab,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    drawOwnPill: Boolean = true,
-    onClick: () -> Unit,
-) {
+private fun RailItem(tab: Tab, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = Amphora.colors
-    val pillBg by animateColorAsState(
-        targetValue = if (selected && drawOwnPill) colors.accentSoft else colors.canvas.copy(alpha = 0f),
-        label = "railPillBg",
-    )
     val iconTint by animateColorAsState(
         targetValue = if (selected) colors.accent else colors.textMuted,
         label = "railIconTint",
@@ -449,17 +462,11 @@ private fun RailItem(
         modifier
             .width(76.dp)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .focusableClick(MaterialTheme.shapes.medium, role = Role.Tab, onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier
-                .size(width = 52.dp, height = 30.dp)
-                .clip(RoundedCornerShape(50))
-                .background(pillBg),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.size(width = 52.dp, height = 30.dp), contentAlignment = Alignment.Center) {
             Icon(
                 tab.icon,
                 contentDescription = null,
@@ -520,7 +527,7 @@ private fun BottomBarItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .width(72.dp)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .focusableClick(MaterialTheme.shapes.medium, role = Role.Tab, onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -548,48 +555,71 @@ private fun BottomBarItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Runtime and session at a glance, at the foot of the rail. */
+/**
+ * Runtime or session at a glance, at the foot of the rail: one single-line badge. A live session
+ * replaces the runtime light (it can only run on a ready runtime), so two green dots never compete.
+ */
 @Composable
 private fun StatusLights(onOpenSystem: () -> Unit) {
     val graph = LocalAppGraph.current
     val runtime by graph.sdk.runtime.state.collectAsStateWithLifecycle()
     val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
     val colors = Amphora.colors
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val live = session as? SessionState.Live
-        if (live != null || session is SessionState.Launching) {
-            val resumeDesc = stringResource(R.string.status_resume_session)
-            Column(
-                Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(enabled = live != null, onClickLabel = resumeDesc) { graph.launcher.resume() }
-                    .border(1.dp, colors.ok.copy(alpha = 0.25f), MaterialTheme.shapes.small)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                StatusDot(Tone.Ok, pulse = true, size = 6.dp)
-                Text(stringResource(R.string.status_session), style = Amphora.type.monoSmall, color = colors.ok)
-            }
+    val shape = MaterialTheme.shapes.small
+    val live = session as? SessionState.Live
+    if (live != null || session is SessionState.Launching) {
+        val resumeDesc = stringResource(R.string.status_resume_session)
+        RailBadge(
+            label = stringResource(R.string.pill_running),
+            tone = Tone.Ok,
+            pulse = true,
+            labelColor = colors.ok,
+            modifier = Modifier
+                .clip(shape)
+                .background(colors.ok.copy(alpha = 0.08f))
+                .border(1.dp, colors.ok.copy(alpha = 0.28f), shape)
+                .focusableClick(shape, enabled = live != null, onClickLabel = resumeDesc) {
+                    graph.launcher.resume()
+                },
+        )
+        return
+    }
+    val (tone, label) =
+        when (runtime) {
+            is RuntimeState.Ready -> Tone.Ok to stringResource(R.string.status_runtime_ready)
+            is RuntimeState.Working -> Tone.Accent to stringResource(R.string.status_runtime_installing)
+            is RuntimeState.Failed -> Tone.Danger to stringResource(R.string.status_runtime_error)
+            is RuntimeState.Missing -> Tone.Warn to stringResource(R.string.status_runtime_missing)
+            RuntimeState.Checking -> Tone.Neutral to "…"
         }
-        val (tone, label) =
-            when (runtime) {
-                is RuntimeState.Ready -> Tone.Ok to stringResource(R.string.status_runtime_ready)
-                is RuntimeState.Working -> Tone.Accent to stringResource(R.string.status_runtime_installing)
-                is RuntimeState.Failed -> Tone.Danger to stringResource(R.string.status_runtime_error)
-                is RuntimeState.Missing -> Tone.Warn to stringResource(R.string.status_runtime_missing)
-                RuntimeState.Checking -> Tone.Neutral to "…"
-            }
-        val systemLabel = stringResource(R.string.tab_system)
-        Column(
-            Modifier
-                .clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button, onClickLabel = systemLabel, onClick = onOpenSystem)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            StatusDot(tone, pulse = runtime is RuntimeState.Working, size = 6.dp)
-            Text(label, style = Amphora.type.overline, color = colors.textFaint)
-        }
+    val description = stringResource(R.string.status_runtime) + " · " + label
+    RailBadge(
+        label = label,
+        tone = tone,
+        pulse = runtime is RuntimeState.Working,
+        labelColor = if (tone == Tone.Ok || tone == Tone.Neutral) colors.textMuted else colors.of(tone),
+        modifier = Modifier
+            .clip(shape)
+            .focusableClick(shape, onClickLabel = stringResource(R.string.tab_system), onClick = onOpenSystem)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+    )
+}
+
+@Composable
+private fun RailBadge(label: String, tone: Tone, pulse: Boolean, labelColor: Color, modifier: Modifier) {
+    Row(
+        modifier.widthIn(min = 56.dp, max = 72.dp).padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        StatusDot(tone, pulse = pulse, size = 6.dp)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -609,7 +639,6 @@ private class ToneVisuals(message: Message) : SnackbarVisuals {
 @Composable
 private fun MessageBar(text: String, tone: Message.Tone, actionLabel: String? = null, onAction: () -> Unit = {}) {
     val colors = Amphora.colors
-    val view = LocalView.current
     val accent =
         when (tone) {
             Message.Tone.Info -> colors.info
@@ -621,6 +650,7 @@ private fun MessageBar(text: String, tone: Message.Tone, actionLabel: String? = 
         Modifier
             .padding(horizontal = 16.dp)
             .widthIn(max = 580.dp)
+            .shadow(18.dp, MaterialTheme.shapes.medium, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(MaterialTheme.shapes.medium)
             .background(colors.surfaceRaised)
             .border(1.dp, colors.hairlineStrong, MaterialTheme.shapes.medium)
@@ -636,21 +666,8 @@ private fun MessageBar(text: String, tone: Message.Tone, actionLabel: String? = 
             modifier = Modifier.weight(1f, fill = false),
         )
         if (actionLabel != null) {
-            Spacer(Modifier.width(14.dp))
-            Text(
-                actionLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.accent,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .background(colors.accentSoft)
-                    .border(1.dp, colors.accent.copy(alpha = 0.35f), MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button) {
-                        AmphoraHaptics.tick(view)
-                        onAction()
-                    }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
+            Spacer(Modifier.width(12.dp))
+            AmphoraButton(actionLabel, onAction, kind = ButtonKind.Secondary, size = ButtonSize.Compact)
         }
     }
 }

@@ -52,6 +52,20 @@ class PluginArtworkCache(
     }
 
     /**
+     * Memory then disk only, never plugin IPC and never recording a miss: for surfaces outside a
+     * catalog (the game library) that show a store cover only when one was already fetched, without
+     * suppressing the catalog's own fetch afterwards.
+     */
+    suspend fun peekOrDisk(pluginId: String, sourceGameId: String): ImageBitmap? {
+        peek(pluginId, sourceGameId)?.let { return it }
+        val now = nowMs()
+        val bytes = withContext(Dispatchers.IO) { readFromDisk(pluginId, sourceGameId, now) } ?: return null
+        val decoded = withContext(Dispatchers.IO) { decoder(bytes) } ?: return null
+        synchronized(memoryLock) { memory.put(cacheKey(pluginId, sourceGameId), MemoryEntry(decoded, now)) }
+        return decoded
+    }
+
+    /**
      * Resolves artwork for ([pluginId], [sourceGameId]): memory -> disk -> [fetchBytes].
      */
     suspend fun getOrLoad(pluginId: String, sourceGameId: String, fetchBytes: suspend () -> ByteArray?): ImageBitmap? {

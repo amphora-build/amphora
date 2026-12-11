@@ -121,13 +121,12 @@ fun LicensesScreen(onBack: () -> Unit) {
     val colors = Amphora.colors
     Screen(
         title = stringResource(R.string.licenses_title),
-        overline = "Licenses",
         subtitle = stringResource(R.string.licenses_subtitle),
         onBack = onBack,
     ) {
         item(key = "lgpl-note") {
             Panel(Modifier.fillMaxWidth()) {
-                SectionHeader(stringResource(R.string.licenses_section_source), tag = "Source")
+                SectionHeader(stringResource(R.string.licenses_section_source))
                 Text(
                     stringResource(R.string.licenses_source_offer),
                     style = MaterialTheme.typography.bodySmall,
@@ -138,14 +137,12 @@ fun LicensesScreen(onBack: () -> Unit) {
         item(key = "runtime") {
             LicenseGroupPanel(
                 title = stringResource(R.string.licenses_section_runtime),
-                tag = "Runtime",
                 items = RUNTIME_LICENSES,
             )
         }
         item(key = "app") {
             LicenseGroupPanel(
                 title = stringResource(R.string.licenses_section_app),
-                tag = "Android",
                 items = APP_LICENSES,
             )
         }
@@ -153,10 +150,10 @@ fun LicensesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun LicenseGroupPanel(title: String, tag: String, items: List<LicenseNotice>) {
+private fun LicenseGroupPanel(title: String, items: List<LicenseNotice>) {
     val colors = Amphora.colors
     Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(title, tag = tag)
+        SectionHeader(title)
         items.forEachIndexed { index, item ->
             if (index > 0) Hairline(Modifier.padding(vertical = 10.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -41,7 +41,19 @@ data class LibraryUi(
     val heroPrefix: PrefixInfo? = null,
     /** Non-null when this device's GPU/ABI is unsupported (e.g. Mali, non-Adreno). */
     val unsupported: Support.Unsupported? = null,
+    /** The title filter typed into the library search field. */
+    val query: String = "",
 ) {
+    /** A title filter is active: the grid shows every match and the Hero steps aside. */
+    val searching: Boolean get() = query.isNotBlank()
+
+    /** Every game whose title contains the query, in the user's chosen order. */
+    val matches: List<Game>
+        get() {
+            val needle = query.trim()
+            return sorted(games.orEmpty().filter { it.title.contains(needle, ignoreCase = true) })
+        }
+
     val ready: Boolean get() = runtime is RuntimeState.Ready
 
     /** Launching is possible: runtime ready and no session in the way. */
@@ -63,17 +75,18 @@ data class LibraryUi(
         get() {
             val list = games ?: return emptyList()
             val h = hero ?: return emptyList()
-            val others = list.filterNot { it.id == h.id }
-            return when (sort) {
-                LibrarySort.Recent -> others
-                LibrarySort.Name -> others.sortedWith(compareBy { it.title.lowercase() })
-                LibrarySort.Playtime -> others.sortedWith(
-                    compareByDescending<Game> { it.playSeconds }
-                        .thenByDescending { it.lastPlayedAt ?: 0L }
-                        .thenBy { it.title.lowercase() },
-                )
-            }
+            return sorted(list.filterNot { it.id == h.id })
         }
+
+    private fun sorted(list: List<Game>): List<Game> = when (sort) {
+        LibrarySort.Recent -> list
+        LibrarySort.Name -> list.sortedWith(compareBy { it.title.lowercase() })
+        LibrarySort.Playtime -> list.sortedWith(
+            compareByDescending<Game> { it.playSeconds }
+                .thenByDescending { it.lastPlayedAt ?: 0L }
+                .thenBy { it.title.lowercase() },
+        )
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -81,6 +94,7 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
     private val sdk = graph.sdk
     private val dismissed = MutableStateFlow<String?>(null)
     private val sort = MutableStateFlow(LibrarySort.Recent)
+    private val query = MutableStateFlow("")
     private val unsupported = MutableStateFlow<Support.Unsupported?>(null)
 
     init {
@@ -149,8 +163,9 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
             heroSettings,
             heroPrefix,
             unsupported,
-        ) { base, settings, prefix, unsupportedDevice ->
-            base.copy(heroSettings = settings, heroPrefix = prefix, unsupported = unsupportedDevice)
+            query,
+        ) { base, settings, prefix, unsupportedDevice, filter ->
+            base.copy(heroSettings = settings, heroPrefix = prefix, unsupported = unsupportedDevice, query = filter)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
@@ -173,6 +188,10 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setSort(mode: LibrarySort) {
         sort.value = mode
+    }
+
+    fun setQuery(text: String) {
+        query.value = text
     }
 
     /** On resume: an archive may have been pushed with adb meanwhile. */

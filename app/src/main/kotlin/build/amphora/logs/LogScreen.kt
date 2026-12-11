@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
@@ -42,6 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +56,8 @@ import build.amphora.R
 import build.amphora.shell.FixedScreen
 import build.amphora.shell.rememberCopier
 import build.amphora.ui.components.AmphoraButton
+import build.amphora.ui.components.AmphoraMenu
+import build.amphora.ui.components.AmphoraMenuItem
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Chip
@@ -58,6 +65,7 @@ import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import java.time.format.DateTimeFormatter
@@ -65,8 +73,8 @@ import java.time.format.DateTimeFormatter
 /** Which lines the viewer shows. */
 private enum class Filter(@get:StringRes val labelRes: Int, val accepts: (LineKind) -> Boolean) {
     All(R.string.log_filter_all, { true }),
-    Errors(R.string.log_filter_errors, { it == LineKind.Error }),
     Warnings(R.string.log_filter_warnings, { it == LineKind.Error || it == LineKind.Warning }),
+    Errors(R.string.log_filter_errors, { it == LineKind.Error }),
     Amphora(R.string.log_filter_amphora, { it == LineKind.Amphora }),
 }
 
@@ -107,12 +115,6 @@ fun LogScreen(id: String, onBack: () -> Unit) {
     FixedScreen(
         title = displayTitle,
         overline = stringResource(R.string.log_overline),
-        subtitle =
-        listOfNotNull(
-            name.startedAt?.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
-            text?.let { Formats.bytes(it.bytes.coerceAtLeast(0)) },
-            linesCount,
-        ).joinToString("  ·  "),
         onBack = onBack,
         actions = {
             if (live) {
@@ -123,21 +125,36 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                     tint = if (follow) Amphora.colors.ok else Amphora.colors.textMuted,
                 )
             }
-            IconAction(Icons.Outlined.Refresh, stringResource(R.string.btn_reload), model::reload)
-            AmphoraButton(
-                stringResource(R.string.btn_copy),
-                { copy(copyLabel, shown.joinToString("\n") { it.value }) },
-                kind = ButtonKind.Secondary,
-                size = ButtonSize.Compact,
-                icon = Icons.Outlined.ContentCopy,
-            )
-            AmphoraButton(
-                stringResource(R.string.log_btn_report),
-                { model.buildDiagnosticReport { copy(reportLabel, it) } },
-                kind = ButtonKind.Secondary,
-                size = ButtonSize.Compact,
-                icon = Icons.AutoMirrored.Outlined.Assignment,
-            )
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.game_more_actions), { menu = true })
+                AmphoraMenu(expanded = menu, onDismiss = { menu = false }) {
+                    AmphoraMenuItem(
+                        stringResource(R.string.log_menu_copy_visible),
+                        {
+                            menu = false
+                            copy(copyLabel, shown.joinToString("\n") { it.value })
+                        },
+                        icon = Icons.Outlined.ContentCopy,
+                    )
+                    AmphoraMenuItem(
+                        stringResource(R.string.log_btn_report),
+                        {
+                            menu = false
+                            model.buildDiagnosticReport { copy(reportLabel, it) }
+                        },
+                        icon = Icons.AutoMirrored.Outlined.Assignment,
+                    )
+                    AmphoraMenuItem(
+                        stringResource(R.string.btn_reload),
+                        {
+                            menu = false
+                            model.reload()
+                        },
+                        icon = Icons.Outlined.Refresh,
+                    )
+                }
+            }
             AmphoraButton(
                 stringResource(R.string.btn_share),
                 {
@@ -171,7 +188,7 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                         },
                     )
                 },
-                kind = ButtonKind.Secondary,
+                kind = ButtonKind.Primary,
                 size = ButtonSize.Compact,
                 icon = Icons.Outlined.Share,
                 enabled = !exporting,
@@ -190,6 +207,18 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                 Chip(label, selected = option == filter, onClick = { filter = option })
             }
             Spacer(Modifier.weight(1f))
+            Text(
+                listOfNotNull(
+                    name.startedAt?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")),
+                    text?.let { Formats.bytes(it.bytes.coerceAtLeast(0)) },
+                    linesCount,
+                ).joinToString("  ·  "),
+                style = Amphora.type.monoSmall,
+                color = Amphora.colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             if (live) {
                 StatusPill(
                     stringResource(if (follow) R.string.pill_following else R.string.pill_live),
@@ -239,7 +268,7 @@ private fun Terminal(
                 SelectionContainer {
                     LazyColumn(
                         state = list,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().verticalScrollEdgeFade(list, 28.dp),
                         contentPadding = PaddingValues(vertical = 10.dp),
                     ) {
                         if (truncated) {
@@ -260,12 +289,27 @@ private fun Terminal(
                                     color = colors.textFaint.copy(alpha = 0.6f),
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Text(
-                                    line,
-                                    style = Amphora.type.monoSmall,
-                                    color = lineColor(LineKind.of(line)),
-                                    modifier = Modifier.weight(1f),
-                                )
+                                val kind = LineKind.of(line)
+                                val tag = "amphora:"
+                                if (kind == LineKind.Amphora && line.startsWith(tag)) {
+                                    // Only the SDK's tag is lit; the message itself reads as plain text.
+                                    Text(
+                                        buildAnnotatedString {
+                                            withStyle(SpanStyle(color = colors.accent)) { append(tag) }
+                                            append(line.substring(tag.length))
+                                        },
+                                        style = Amphora.type.monoSmall,
+                                        color = colors.text.copy(alpha = 0.86f),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Text(
+                                        line,
+                                        style = Amphora.type.monoSmall,
+                                        color = lineColor(kind),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }

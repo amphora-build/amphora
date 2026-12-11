@@ -1,14 +1,18 @@
 package build.amphora.logs
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,9 +41,22 @@ import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private val stamp = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+private val timeOnly = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val dayStamp = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+@Composable
+private fun dayLabel(day: LocalDate?): String {
+    val today = LocalDate.now()
+    return when (day) {
+        null -> stringResource(R.string.logs_group_undated)
+        today -> stringResource(R.string.logs_group_today)
+        today.minusDays(1) -> stringResource(R.string.logs_group_yesterday)
+        else -> day.format(dayStamp)
+    }
+}
 
 @Composable
 fun LogsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
@@ -56,14 +73,13 @@ fun LogsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 
     Screen(
         title = stringResource(R.string.logs_title),
-        overline = "Logs",
         subtitle = stringResource(R.string.logs_subtitle),
         onBack = onBack,
         actions = {
             AmphoraButton(
                 stringResource(R.string.btn_clear),
                 { confirmClear = true },
-                kind = ButtonKind.Danger,
+                kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
                 icon = Icons.Outlined.DeleteSweep,
                 enabled = !logs.isNullOrEmpty(),
@@ -71,32 +87,54 @@ fun LogsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         },
     ) {
         val list = logs ?: return@Screen
-        item(key = "list") {
-            Panel(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)) {
-                if (list.isEmpty()) {
+        if (list.isEmpty()) {
+            item(key = "empty") {
+                Panel(Modifier.fillMaxWidth()) {
                     EmptyState(
                         Icons.AutoMirrored.Outlined.Article,
                         stringResource(R.string.logs_empty_title),
                         detail = stringResource(R.string.logs_empty_detail),
                     )
                 }
-                list.forEachIndexed { index, log ->
-                    if (index > 0) Hairline()
-                    val name = SessionName.parse(log.id)
-                    ListRow(
-                        title = name.displayTitle(games),
-                        detail = listOfNotNull(
-                            name.startedAt?.format(stamp),
-                            Formats.bytes(log.bytes),
-                        ).joinToString("  ·  "),
-                        detailMono = true,
-                        leading = { IconTile(Icons.AutoMirrored.Outlined.Article) },
-                        trailing = {
-                            if (log.id == liveId) StatusPill(stringResource(R.string.pill_live), Tone.Ok, pulse = true)
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Amphora.colors.textFaint)
-                        },
-                        onClick = { onOpen(log.id) },
+            }
+        }
+        // One panel per day, newest first, so a week of sessions scans by date instead of by row.
+        val days = list.groupBy { SessionName.parse(it.id).startedAt?.toLocalDate() }
+        days.forEach { (day, dayLogs) ->
+            item(key = "day:$day") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        dayLabel(day),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Amphora.colors.textMuted,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
+                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+                        dayLogs.forEachIndexed { index, log ->
+                            if (index > 0) Hairline()
+                            val name = SessionName.parse(log.id)
+                            ListRow(
+                                title = name.displayTitle(games),
+                                detail = listOfNotNull(
+                                    name.startedAt?.format(timeOnly),
+                                    Formats.bytes(log.bytes),
+                                ).joinToString("  ·  "),
+                                detailMono = true,
+                                leading = { IconTile(Icons.AutoMirrored.Outlined.Article) },
+                                trailing = {
+                                    if (log.id == liveId) {
+                                        StatusPill(stringResource(R.string.pill_live), Tone.Ok, pulse = true)
+                                    }
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        null,
+                                        tint = Amphora.colors.textFaint,
+                                    )
+                                },
+                                onClick = { onOpen(log.id) },
+                            )
+                        }
+                    }
                 }
             }
         }

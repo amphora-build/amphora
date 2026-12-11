@@ -3,7 +3,6 @@ package build.amphora.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.sdk.settings.Availability
@@ -60,8 +59,10 @@ import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.TextInput
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.overlineCase
 
 /**
  * Right-side setting inspector drawer backed by the shared swipeable [AmphoraSideSheet],
@@ -116,7 +117,7 @@ private fun ColumnScope.InspectorContent(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(
-                if (showId) "${spec.group.tag} · ${spec.id}".uppercase() else spec.group.tag.uppercase(),
+                if (showId) "${spec.group.tag} · ${spec.id}".overlineCase() else spec.group.tag.overlineCase(),
                 style = Amphora.type.overline,
                 color = colors.textFaint,
             )
@@ -247,92 +248,39 @@ private fun ChoiceEditor(
 ) {
     val androidContext = LocalContext.current
     val recommendedKey = context.recommendedValue(item)
-    val compactTiles = type.options.size >= 4 && type.options.all { it.detail(androidContext) == null }
-    if (compactTiles) {
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            type.options.forEach { option ->
-                val isRecommended = option.key == recommendedKey
-                val inherited = option.key == context.inherited(item)
-                OptionTile(
-                    label = option.label(androidContext),
-                    selected = option.key == item.value,
-                    enabled = option.available,
-                    inherited = inherited,
-                    recommended = isRecommended,
-                    onClick = { onSet(option.key) },
-                )
+    // One option language: radio rows. Many short options pair up two per row to save height.
+    val columns = if (type.options.size >= 4 && type.options.all { it.detail(androidContext) == null }) 2 else 1
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        type.options.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { option ->
+                    val isRecommended = option.key == recommendedKey
+                    OptionRow(
+                        label = option.label(androidContext),
+                        detail = option.detail(androidContext),
+                        selected = option.key == item.value,
+                        enabled = option.available,
+                        marker =
+                        when {
+                            !option.available -> stringResource(R.string.editor_marker_unavailable)
+                            isRecommended -> stringResource(R.string.editor_marker_recommended)
+                            option.key == context.inherited(item) ->
+                                stringResource(
+                                    if (context is SettingsContext.ForGame) {
+                                        R.string.editor_marker_inherited
+                                    } else {
+                                        R.string.editor_marker_default
+                                    },
+                                )
+                            else -> null
+                        },
+                        markerTone = if (isRecommended) Tone.Ok else Tone.Neutral,
+                        onClick = { onSet(option.key) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            type.options.forEach { option ->
-                val isRecommended = option.key == recommendedKey
-                OptionRow(
-                    label = option.label(androidContext),
-                    detail = option.detail(androidContext),
-                    selected = option.key == item.value,
-                    enabled = option.available,
-                    marker =
-                    when {
-                        !option.available -> stringResource(R.string.editor_marker_unavailable)
-                        isRecommended -> stringResource(R.string.editor_marker_recommended)
-                        option.key == context.inherited(item) ->
-                            stringResource(
-                                if (context is SettingsContext.ForGame) {
-                                    R.string.editor_marker_inherited
-                                } else {
-                                    R.string.editor_marker_default
-                                },
-                            )
-                        else -> null
-                    },
-                    markerTone = if (isRecommended) Tone.Ok else Tone.Neutral,
-                    onClick = { onSet(option.key) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OptionTile(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    inherited: Boolean,
-    recommended: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = Amphora.colors
-    val view = LocalView.current
-    val shape = MaterialTheme.shapes.small
-    Row(
-        Modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(shape)
-            .background(if (selected) colors.accentSoft else colors.surfaceSunken)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.hairline, shape)
-            .clickable(enabled = enabled && !selected, role = Role.RadioButton) {
-                AmphoraHaptics.tick(view)
-                onClick()
-            }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.accent else colors.text,
-        )
-        if (recommended) {
-            Tag(stringResource(R.string.editor_marker_recommended), tone = Tone.Ok)
-        } else if (inherited) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) colors.accent else colors.textFaint))
         }
     }
 }
@@ -344,29 +292,42 @@ private fun OptionRow(
     selected: Boolean,
     enabled: Boolean,
     marker: String?,
-    markerTone: Tone = Tone.Neutral,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    markerTone: Tone = Tone.Neutral,
 ) {
     val colors = Amphora.colors
+    val view = LocalView.current
     val shape = MaterialTheme.shapes.medium
     Row(
-        Modifier
-            .fillMaxWidth()
+        modifier
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
             .background(if (selected) colors.accentSoft else colors.surfaceSunken)
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline, shape)
-            .clickable(enabled = enabled && !selected, role = Role.RadioButton, onClick = onClick)
+            .focusableClick(shape, enabled = enabled && !selected, role = Role.RadioButton) {
+                AmphoraHaptics.tick(view)
+                onClick()
+            }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Radio(selected)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.text)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (selected) colors.accent else colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
         }
-        if (marker != null) Tag(marker, tone = markerTone)
+        if (marker != null) {
+            Spacer(Modifier.width(8.dp))
+            Tag(marker, tone = markerTone)
+        }
     }
 }
 
@@ -455,7 +416,7 @@ private fun Layers(item: ResolvedSetting, context: SettingsContext) {
                 add(Triple(stringResource(R.string.editor_layer_game), item.gameValue, item.source == ValueSource.Game))
             }
         }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = MaterialTheme.shapes.small
     Column(
         Modifier
             .fillMaxWidth()

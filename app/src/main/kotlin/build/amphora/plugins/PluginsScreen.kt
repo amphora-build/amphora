@@ -1,13 +1,16 @@
 package build.amphora.plugins
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
@@ -22,7 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -33,23 +38,22 @@ import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
-import build.amphora.shell.AmphoraDialog
 import build.amphora.shell.Screen
 import build.amphora.ui.components.AmphoraButton
+import build.amphora.ui.components.AmphoraDialog
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.Hairline
-import build.amphora.ui.components.IconTile
+import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.KeyValueRow
 import build.amphora.ui.components.ListRow
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
-import build.amphora.ui.components.StatusPill
-import build.amphora.ui.components.Tone
+import build.amphora.ui.components.Tag
 import build.amphora.ui.theme.Amphora
 
 /**
@@ -71,7 +75,6 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
 
     Screen(
         title = stringResource(R.string.plugins_title),
-        overline = "Sources",
         subtitle = stringResource(R.string.plugins_subtitle),
         onBack = onBack,
         actions = {
@@ -91,7 +94,6 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                     SectionHeader(
                         stringResource(R.string.plugins_section_installs),
                         RowInset,
-                        tag = "Installs",
                     )
                     ui.installs.forEachIndexed { index, install ->
                         if (index > 0) Hairline()
@@ -107,39 +109,54 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                 }
             }
         }
-        item(key = "plugins") {
-            Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
-                SectionHeader(stringResource(R.string.plugins_section_installed), RowInset, tag = "Plugins")
-                when {
-                    ui.plugins.isEmpty() && ui.refreshing -> ProgressTrack(null, ticks = false, height = 4.dp)
-                    ui.plugins.isEmpty() ->
+        if (ui.plugins.isEmpty()) {
+            item(key = "plugins-empty") {
+                Panel(Modifier.fillMaxWidth()) {
+                    if (ui.refreshing) {
+                        ProgressTrack(null, ticks = false, height = 4.dp)
+                    } else {
                         EmptyState(
                             Icons.Outlined.Extension,
                             stringResource(R.string.plugins_empty_title),
                             detail = stringResource(R.string.plugins_empty_detail),
                         )
+                    }
                 }
-                ui.plugins.forEachIndexed { index, plugin ->
-                    if (index > 0) Hairline()
-                    PluginRow(
-                        plugin = plugin,
-                        games = ui.managedBy(plugin),
-                        onEnable = {
-                            if (plugin.trust == TrustStatus.SignatureChanged) {
-                                trusting = plugin.key
-                            } else {
-                                plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
-                            }
-                        },
-                        onDisable = {
-                            if (ui.managedBy(plugin) > 0) {
-                                disabling = plugin.key
-                            } else {
-                                model.disable(plugin, removeInstalledFiles = false)
-                            }
-                        },
-                        onBrowse = { onOpenCatalog(plugin.pluginId) },
-                    )
+            }
+        }
+        // Sources in use first (tap to browse), then the ones waiting to be trusted.
+        val (enabled, available) = ui.plugins.partition { it.trust == TrustStatus.Enabled }
+        val hueSlots = ui.plugins.map { it.packageName }.sorted()
+        listOf(
+            R.string.plugins_section_enabled to enabled,
+            R.string.plugins_section_available to available,
+        ).filter { it.second.isNotEmpty() }.forEach { (titleRes, group) ->
+            item(key = "plugins-$titleRes") {
+                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
+                    SectionHeader(stringResource(titleRes), RowInset) { Tag("${group.size}") }
+                    group.forEachIndexed { index, plugin ->
+                        if (index > 0) Hairline()
+                        PluginRow(
+                            plugin = plugin,
+                            hueSlot = hueSlots.indexOf(plugin.packageName),
+                            games = ui.managedBy(plugin),
+                            onEnable = {
+                                if (plugin.trust == TrustStatus.SignatureChanged) {
+                                    trusting = plugin.key
+                                } else {
+                                    plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
+                                }
+                            },
+                            onDisable = {
+                                if (ui.managedBy(plugin) > 0) {
+                                    disabling = plugin.key
+                                } else {
+                                    model.disable(plugin, removeInstalledFiles = false)
+                                }
+                            },
+                            onBrowse = { onOpenCatalog(plugin.pluginId) },
+                        )
+                    }
                 }
             }
         }
@@ -168,9 +185,14 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
 // Headers and details inside a tightly padded list panel line up with the rows' own padding.
 private val RowInset = Modifier.padding(horizontal = 10.dp)
 
+/**
+ * One plugin: the row itself browses an enabled source; an untrusted one offers Enable beside it.
+ * Identity (plugin id, certificate digest) and Disable wait behind "Details".
+ */
 @Composable
 private fun PluginRow(
     plugin: DiscoveredPlugin,
+    hueSlot: Int,
     games: Int,
     onEnable: () -> Unit,
     onDisable: () -> Unit,
@@ -178,57 +200,68 @@ private fun PluginRow(
 ) {
     val colors = Amphora.colors
     val enabled = plugin.trust == TrustStatus.Enabled
+    var showDetails by rememberSaveable(plugin.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         ListRow(
             plugin.displayName.ifBlank { plugin.packageName },
-            detail = plugin.packageName,
+            detail = listOfNotNull(
+                plugin.packageName,
+                games.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.plugins_games_installed, it, it) },
+            ).joinToString(" · "),
             detailMono = true,
-            leading = {
-                IconTile(
-                    if (enabled) Icons.Outlined.VerifiedUser else Icons.Outlined.Extension,
-                    tint = if (enabled) colors.ok else colors.textMuted,
-                )
-            },
+            leading = { PluginIcon(hueSlot, plugin.displayName.ifBlank { plugin.packageName }, enabled) },
             trailing = {
-                TrustPill(plugin.trust)
-                if (enabled) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        null,
-                        tint = colors.textFaint,
-                    )
+                when (plugin.trust) {
+                    TrustStatus.Enabled ->
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
+                    TrustStatus.Available, TrustStatus.SignatureChanged -> {
+                        if (plugin.trust == TrustStatus.SignatureChanged) TrustPill(plugin.trust)
+                        AmphoraButton(
+                            stringResource(R.string.btn_enable),
+                            onEnable,
+                            kind = if (plugin.trust ==
+                                TrustStatus.SignatureChanged
+                            ) {
+                                ButtonKind.Danger
+                            } else {
+                                ButtonKind.Secondary
+                            },
+                            size = ButtonSize.Compact,
+                            icon = Icons.Outlined.VerifiedUser,
+                        )
+                    }
+                    else -> TrustPill(plugin.trust)
                 }
             },
             onClick = if (enabled) onBrowse else null,
         )
-        Column(RowInset) {
-            KeyValueRow(stringResource(R.string.kv_plugin_id), plugin.pluginId.ifEmpty { "—" })
-            plugin.certSha256.forEach { cert -> KeyValueRow("SHA-256", certFingerprint(cert)) }
-            if (games > 0) {
-                KeyValueRow(
-                    stringResource(R.string.kv_plugin_games),
-                    pluralStringResource(R.plurals.plugins_games_installed, games, games),
-                    mono = false,
-                )
-            }
+        Column(Modifier.padding(start = 54.dp, end = 10.dp, bottom = 8.dp)) {
             trustDetail(plugin.trust)?.let {
-                Spacer(Modifier.height(4.dp))
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (plugin.trust == TrustStatus.SignatureChanged) colors.danger else colors.warn,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (plugin.trust) {
-                    TrustStatus.Enabled -> {
-                        AmphoraButton(
-                            stringResource(R.string.btn_browse),
-                            onBrowse,
-                            kind = ButtonKind.Primary,
-                            size = ButtonSize.Compact,
-                        )
+            InlineDisclosure(
+                stringResource(R.string.plugins_details_show),
+                expanded = showDetails,
+                onToggle = { showDetails = !showDetails },
+            ) {
+                Column(Modifier.padding(start = 6.dp).widthIn(max = 640.dp)) {
+                    val keyWidth = 88.dp
+                    KeyValueRow(stringResource(R.string.kv_package), plugin.packageName, labelWidth = keyWidth)
+                    KeyValueRow(
+                        stringResource(R.string.kv_plugin_id),
+                        plugin.pluginId.ifEmpty { "—" },
+                        labelWidth = keyWidth,
+                    )
+                    plugin.certSha256.forEach { cert ->
+                        KeyValueRow("SHA-256", certFingerprintLines(cert, 16).joinToString("\n"), labelWidth = keyWidth)
+                    }
+                    if (enabled) {
+                        Spacer(Modifier.height(8.dp))
                         AmphoraButton(
                             stringResource(R.string.btn_disable),
                             onDisable,
@@ -237,19 +270,36 @@ private fun PluginRow(
                             icon = Icons.Outlined.Block,
                         )
                     }
-                    TrustStatus.Available, TrustStatus.SignatureChanged ->
-                        AmphoraButton(
-                            stringResource(R.string.btn_enable),
-                            onEnable,
-                            kind = ButtonKind.Primary,
-                            size = ButtonSize.Compact,
-                            icon = Icons.Outlined.VerifiedUser,
-                        )
-                    else -> Unit
                 }
             }
-            Spacer(Modifier.height(10.dp))
         }
+    }
+}
+
+/**
+ * A monogram in a per-package hue ([hueSlot] is the package's place among installed plugins, so
+ * neighbours never share a color). Plugin APKs rarely ship a real launcher icon (the system
+ * substitutes the stock robot), so the hue is what tells two "Steam" sources apart.
+ */
+@Composable
+private fun PluginIcon(hueSlot: Int, title: String, enabled: Boolean) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.small
+    val hues = listOf(colors.accent, colors.info, colors.ok, colors.warn, colors.danger)
+    val hue = hues[hueSlot.coerceAtLeast(0) % hues.size].copy(alpha = if (enabled) 1f else 0.6f)
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(shape)
+            .background(hue.copy(alpha = 0.14f))
+            .border(1.dp, hue.copy(alpha = 0.35f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title.trim().firstOrNull()?.uppercase() ?: "?",
+            style = MaterialTheme.typography.titleMedium,
+            color = hue,
+        )
     }
 }
 
@@ -261,7 +311,6 @@ private fun TrustDialog(plugin: DiscoveredPlugin, onConfirm: (String) -> Unit, o
     val changed = plugin.trust == TrustStatus.SignatureChanged
     AmphoraDialog(
         title = stringResource(R.string.plugins_trust_title, plugin.displayName.ifBlank { plugin.packageName }),
-        overline = "Trust",
         onDismiss = onDismiss,
         actions = {
             AmphoraButton(stringResource(R.string.btn_cancel), onDismiss, kind = ButtonKind.Ghost)
@@ -354,36 +403,5 @@ private fun DisableDialog(
                 )
             }
         }
-    }
-}
-
-/** The System screen's entry into game sources: how many there are and what they are doing. */
-@Composable
-fun PluginsPanel(onOpen: () -> Unit) {
-    val graph = LocalAppGraph.current
-    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
-    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
-    val enabled = plugins.count { it.trust == TrustStatus.Enabled }
-    val running = installs.count { !it.isTerminal }
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.plugins_title), tag = "Sources") {
-            if (running > 0) {
-                StatusPill(stringResource(R.string.pill_installing), Tone.Accent, pulse = true)
-            } else if (enabled > 0) {
-                StatusPill(pluralStringResource(R.plurals.plugins_enabled_count, enabled, enabled), Tone.Ok)
-            }
-        }
-        Text(
-            stringResource(R.string.plugins_panel_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = Amphora.colors.textMuted,
-        )
-        Spacer(Modifier.height(14.dp))
-        AmphoraButton(
-            stringResource(R.string.btn_manage_sources),
-            onOpen,
-            kind = ButtonKind.Secondary,
-            icon = Icons.Outlined.Extension,
-        )
     }
 }

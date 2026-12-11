@@ -1,7 +1,5 @@
 package build.amphora.game
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -13,19 +11,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.sdk.session.LaunchPreview
@@ -33,7 +30,9 @@ import build.amphora.sdk.settings.Availability
 import build.amphora.sdk.settings.ConfigEntry
 import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.shell.shellQuote
+import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.IconAction
+import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
@@ -45,12 +44,31 @@ import build.amphora.ui.theme.Amphora
  * what the user changed that has no effect yet. Collapsed by default.
  */
 @Composable
-fun EffectiveConfigPanel(
-    title: String,
-    preview: LaunchPreview,
-    onCopy: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun configSection(title: String, state: PreviewState, onCopy: (String) -> Unit): DetailSection {
+    val label = stringResource(R.string.config_title)
+    return when (state) {
+        is PreviewState.Ready -> readyConfigSection(title, state.preview, onCopy)
+        PreviewState.Computing ->
+            DetailSection("config", label, "…", Icons.Outlined.Code) {
+                ProgressTrack(null, ticks = false, height = 4.dp)
+            }
+        PreviewState.NoRuntime -> {
+            val detail = stringResource(R.string.config_no_runtime)
+            DetailSection("config", label, detail, Icons.Outlined.Code) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.textMuted)
+            }
+        }
+        is PreviewState.Failed -> {
+            val detail = stringResource(R.string.config_failed, state.message)
+            DetailSection("config", label, detail, Icons.Outlined.ErrorOutline, iconTint = Amphora.colors.danger) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.danger)
+            }
+        }
+    }
+}
+
+@Composable
+private fun readyConfigSection(title: String, preview: LaunchPreview, onCopy: (String) -> Unit): DetailSection {
     val colors = Amphora.colors
     val config = preview.config
     val envSummary = pluralStringResource(R.plurals.config_summary_env, config.env.size, config.env.size)
@@ -59,17 +77,14 @@ fun EffectiveConfigPanel(
     } else {
         envSummary
     }
-    CollapsibleDetailPanel(
+    val copyDesc = stringResource(R.string.config_copy_desc)
+    return DetailSection(
+        key = "config",
         title = stringResource(R.string.config_title),
-        tag = "Effective config",
         summary = summary,
-        modifier = modifier,
-        headerTrailing = {
-            IconAction(
-                Icons.Outlined.ContentCopy,
-                stringResource(R.string.config_copy_desc),
-                { onCopy(describe(title, preview)) },
-            )
+        icon = Icons.Outlined.Code,
+        trailing = {
+            IconAction(Icons.Outlined.ContentCopy, copyDesc, { onCopy(describe(title, preview)) })
         },
     ) {
         Text(
@@ -78,12 +93,12 @@ fun EffectiveConfigPanel(
             color = colors.textMuted,
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         SectionLabel(stringResource(R.string.config_label_cmdline))
         Spacer(Modifier.height(8.dp))
         ArgvWell(preview.argv, preview.workingDir)
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         SectionLabel(stringResource(R.string.config_label_desktop))
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,7 +109,7 @@ fun EffectiveConfigPanel(
             config.steamAppId?.let { Tag("appid=$it", tone = Tone.Info) }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         SectionLabel(stringResource(R.string.config_label_env, config.env.size))
         Spacer(Modifier.height(4.dp))
         config.env.forEach { EntryRow(it) }
@@ -152,50 +167,23 @@ fun EffectiveConfigPanel(
     }
 }
 
+/** The command as a shell would show it: working directory, then `$ exe` and its arguments. */
 @Composable
 private fun ArgvWell(argv: List<String>, workingDir: String) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.small
-    SelectionContainer {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.surfaceSunken)
-                .border(1.dp, colors.hairline, shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = colors.textFaint)) { append("cwd ") }
-                    append(workingDir)
-                },
-                style = Amphora.type.monoSmall,
-                color = colors.textMuted,
-            )
-            argv.forEachIndexed { index, arg ->
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = colors.textFaint)) { append("[$index] ".padStart(5)) }
-                        append(arg)
-                    },
-                    style = Amphora.type.monoSmall,
-                    color = if (index == 0) colors.accent else colors.text,
-                )
-            }
-        }
+    val lines = remember(argv, workingDir) {
+        listOf("cwd $workingDir") + argv.mapIndexed { index, arg -> if (index == 0) "$ $arg" else "    $arg" }
     }
+    CodeWell(lines, colorize = false, wrap = true)
 }
 
 @Composable
 private fun EntryRow(entry: ConfigEntry, separator: String = "=", struck: Boolean = false) {
     val colors = Amphora.colors
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 entry.name + separator,
-                style = Amphora.type.mono,
+                style = Amphora.type.monoSmall,
                 color = if (struck) colors.textFaint else colors.text,
                 modifier = Modifier.weight(1f),
             )

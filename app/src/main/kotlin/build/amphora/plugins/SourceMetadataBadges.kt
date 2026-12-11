@@ -1,10 +1,8 @@
 package build.amphora.plugins
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
+import build.amphora.ui.components.CoverBadge
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.theme.Amphora
@@ -29,11 +28,7 @@ internal fun CompatCardBadge(compatTier: Int, modifier: Modifier = Modifier) {
             CompatTier.UNSUPPORTED -> R.string.compat_tier_unsupported_short to Tone.Warn
             else -> return
         }
-    Tag(
-        text = stringResource(labelRes),
-        tone = tone,
-        modifier = modifier.background(Amphora.colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(5.dp)),
-    )
+    CoverBadge(stringResource(labelRes), modifier = modifier, tone = tone)
 }
 
 /**

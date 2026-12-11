@@ -1,14 +1,9 @@
 package build.amphora.library
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Close
@@ -20,11 +15,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.amphora.LocalAppGraph
@@ -42,10 +35,9 @@ import build.amphora.shell.rememberNow
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.Callout
 import build.amphora.ui.components.IconAction
-import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
-import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
@@ -57,51 +49,24 @@ fun LiveSessionBanner(session: LiveSession, onResume: () -> Unit, onEnd: () -> U
     val colors = Amphora.colors
     val now by rememberNow()
     val ending = session.phase == SessionPhase.Ending
-    Panel(modifier.fillMaxWidth(), border = colors.ok.copy(alpha = 0.28f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(if (ending) Tone.Warn else Tone.Ok, pulse = true)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.session_banner_overline, stringResource(session.phase.labelRes)),
-                    style = Amphora.type.overline,
-                    color = if (ending) colors.warn else colors.ok,
-                )
-                Text(
-                    session.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    Callout(
+        title = session.title,
+        modifier = modifier,
+        tone = if (ending) Tone.Warn else Tone.Ok,
+        pulse = true,
+        overline = stringResource(session.phase.labelRes),
+        detail =
+        if (ending) {
+            stringResource(R.string.session_banner_ending_detail)
+        } else {
+            session.desktop?.let { stringResource(R.string.session_desktop_size, it) }
+                ?: stringResource(R.string.session_waiting_desktop)
+        },
+        detailMono = !ending,
+        trailing = {
             Text(Formats.clock((now - session.startedAt) / 1000), style = Amphora.type.monoLarge, color = colors.text)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            listOfNotNull(
-                session.desktop?.let {
-                    stringResource(R.string.session_desktop_size, it)
-                } ?: stringResource(R.string.session_waiting_desktop),
-                stringResource(
-                    if (ending) R.string.session_banner_ending_detail else R.string.session_banner_active_detail,
-                ),
-            ).joinToString("  ·  "),
-            style = Amphora.type.monoSmall,
-            color = colors.textFaint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 28.dp),
-        )
-        Spacer(Modifier.height(14.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AmphoraButton(
-                stringResource(R.string.session_btn_resume),
-                onResume,
-                kind = ButtonKind.Primary,
-                icon = Icons.Outlined.PlayArrow,
-                enabled = !ending,
-            )
+        },
+        actions = {
             AmphoraButton(
                 stringResource(if (ending) R.string.session_btn_ending else R.string.session_btn_end),
                 onEnd,
@@ -109,50 +74,36 @@ fun LiveSessionBanner(session: LiveSession, onResume: () -> Unit, onEnd: () -> U
                 icon = Icons.Outlined.PowerSettingsNew,
                 enabled = !ending,
             )
-        }
-    }
+            AmphoraButton(
+                stringResource(R.string.game_btn_resume),
+                onResume,
+                kind = ButtonKind.Primary,
+                icon = Icons.Outlined.PlayArrow,
+                enabled = !ending,
+            )
+        },
+    )
 }
 
 /** Between "launch" and the session process reporting in. */
 @Composable
 fun LaunchingBanner(title: String, step: LaunchStep, modifier: Modifier = Modifier) {
-    val colors = Amphora.colors
-    Panel(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(Tone.Accent, pulse = true)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.session_banner_overline, stringResource(step.labelRes)),
-                    style = Amphora.type.overline,
-                    color = colors.accent,
-                )
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    val hintRes =
+        when (step) {
+            LaunchStep.Template -> R.string.session_template_hint
+            LaunchStep.Prefix -> R.string.session_prefix_hint
+            LaunchStep.Mono -> R.string.session_mono_hint
+            LaunchStep.Shaders -> R.string.session_shaders_hint
+            else -> null
         }
-        val hintRes =
-            when (step) {
-                LaunchStep.Template -> R.string.session_template_hint
-                LaunchStep.Prefix -> R.string.session_prefix_hint
-                LaunchStep.Mono -> R.string.session_mono_hint
-                LaunchStep.Shaders -> R.string.session_shaders_hint
-                else -> null
-            }
-        if (hintRes != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(hintRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+    Callout(
+        title = title,
+        modifier = modifier,
+        tone = Tone.Accent,
+        pulse = true,
+        overline = stringResource(R.string.session_banner_overline, stringResource(step.labelRes)),
+        detail = hintRes?.let { stringResource(it) },
+    ) {
         ProgressTrack(null, ticks = false, height = 4.dp)
     }
 }
@@ -169,7 +120,6 @@ fun EndedSessionBanner(
     modifier: Modifier = Modifier,
     mono: MonoOffer? = null,
 ) {
-    val colors = Amphora.colors
     val graph = LocalAppGraph.current
     val now by rememberNow(periodMillis = 30_000)
     val problem = session.problem
@@ -224,33 +174,13 @@ fun EndedSessionBanner(
                     formatAgo(session.endedAt, now),
                 )
         }
-    Panel(
-        modifier.fillMaxWidth(),
-        border = if (failed) colors.danger.copy(alpha = 0.3f) else colors.hairline,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp,
-            end = 10.dp,
-            top = 12.dp,
-            bottom = 12.dp,
-        ),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(if (failed) Tone.Danger else Tone.Neutral)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(titleRes, session.title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    detailText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (failed) colors.danger else colors.textMuted,
-                )
-            }
+    Callout(
+        title = stringResource(titleRes, session.title),
+        modifier = modifier,
+        tone = if (failed) Tone.Danger else Tone.Neutral,
+        detail = detailText,
+        detailTone = if (failed) Tone.Danger else null,
+        trailing = {
             AmphoraButton(
                 stringResource(R.string.session_btn_log),
                 onOpenLog,
@@ -258,11 +188,11 @@ fun EndedSessionBanner(
                 size = ButtonSize.Compact,
                 icon = Icons.AutoMirrored.Outlined.Article,
             )
-            Spacer(Modifier.width(6.dp))
             IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
-        }
+        },
+    ) {
         if (problem == SessionProblem.MissingMono && mono?.size != null) {
-            MonoAction(mono, Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp))
+            MonoAction(mono)
         }
         if (matchedRedist != null && targetGame != null) {
             RedistAction(
@@ -270,7 +200,6 @@ fun EndedSessionBanner(
                 gameId = targetGame.id,
                 state = redistState,
                 onInstall = { graph.installRedist(targetGame, matchedRedist) },
-                modifier = Modifier.padding(start = 20.dp, top = 10.dp, end = 8.dp),
             )
         }
         val hintText =
@@ -295,12 +224,7 @@ fun EndedSessionBanner(
                 else -> null
             }
         if (hintText != null) {
-            Text(
-                hintText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-                modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 8.dp),
-            )
+            Text(hintText, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.textMuted)
         }
     }
 }

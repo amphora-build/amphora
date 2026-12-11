@@ -7,12 +7,12 @@
     <string name="tab_settings">Settings</string>
     <string name="tab_system">System</string>
     <string name="nav_back">Back</string>
-    <string name="status_session">Session</string>
     <string name="status_resume_session">Resume session</string>
-    <string name="status_runtime_ready" translatable="false">WINE</string>
-    <string name="status_runtime_installing">INST</string>
-    <string name="status_runtime_error">ERR</string>
-    <string name="status_runtime_missing">NONE</string>
+    <string name="status_runtime">Runtime</string>
+    <string name="status_runtime_ready">Ready</string>
+    <string name="status_runtime_installing">Installing</string>
+    <string name="status_runtime_error">Error</string>
+    <string name="status_runtime_missing">Missing</string>
 
     <!-- Common Actions & Messages -->
     <string name="btn_cancel">Cancel</string>
@@ -86,8 +86,6 @@
         <item quantity="other">Show all %1$d utilities</item>
     </plurals>
     <string name="library_utilities_toggle_collapse">Hide utilities</string>
-    <string name="library_readiness_overline">Setup</string>
-    <string name="library_readiness_title">Finish setup</string>
     <string name="library_readiness_storage_title">Storage access</string>
     <string name="library_readiness_storage_detail">Needed to browse and mount game folders as drive D:</string>
     <string name="library_readiness_notif_title">Session notifications</string>
@@ -100,19 +98,25 @@
     <string name="library_tools_ready">Ready to launch directly</string>
     <string name="library_tools_need_runtime">Available after runtime install</string>
     <string name="library_never_played">Never played</string>
-    <string name="library_source_local">Local</string>
     <string name="library_open_game">Open %1$s</string>
+    <plurals name="library_search_placeholder">
+        <item quantity="one">Search %1$d game…</item>
+        <item quantity="other">Search %1$d games…</item>
+    </plurals>
+    <string name="library_section_results">Results</string>
+    <string name="library_search_empty_title">No games match “%1$s”</string>
+    <string name="library_search_empty_detail">Try another word, or clear the search.</string>
+    <string name="library_add_local_detail">Pick an .exe from device storage</string>
+    <string name="library_add_source_detail">Browse and install</string>
     <string name="pill_running">Running</string>
     <string name="pill_live">Live</string>
     <string name="pill_following">Following</string>
 
     <!-- Session Banners -->
-    <string name="session_banner_overline">SESSION · %1$s</string>
+    <string name="session_banner_overline">Session · %1$s</string>
     <string name="session_waiting_desktop">Waiting for desktop</string>
     <string name="session_desktop_size">Desktop %1$s</string>
-    <string name="session_banner_active_detail">Active session</string>
     <string name="session_banner_ending_detail">Closing Wine session…</string>
-    <string name="session_btn_resume">Resume Session</string>
     <string name="session_btn_end">End Session</string>
     <string name="session_btn_ending">Ending…</string>
     <string name="session_template_hint">First launch on this runtime: Wine is initializing the base Windows environment (~30 seconds). Every game prefix copies from it afterwards with no wait.</string>
@@ -205,9 +209,6 @@
     <string name="game_panel_expand">Expand %1$s</string>
     <string name="game_panel_collapse">Collapse %1$s</string>
     <string name="prefix_summary_measuring">Measuring…</string>
-    <string name="game_arch_native">%1$s Native</string>
-    <string name="game_arch_fex">%1$s · FEX</string>
-    <string name="game_arch_no_fex">%1$s · No FEX</string>
     <string name="game_readout_playtime">Playtime</string>
     <string name="game_readout_last">Last played</string>
     <string name="game_readout_current">Current</string>
@@ -252,7 +253,7 @@
     <string name="game_rename_title">Rename</string>
     <string name="game_rename_blank">Name cannot be empty</string>
     <string name="game_remove_dialog_title">Remove \"%1$s\"?</string>
-    <string name="game_remove_dialog_body">Playtime, settings, prefix, and C:\\users saves will be permanently deleted. Files in %1$s stay untouched and can be re-added anytime.</string>
+    <string name="game_remove_dialog_body">Playtime, settings, prefix, and C:\\users saves will be permanently deleted. Files in the game folder below stay untouched and can be re-added anytime.</string>
     <string name="prefix_reset_dialog_title">Rebuild Prefix?</string>
     <string name="prefix_reset_dialog_body">Resets the registry and any files installed or modified on drive C:. Saves in C:\\users and the game folder (D:) are preserved. Rebuilding from the template takes a couple of seconds on next launch.</string>
     <string name="prefix_delete_dialog_title">Delete Prefix &amp; Saves?</string>
@@ -288,9 +289,7 @@
     <string name="tag_available">Available</string>
 
     <!-- Runtime Panel -->
-    <string name="runtime_overline">Runtime</string>
     <string name="runtime_checking">Checking runtime</string>
-    <string name="runtime_overline_missing">Runtime · Not Installed</string>
     <string name="runtime_install_title">Install Wine Runtime</string>
     <string name="pill_sideload">Sideload</string>
     <string name="pill_missing">Missing</string>
@@ -306,13 +305,11 @@
     <string name="runtime_readout_downloaded">Downloaded</string>
     <string name="runtime_readout_extracted">Extracted</string>
     <string name="runtime_sideload_hint">Already have this archive on your computer? Push it to the directory below and return here (size must match; SHA-256 is still verified):</string>
-    <string name="runtime_overline_working">Runtime · Installing</string>
     <string name="runtime_phase_progress">%1$s…</string>
     <string name="runtime_readout_progress">Progress</string>
     <string name="runtime_readout_speed">Speed</string>
     <string name="runtime_readout_eta">Remaining</string>
     <string name="runtime_btn_pause">Pause</string>
-    <string name="runtime_overline_failed">Runtime · Install Failed</string>
     <string name="pill_failed">Failed</string>
     <string name="runtime_err_network_title">Download Interrupted</string>
     <string name="runtime_err_integrity_title">Verification Failed</string>
@@ -328,7 +325,7 @@
     <!-- Settings & Setting Editor -->
     <string name="settings_title">Settings</string>
     <string name="settings_game_title">Game Settings</string>
-    <string name="settings_overline_global">Settings · Global</string>
+    <string name="settings_overline_global">Global defaults</string>
     <string name="settings_overline_game">Game Settings</string>
     <string name="settings_subtitle_game">Applies only to this game; unchanged items inherit global settings.</string>
     <string name="settings_subtitle_global">Defaults for all games; individual games can override them.</string>
@@ -406,7 +403,7 @@
     <string name="log_overline">Log</string>
     <string name="log_filter_all">All</string>
     <string name="log_filter_errors">Errors</string>
-    <string name="log_filter_warnings">Warn+</string>
+    <string name="log_filter_warnings">Warnings &amp; errors</string>
     <string name="log_filter_amphora" translatable="false">amphora</string>
     <plurals name="log_lines_count">
         <item quantity="one">%d line</item>
@@ -431,7 +428,6 @@
 
     <!-- System -->
     <string name="system_title">System</string>
-    <string name="system_subtitle">Runtime, device, prefixes, logs, and language</string>
     <string name="system_uninstall_title">Uninstall Runtime?</string>
     <string name="system_uninstall_body">Deletes the installed Wine runtime and download cache (~%1$s). Games, settings, and saves are kept; prefixes link into the runtime and will rebuild on first launch after reinstalling.</string>
     <string name="btn_uninstall">Uninstall</string>
@@ -494,7 +490,6 @@
     <string name="prefix_owner_sep">, </string>
     <string name="system_section_storage">Storage Access</string>
     <string name="pill_granted">Granted</string>
-    <string name="pill_denied">Denied</string>
     <string name="system_storage_granted">Can read games from any directory and map game folders as drive D:</string>
     <string name="system_storage_denied">Adding games from arbitrary directories requires All Files Access — Wine reads and writes game folders directly, which Android\'s document picker cannot provide.</string>
     <string name="system_section_logs">Logs</string>
@@ -503,14 +498,12 @@
         <item quantity="one">%1$d log · %2$s · one per session, last 20 kept</item>
         <item quantity="other">%1$d logs · %2$s · one per session, last 20 kept</item>
     </plurals>
-    <string name="btn_view_logs">View Logs</string>
     <string name="system_section_language">Language</string>
     <string name="system_language_desc">Interface language for Amphora. Does not affect the in-game Windows Locale setting.</string>
     <string name="lang_follow_system">System</string>
     <string name="lang_english" translatable="false">English</string>
     <string name="lang_zh_cn" translatable="false">简体中文</string>
     <string name="system_section_about">About</string>
-    <string name="kv_version">Version</string>
     <string name="kv_package">Package</string>
     <string name="kv_data">Data</string>
     <string name="kv_engine">Engine</string>
@@ -529,7 +522,6 @@
     <string name="system_mono_title" translatable="false">Wine Mono %1$s</string>
     <string name="system_mono_detail">.NET Framework · XNA / FNA · %1$s download · %2$s installed</string>
     <string name="pill_installed">Installed</string>
-    <string name="pill_not_installed">Not installed</string>
     <string name="pill_installing">Installing</string>
     <string name="btn_install">Install</string>
     <string name="system_mono_remove_title">Remove Wine Mono?</string>
@@ -538,15 +530,11 @@
     <!-- Game sources (plugins, 17-PLUGIN-ARCHITECTURE) -->
     <string name="plugins_title">Game Sources</string>
     <string name="plugins_subtitle">Plugin apps that bring store catalogs and downloads. Sign-in happens inside each plugin; Amphora never sees your account.</string>
-    <string name="plugins_panel_desc">Install games from store or NAS plugins. Each plugin is a separate app you enable after checking its signing certificate.</string>
-    <string name="btn_manage_sources">Manage Sources</string>
     <string name="plugins_section_installs">Installs</string>
-    <string name="plugins_section_installed">Installed plugins</string>
     <string name="plugins_empty_title">No plugins installed</string>
     <string name="plugins_empty_detail">Install a game source plugin APK, then tap Refresh. Plugins stay disabled until you enable them here.</string>
     <string name="plugins_security_note">Only enable plugins whose developer you trust: the games they install run with Amphora\'s permissions. A plugin whose signing certificate changes is disabled until you confirm it again.</string>
     <string name="kv_plugin_id">Plugin ID</string>
-    <string name="kv_plugin_games">Games</string>
     <string name="kv_homepage">Homepage</string>
     <plurals name="plugins_games_installed">
         <item quantity="one">%1$d game installed</item>
@@ -568,7 +556,6 @@
     <string name="plugins_trust_invalid">Malformed plugin declaration: %1$s</string>
     <string name="btn_enable">Enable</string>
     <string name="btn_disable">Disable</string>
-    <string name="btn_browse">Browse</string>
     <string name="plugins_trust_title">Trust %1$s?</string>
     <string name="plugins_trust_body">Compare the certificate below with the one its developer publishes. Amphora pins it and checks it every time the plugin is used.</string>
     <string name="plugins_trust_cert">Signing certificate · SHA-256</string>
@@ -640,13 +627,13 @@
     <string name="catalog_readout_version">Version</string>
     <string name="catalog_variants">Variant</string>
     <string name="catalog_no_variants">The plugin offers no installable variant of this game.</string>
-    <string name="catalog_status_update">An update is available for the installed copy.</string>
-    <string name="catalog_status_current">Installed and up to date. Verify checks and repairs its files.</string>
+    <string name="catalog_status_update">Update available</string>
+    <string name="catalog_status_current">Up to date</string>
     <string name="btn_update">Update</string>
     <string name="game_uninstall_title">Uninstall</string>
     <string name="game_uninstall_detail">Installed from a game source: deletes the game files, the entry, playtime, settings, prefix, and C:\\users saves.</string>
     <string name="game_uninstall_dialog_title">Uninstall \"%1$s\"?</string>
-    <string name="game_uninstall_dialog_body">Everything in %1$s is deleted, with playtime, settings, prefix, and C:\\users saves. The game source can install it again.</string>
+    <string name="game_uninstall_dialog_body">Everything in the game folder below is deleted, with playtime, settings, prefix, and C:\\users saves. The game source can install it again.</string>
     <string name="msg_game_uninstalled">Uninstalled \"%1$s\"</string>
     <string name="game_source_title">Source &amp; Updates</string>
     <string name="game_source_branch">Branch</string>
@@ -657,7 +644,7 @@
     <string name="compat_tier_unsupported">ARM64 Unsupported</string>
     <string name="compat_tier_verified_short">ARM64 ✓</string>
     <string name="compat_tier_playable_short">Playable</string>
-    <string name="compat_tier_unsupported_short">ARM64 !</string>
+    <string name="compat_tier_unsupported_short">ARM64 ✕</string>
     <string name="controller_support_full">Full controller</string>
     <string name="controller_support_partial">Partial controller</string>
     <string name="controller_support_none">Mouse &amp; keyboard</string>
@@ -730,6 +717,7 @@
     </plurals>
     <string name="cloud_conflict_no_saves">No saves</string>
     <string name="cloud_conflict_files">Differing files: %1$s</string>
+    <string name="cloud_conflict_files_more">Differing files: %1$s (+%2$d)</string>
     <string name="cloud_conflict_backup_note">Choosing Cloud automatically backs up this device\'s saves first.</string>
     <string name="cloud_conflict_keep_local">Keep Local</string>
     <string name="cloud_conflict_keep_remote">Use Cloud</string>
@@ -756,4 +744,40 @@
     <string name="msg_cloud_busy_session">End the running session before syncing cloud saves</string>
     <string name="msg_cloud_offline">Cannot reach cloud saves while offline</string>
     <string name="msg_cloud_unsupported">Cloud saves are not available for this game</string>
+    <string name="game_source_updates">Updates</string>
+    <string name="game_warnings_title">Check before you launch</string>
+    <string name="game_section_danger">Danger Zone</string>
+    <string name="game_more_actions">More actions</string>
+    <string name="pill_syncing">Syncing</string>
+    <string name="pill_pending">Pending</string>
+    <string name="pill_synced">Synced</string>
+    <string name="settings_search_open">Search settings</string>
+    <string name="settings_search_close">Close search</string>
+    <string name="catalog_section_compat">Compatibility &amp; Input</string>
+    <string name="catalog_section_about">About</string>
+    <string name="plugins_details_show">Details</string>
+    <string name="btn_reinstall">Reinstall</string>
+    <string name="system_section_general">General</string>
+    <string name="system_sources_none">No sources enabled yet</string>
+    <string name="system_runtime_details">Components &amp; versions</string>
+    <string name="system_device_details">Hardware details</string>
+    <string name="system_about_details">Package &amp; data</string>
+    <string name="system_btn_uninstall_runtime">Uninstall Runtime</string>
+    <string name="log_menu_copy_visible">Copy visible lines</string>
+    <string name="logs_group_today">Today</string>
+    <string name="logs_group_yesterday">Yesterday</string>
+    <string name="logs_group_undated">Other</string>
+    <string name="plugins_section_enabled">In use</string>
+    <string name="plugins_section_available">Ready to enable</string>
+    <string name="readout_userdata">User data</string>
+    <string name="settings_filter_desc">Filter by group</string>
+    <plurals name="catalog_count">
+        <item quantity="one">%d game</item>
+        <item quantity="other">%d games</item>
+    </plurals>
+    <plurals name="catalog_count_more">
+        <item quantity="one">%d+ game</item>
+        <item quantity="other">%d+ games</item>
+    </plurals>
+    <string name="library_spec_arch">Arch</string>
 </resources>

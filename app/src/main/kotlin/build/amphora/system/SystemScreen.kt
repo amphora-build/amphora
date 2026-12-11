@@ -6,17 +6,26 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -35,7 +45,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.BuildConfig
 import build.amphora.LocalAppGraph
 import build.amphora.R
-import build.amphora.plugins.PluginsPanel
+import build.amphora.plugin.host.TrustStatus
 import build.amphora.runtime.RuntimePanel
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AppLanguage
@@ -58,8 +68,12 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.IconAction
+import build.amphora.ui.components.IconTile
+import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.KeyValueRow
 import build.amphora.ui.components.ListRow
+import build.amphora.ui.components.MasonryColumns
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
@@ -67,7 +81,6 @@ import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.StatusPill
-import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
@@ -90,11 +103,7 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
     }
     val idle = session is SessionState.Idle && !ui.busy
 
-    Screen(
-        title = stringResource(R.string.system_title),
-        overline = "System",
-        subtitle = stringResource(R.string.system_subtitle),
-    ) { layout ->
+    Screen(title = stringResource(R.string.system_title)) { layout ->
         val runtimePanel: @Composable () -> Unit = {
             when (val state = runtime) {
                 is RuntimeState.Ready ->
@@ -116,44 +125,38 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
                 AddonsPanel(artifact, mono, idle, model::installMono) { confirm = Danger.RemoveMono }
             }
         }
+        val generalPanel: @Composable () -> Unit = {
+            GeneralPanel(
+                storageGranted = ui.storageAccess,
+                logs = ui.logs,
+                recipeId = model.recipe.id,
+                dataDir = model.dataDir.path,
+                onOpenSources = onOpenSources,
+                onOpenLogs = onOpenLogs,
+                onOpenLicenses = onOpenLicenses,
+            )
+        }
+        val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
         val prefixPanel: @Composable () -> Unit = {
             PrefixPanel(ui.prefixes, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
         }
-        val logsPanel: @Composable () -> Unit = { LogsPanel(ui.logs, onOpenLogs) { confirm = Danger.ClearLogs } }
-        val sourcesPanel: @Composable () -> Unit = { PluginsPanel(onOpenSources) }
-        val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
-        val storagePanel: @Composable () -> Unit = { StoragePanel(ui.storageAccess) }
-        val languagePanel: @Composable () -> Unit = { LanguagePanel() }
-        val aboutPanel: @Composable () -> Unit = { AboutPanel(model.recipe.id, model.dataDir.path, onOpenLicenses) }
 
         if (layout.wide) {
             item(key = "columns") {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        runtimePanel()
-                        addonsPanel()
-                        sourcesPanel()
-                        logsPanel()
-                        languagePanel()
-                        aboutPanel()
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        devicePanel()
-                        storagePanel()
-                        prefixPanel()
-                    }
+                MasonryColumns {
+                    runtimePanel()
+                    devicePanel()
+                    prefixPanel()
+                    addonsPanel()
+                    generalPanel()
                 }
             }
         } else {
             item(key = "runtime") { runtimePanel() }
-            if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
-            item(key = "sources") { sourcesPanel() }
-            item(key = "storage") { storagePanel() }
-            item(key = "logs") { logsPanel() }
-            item(key = "language") { languagePanel() }
-            item(key = "about") { aboutPanel() }
+            if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
+            item(key = "general") { generalPanel() }
         }
     }
 
@@ -188,15 +191,6 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
                 onConfirm = model::removeMono,
                 onDismiss = { confirm = null },
             )
-        Danger.ClearLogs ->
-            ConfirmDialog(
-                title = stringResource(R.string.logs_clear_dialog_title),
-                message = stringResource(R.string.logs_clear_dialog_body),
-                confirmLabel = stringResource(R.string.btn_clear),
-                danger = true,
-                onConfirm = model::clearLogs,
-                onDismiss = { confirm = null },
-            )
         null -> Unit
     }
 }
@@ -226,9 +220,9 @@ private fun formatDeviceTitle(manufacturer: String, model: String): String {
     return "$displayMaker $cleanModel"
 }
 
-private enum class Danger { Uninstall, ResetPrefix, RemoveMono, ClearLogs }
+private enum class Danger { Uninstall, ResetPrefix, RemoveMono }
 
-/** Optional components outside the runtime; today only Wine Mono. */
+/** Optional components outside the runtime; today only Wine Mono. One row, its action beside it. */
 @Composable
 private fun AddonsPanel(
     artifact: AddonArtifact,
@@ -239,14 +233,16 @@ private fun AddonsPanel(
 ) {
     val colors = Amphora.colors
     val context = LocalContext.current
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_addons), tag = "Add-ons")
-        Text(
-            stringResource(R.string.system_addons_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
-        )
-        Spacer(Modifier.height(6.dp))
+    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp)) {
+            SectionHeader(stringResource(R.string.system_section_addons))
+            Text(
+                stringResource(R.string.system_addons_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
         ListRow(
             stringResource(R.string.system_mono_title, artifact.version),
             detail = stringResource(
@@ -254,50 +250,43 @@ private fun AddonsPanel(
                 Formats.bytes(artifact.size),
                 Formats.bytes(artifact.bytes),
             ),
+            detailMono = true,
+            leading = { IconTile(Icons.Outlined.Extension) },
             trailing = {
                 when (state) {
-                    is AddonState.Installed -> StatusPill(stringResource(R.string.pill_installed), Tone.Ok)
+                    is AddonState.Installed -> {
+                        StatusPill(stringResource(R.string.pill_installed), Tone.Ok)
+                        IconAction(
+                            Icons.Outlined.DeleteOutline,
+                            stringResource(R.string.btn_remove),
+                            onRemove,
+                            enabled = idle,
+                        )
+                    }
                     is AddonState.Downloading, is AddonState.Installing ->
                         StatusPill(stringResource(R.string.pill_installing), Tone.Accent, pulse = true)
-                    is AddonState.Failed -> StatusPill(stringResource(R.string.pill_failed), Tone.Danger)
-                    is AddonState.NotInstalled -> StatusPill(stringResource(R.string.pill_not_installed), Tone.Neutral)
+                    is AddonState.NotInstalled, is AddonState.Failed ->
+                        AmphoraButton(
+                            stringResource(
+                                if (state is AddonState.Failed) R.string.btn_retry else R.string.btn_install,
+                            ),
+                            onInstall,
+                            kind = ButtonKind.Primary,
+                            size = ButtonSize.Compact,
+                            icon = Icons.Outlined.Download,
+                        )
                     AddonState.Unavailable, AddonState.Checking -> Unit
                 }
             },
         )
-        when (state) {
-            is AddonState.Downloading -> {
-                Spacer(Modifier.height(8.dp))
-                ProgressTrack(state.progress, ticks = false, height = 4.dp)
+        Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp)) {
+            when (state) {
+                is AddonState.Downloading -> ProgressTrack(state.progress, ticks = false, height = 4.dp)
+                is AddonState.Installing -> ProgressTrack(null, ticks = false, height = 4.dp)
+                is AddonState.Failed ->
+                    Text(state.error.message(context), style = Amphora.type.monoSmall, color = colors.danger)
+                else -> Unit
             }
-            is AddonState.Installing -> {
-                Spacer(Modifier.height(8.dp))
-                ProgressTrack(null, ticks = false, height = 4.dp)
-            }
-            is AddonState.Failed -> {
-                Spacer(Modifier.height(8.dp))
-                Text("✗ " + state.error.message(context), style = Amphora.type.mono, color = colors.danger)
-            }
-            else -> Unit
-        }
-        Spacer(Modifier.height(14.dp))
-        when (state) {
-            is AddonState.Installed ->
-                AmphoraButton(
-                    stringResource(R.string.btn_remove),
-                    onRemove,
-                    kind = ButtonKind.Danger,
-                    icon = Icons.Outlined.DeleteOutline,
-                    enabled = idle,
-                )
-            is AddonState.NotInstalled, is AddonState.Failed ->
-                AmphoraButton(
-                    stringResource(R.string.btn_install),
-                    onInstall,
-                    kind = ButtonKind.Primary,
-                    icon = Icons.Outlined.Download,
-                )
-            else -> Unit
         }
     }
 }
@@ -314,79 +303,88 @@ private fun RuntimeReady(
 ) {
     val colors = Amphora.colors
     val manifest = runtime.manifest
+    var details by rememberSaveable { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_runtime), tag = "Runtime") {
+        SectionHeader(stringResource(R.string.system_section_runtime)) {
             StatusPill(stringResource(R.string.pill_ready), Tone.Ok)
         }
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Readout("Wine", manifest.wine.version)
-            Readout(stringResource(R.string.readout_files), manifest.files.toString())
             Readout(stringResource(R.string.game_readout_size), Formats.bytes(manifest.bytes))
+            Readout(stringResource(R.string.readout_files), manifest.files.toString())
+            Readout(stringResource(R.string.kv_recipe), recipeId)
         }
-        Spacer(Modifier.height(12.dp))
-        KeyValueRow(stringResource(R.string.kv_commit), Formats.shortHash(manifest.wine.commit))
-        KeyValueRow(stringResource(R.string.kv_upstream), manifest.wine.upstreamTag)
-        KeyValueRow(stringResource(R.string.game_kv_arch), manifest.wine.archs.joinToString(" · "))
-        manifest.fex?.let { KeyValueRow("FEX", formatComponentVersion(it.version, it.commit)) }
-        manifest.dxvk?.let { KeyValueRow("DXVK", formatComponentVersion(it.version, it.commit)) }
-        manifest.vkd3d?.let { KeyValueRow("vkd3d-proton", formatComponentVersion(it.version, it.commit)) }
-        manifest.mesa?.let { KeyValueRow(stringResource(R.string.kv_gpu_driver), "Turnip · Mesa ${it.version}") }
-        manifest.media?.let {
-            KeyValueRow(
-                stringResource(Component.Media.labelRes),
-                "GStreamer ${it.gstreamerVersion} · FFmpeg ${it.ffmpegVersion}",
-            )
-        }
-        KeyValueRow(stringResource(R.string.kv_abi), "${manifest.abi} · API ${manifest.minSdk}+")
-        KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
-        Spacer(Modifier.height(10.dp))
-        SectionLabel(stringResource(R.string.system_recipe_components))
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Component.entries.forEach { component ->
-                val label = stringResource(component.labelRes)
-                if (component in components) {
-                    Tag(label, tone = Tone.Ok)
-                } else {
-                    Tag("$label · ${component.milestone}")
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        when (verify) {
-            null -> Unit
-            Load.Loading -> {
-                ProgressTrack(null, ticks = false, height = 4.dp)
-                Spacer(Modifier.height(12.dp))
-            }
-            is Load.Done -> {
-                Text(
-                    (if (verify.value.ok) "✓ " else "✗ ") + verify.value.detail,
-                    style = Amphora.type.mono,
-                    color = if (verify.value.ok) colors.ok else colors.danger,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-            is Load.Failed -> {
-                Text("✗ ${verify.message}", style = Amphora.type.mono, color = colors.danger)
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AmphoraButton(
                 stringResource(R.string.btn_verify_files),
                 onVerify,
                 kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
                 icon = Icons.AutoMirrored.Outlined.FactCheck,
                 enabled = verify != Load.Loading,
             )
+            when (verify) {
+                null -> Unit
+                Load.Loading -> ProgressTrack(null, ticks = false, height = 4.dp, modifier = Modifier.weight(1f))
+                is Load.Done ->
+                    Text(
+                        verify.value.detail,
+                        style = Amphora.type.monoSmall,
+                        color = if (verify.value.ok) colors.ok else colors.danger,
+                        modifier = Modifier.weight(1f),
+                    )
+                is Load.Failed ->
+                    Text(
+                        verify.message,
+                        style = Amphora.type.monoSmall,
+                        color = colors.danger,
+                        modifier = Modifier.weight(1f),
+                    )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        InlineDisclosure(
+            stringResource(R.string.system_runtime_details),
+            expanded = details,
+            onToggle = { details = !details },
+        ) {
+            KeyValueRow(stringResource(R.string.kv_commit), Formats.shortHash(manifest.wine.commit))
+            KeyValueRow(stringResource(R.string.kv_upstream), manifest.wine.upstreamTag)
+            KeyValueRow(stringResource(R.string.game_kv_arch), manifest.wine.archs.joinToString(" · "))
+            manifest.fex?.let { KeyValueRow("FEX", formatComponentVersion(it.version, it.commit)) }
+            manifest.dxvk?.let { KeyValueRow("DXVK", formatComponentVersion(it.version, it.commit)) }
+            manifest.vkd3d?.let { KeyValueRow("vkd3d-proton", formatComponentVersion(it.version, it.commit)) }
+            manifest.mesa?.let { KeyValueRow(stringResource(R.string.kv_gpu_driver), "Turnip · Mesa ${it.version}") }
+            manifest.media?.let {
+                KeyValueRow(
+                    stringResource(Component.Media.labelRes),
+                    "GStreamer ${it.gstreamerVersion} · FFmpeg ${it.ffmpegVersion}",
+                )
+            }
+            KeyValueRow(stringResource(R.string.kv_abi), "${manifest.abi} · API ${manifest.minSdk}+")
+            Spacer(Modifier.height(10.dp))
+            SectionLabel(stringResource(R.string.system_recipe_components))
+            Spacer(Modifier.height(8.dp))
+            val shipped = Component.entries.filter { it in components }.map { stringResource(it.labelRes) }
+            val planned =
+                Component.entries.filter {
+                    it !in components
+                }.map { "${stringResource(it.labelRes)} (${it.milestone})" }
+            Text(shipped.joinToString("  ·  "), style = Amphora.type.monoSmall, color = colors.textMuted)
+            if (planned.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(planned.joinToString("  ·  "), style = Amphora.type.monoSmall, color = colors.textFaint)
+            }
+            Spacer(Modifier.height(14.dp))
             AmphoraButton(
-                stringResource(R.string.btn_uninstall),
+                stringResource(R.string.system_btn_uninstall_runtime),
                 onUninstall,
                 kind = ButtonKind.Danger,
+                size = ButtonSize.Compact,
                 icon = Icons.Outlined.DeleteOutline,
                 enabled = idle,
             )
@@ -401,17 +399,17 @@ private fun DevicePanel(device: Load<DeviceInfo>) {
     Panel(Modifier.fillMaxWidth()) {
         when (device) {
             Load.Loading -> {
-                SectionHeader(stringResource(R.string.system_section_device), tag = "Device")
+                SectionHeader(stringResource(R.string.system_section_device))
                 ProgressTrack(null, ticks = false, height = 4.dp)
             }
             is Load.Failed -> {
-                SectionHeader(stringResource(R.string.system_section_device), tag = "Device")
+                SectionHeader(stringResource(R.string.system_section_device))
                 Text(device.message, style = MaterialTheme.typography.bodyMedium, color = colors.danger)
             }
             is Load.Done -> {
                 val info = device.value
                 val support = info.support
-                SectionHeader(formatDeviceTitle(info.manufacturer, info.model), tag = "Device") {
+                SectionHeader(formatDeviceTitle(info.manufacturer, info.model)) {
                     when (support) {
                         Support.Supported -> StatusPill(stringResource(R.string.pill_supported), Tone.Ok)
                         is Support.Untested -> StatusPill(stringResource(R.string.pill_untested), Tone.Warn)
@@ -448,17 +446,30 @@ private fun DevicePanel(device: Load<DeviceInfo>) {
                         Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                info.soc?.let { KeyValueRow("SoC", it) }
-                KeyValueRow(stringResource(R.string.kv_renderer), info.gpu ?: stringResource(R.string.value_unknown))
-                KeyValueRow("Android", "${info.android} · API ${info.sdk}")
-                KeyValueRow(stringResource(R.string.kv_kernel), info.kernel.substringBefore('-').substringBefore(' '))
-                KeyValueRow(stringResource(R.string.kv_page_size), Formats.bytes(info.pageSize))
-                KeyValueRow(
-                    stringResource(R.string.kv_storage),
-                    "${Formats.bytes(info.storageFree)} / ${Formats.bytes(info.storageTotal)}",
-                )
-                KeyValueRow(stringResource(R.string.kv_abi), info.abis.joinToString(" "))
+                Spacer(Modifier.height(8.dp))
+                var details by rememberSaveable { mutableStateOf(false) }
+                InlineDisclosure(
+                    stringResource(R.string.system_device_details),
+                    expanded = details,
+                    onToggle = { details = !details },
+                ) {
+                    info.soc?.let { KeyValueRow("SoC", it) }
+                    KeyValueRow(
+                        stringResource(R.string.kv_renderer),
+                        info.gpu ?: stringResource(R.string.value_unknown),
+                    )
+                    KeyValueRow("Android", "${info.android} · API ${info.sdk}")
+                    KeyValueRow(
+                        stringResource(R.string.kv_kernel),
+                        info.kernel.substringBefore('-').substringBefore(' '),
+                    )
+                    KeyValueRow(stringResource(R.string.kv_page_size), Formats.bytes(info.pageSize))
+                    KeyValueRow(
+                        stringResource(R.string.kv_storage),
+                        "${Formats.bytes(info.storageFree)} / ${Formats.bytes(info.storageTotal)}",
+                    )
+                    KeyValueRow(stringResource(R.string.kv_abi), info.abis.joinToString(" "))
+                }
             }
         }
     }
@@ -470,17 +481,17 @@ private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle:
     Panel(Modifier.fillMaxWidth()) {
         when (prefixes) {
             Load.Loading -> {
-                SectionHeader(stringResource(R.string.system_section_prefixes), tag = "Prefixes")
+                SectionHeader(stringResource(R.string.system_section_prefixes))
                 ProgressTrack(null, ticks = false, height = 4.dp)
             }
             is Load.Failed -> {
-                SectionHeader(stringResource(R.string.system_section_prefixes), tag = "Prefixes")
+                SectionHeader(stringResource(R.string.system_section_prefixes))
                 Text(prefixes.message, style = MaterialTheme.typography.bodyMedium, color = colors.danger)
             }
             is Load.Done -> {
                 val overview = prefixes.value
                 val template = overview.template
-                SectionHeader(stringResource(R.string.system_section_prefixes), tag = "Prefixes") {
+                SectionHeader(stringResource(R.string.system_section_prefixes)) {
                     if (template != null) {
                         StatusPill(stringResource(R.string.pill_template_ready), Tone.Ok)
                     } else {
@@ -504,7 +515,7 @@ private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle:
                         }.toString(),
                     )
                     Readout(stringResource(R.string.readout_disk_used), Formats.bytes(overview.bytes))
-                    Readout("C:\\users", Formats.bytes(overview.userdataBytes))
+                    Readout(stringResource(R.string.readout_userdata), Formats.bytes(overview.userdataBytes))
                 }
                 Spacer(Modifier.height(12.dp))
                 TemplateRows(template)
@@ -622,76 +633,102 @@ private fun PrefixRow(info: PrefixInfo, games: List<Game>) {
     )
 }
 
+/** Everything that is a place to go or a single choice: one calm list instead of five panels. */
 @Composable
-private fun StoragePanel(granted: Boolean) {
+private fun GeneralPanel(
+    storageGranted: Boolean,
+    logs: Load<List<LogFile>>,
+    recipeId: String,
+    dataDir: String,
+    onOpenSources: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
     val colors = Amphora.colors
     val context = LocalContext.current
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_storage), tag = "Storage") {
-            StatusPill(
-                stringResource(if (granted) R.string.pill_granted else R.string.pill_denied),
-                if (granted) Tone.Ok else Tone.Warn,
-            )
-        }
-        Text(
-            stringResource(if (granted) R.string.system_storage_granted else R.string.system_storage_denied),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
-        )
-        if (!granted) {
-            Spacer(Modifier.height(14.dp))
-            AmphoraButton(
-                stringResource(R.string.btn_grant_access),
-                { StorageAccess.request(context) },
-                kind = ButtonKind.Primary,
-                icon = Icons.Outlined.FolderOpen,
-            )
-        }
+    val graph = LocalAppGraph.current
+    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
+    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
+    val enabledSources = plugins.count { it.trust == TrustStatus.Enabled }
+    val installing = installs.count { !it.isTerminal }
+    val logList = (logs as? Load.Done)?.value.orEmpty()
+    val chevron: @Composable RowScope.() -> Unit = {
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
     }
-}
-
-@Composable
-private fun LogsPanel(logs: Load<List<LogFile>>, onOpen: () -> Unit, onClear: () -> Unit) {
-    val colors = Amphora.colors
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_logs), tag = "Logs")
-        val list = (logs as? Load.Done)?.value.orEmpty()
-        Text(
-            if (list.isEmpty()) {
+    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+        SectionHeader(
+            stringResource(R.string.system_section_general),
+            Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
+        )
+        ListRow(
+            stringResource(R.string.plugins_title),
+            detail =
+            if (enabledSources > 0) {
+                pluralStringResource(R.plurals.plugins_enabled_count, enabledSources, enabledSources)
+            } else {
+                stringResource(R.string.system_sources_none)
+            },
+            leading = { IconTile(Icons.Outlined.Extension) },
+            trailing = {
+                if (installing > 0) StatusPill(stringResource(R.string.pill_installing), Tone.Accent, pulse = true)
+                chevron()
+            },
+            onClick = onOpenSources,
+        )
+        Hairline()
+        ListRow(
+            stringResource(R.string.system_section_storage),
+            detail = stringResource(
+                if (storageGranted) R.string.system_storage_granted else R.string.system_storage_denied,
+            ),
+            leading = { IconTile(Icons.Outlined.FolderOpen) },
+            trailing = {
+                if (storageGranted) {
+                    StatusPill(stringResource(R.string.pill_granted), Tone.Ok)
+                } else {
+                    AmphoraButton(
+                        stringResource(R.string.btn_grant_access),
+                        { StorageAccess.request(context) },
+                        kind = ButtonKind.Primary,
+                        size = ButtonSize.Compact,
+                    )
+                }
+            },
+        )
+        Hairline()
+        ListRow(
+            stringResource(R.string.system_section_logs),
+            detail =
+            if (logList.isEmpty()) {
                 stringResource(R.string.system_logs_empty)
             } else {
                 pluralStringResource(
                     R.plurals.system_logs_summary,
-                    list.size,
-                    list.size,
-                    Formats.bytes(list.sumOf { it.bytes }),
+                    logList.size,
+                    logList.size,
+                    Formats.bytes(logList.sumOf { it.bytes }),
                 )
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            leading = { IconTile(Icons.AutoMirrored.Outlined.Article) },
+            trailing = chevron,
+            onClick = if (logList.isNotEmpty()) onOpenLogs else null,
         )
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AmphoraButton(
-                stringResource(R.string.btn_view_logs),
-                onOpen,
-                kind = ButtonKind.Secondary,
-                icon = Icons.AutoMirrored.Outlined.Article,
-                enabled = list.isNotEmpty(),
-            )
-            AmphoraButton(
-                stringResource(R.string.btn_clear),
-                onClear,
-                kind = ButtonKind.Danger,
-                size = ButtonSize.Regular,
-                enabled = list.isNotEmpty(),
-            )
-        }
+        Hairline()
+        LanguageRow()
+        Hairline()
+        ListRow(
+            stringResource(R.string.system_btn_licenses),
+            leading = { IconTile(Icons.Outlined.Gavel) },
+            trailing = chevron,
+            onClick = onOpenLicenses,
+        )
+        Hairline()
+        AboutRow(recipeId, dataDir)
     }
 }
 
 @Composable
-private fun LanguagePanel() {
+private fun LanguageRow() {
     val colors = Amphora.colors
     val context = LocalContext.current
     val activity = context.findActivity()
@@ -699,26 +736,63 @@ private fun LanguagePanel() {
     val systemLabel = stringResource(R.string.lang_follow_system)
     val enLabel = stringResource(R.string.lang_english)
     val zhLabel = stringResource(R.string.lang_zh_cn)
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_language), tag = "Language")
-        Text(
-            stringResource(R.string.system_language_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        IconTile(Icons.Outlined.Translate)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
+                Text(
+                    stringResource(R.string.system_section_language),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.text,
+                )
+                Text(
+                    stringResource(R.string.system_language_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+            Segmented(
+                options = AppLanguage.entries,
+                selected = current,
+                onSelect = { selected -> activity?.let { AmphoraLocale.set(it, selected) } },
+                label = { option ->
+                    when (option) {
+                        AppLanguage.System -> systemLabel
+                        AppLanguage.English -> enLabel
+                        AppLanguage.SimplifiedChinese -> zhLabel
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutRow(recipeId: String, dataDir: String) {
+    var details by rememberSaveable { mutableStateOf(false) }
+    val version =
+        "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" + if (BuildConfig.DEBUG) " · debug" else ""
+    Column(Modifier.fillMaxWidth()) {
+        ListRow(
+            stringResource(R.string.system_section_about),
+            detail = "Amphora $version",
+            detailMono = true,
+            leading = { IconTile(Icons.Outlined.Info) },
         )
-        Spacer(Modifier.height(14.dp))
-        Segmented(
-            options = AppLanguage.entries,
-            selected = current,
-            onSelect = { selected -> activity?.let { AmphoraLocale.set(it, selected) } },
-            label = { option ->
-                when (option) {
-                    AppLanguage.System -> systemLabel
-                    AppLanguage.English -> enLabel
-                    AppLanguage.SimplifiedChinese -> zhLabel
-                }
-            },
-        )
+        InlineDisclosure(
+            stringResource(R.string.system_about_details),
+            expanded = details,
+            onToggle = { details = !details },
+            modifier = Modifier.padding(start = 54.dp, end = 10.dp, bottom = 6.dp),
+        ) {
+            KeyValueRow(stringResource(R.string.kv_package), BuildConfig.APPLICATION_ID)
+            KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
+            KeyValueRow(stringResource(R.string.kv_data), dataDir)
+            KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-build/amphora-engine")
+        }
     }
 }
 
@@ -726,27 +800,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-@Composable
-private fun AboutPanel(recipeId: String, dataDir: String, onOpenLicenses: () -> Unit) {
-    Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.system_section_about), tag = "About")
-        KeyValueRow(
-            stringResource(R.string.kv_version),
-            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" + if (BuildConfig.DEBUG) " · debug" else "",
-        )
-        KeyValueRow(stringResource(R.string.kv_package), BuildConfig.APPLICATION_ID)
-        KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
-        KeyValueRow(stringResource(R.string.kv_data), dataDir)
-        KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-build/amphora-engine")
-        Spacer(Modifier.height(12.dp))
-        AmphoraButton(
-            stringResource(R.string.system_btn_licenses),
-            onClick = onOpenLicenses,
-            kind = ButtonKind.Secondary,
-            size = ButtonSize.Regular,
-            icon = Icons.AutoMirrored.Outlined.Article,
-        )
-    }
 }

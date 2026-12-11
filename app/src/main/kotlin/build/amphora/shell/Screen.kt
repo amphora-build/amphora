@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.overlineCase
 
 /** Widest a screen's content gets; beyond this, lines get too long to read. */
 val ContentMaxWidth: Dp = 1120.dp
@@ -103,23 +104,22 @@ fun Screen(
             }
             content(layout)
         }
-        val topInset = insets.calculateTopPadding()
-        if (topInset > 0.dp) {
-            val canvas = Amphora.colors.canvas
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(topInset + 14.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to canvas,
-                            0.55f to canvas.copy(alpha = 0.85f),
-                            1.0f to Color.Transparent,
-                        ),
+        // Content scrolls under a short canvas fade instead of being cut at the screen edge,
+        // also when the status bar is hidden and there is no inset to pad.
+        val canvas = Amphora.colors.canvas
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(insets.calculateTopPadding() + 16.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to canvas,
+                        0.55f to canvas.copy(alpha = 0.85f),
+                        1.0f to Color.Transparent,
                     ),
-            )
-        }
+                ),
+        )
     }
 }
 
@@ -190,8 +190,8 @@ fun ScreenHeader(
             }
             Column(Modifier.weight(1f)) {
                 if (overline != null && !overline.equals(title, ignoreCase = true)) {
-                    Text(overline.uppercase(), style = Amphora.type.overline, color = colors.textFaint, maxLines = 1)
-                    Spacer(Modifier.height(2.dp))
+                    Text(overline.overlineCase(), style = Amphora.type.overline, color = colors.textFaint, maxLines = 1)
+                    Spacer(Modifier.height(1.dp))
                 }
                 Text(
                     title,
@@ -209,12 +209,12 @@ fun ScreenHeader(
             )
         }
         if (subtitle != null) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textMuted,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

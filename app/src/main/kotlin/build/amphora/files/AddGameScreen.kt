@@ -3,7 +3,6 @@ package build.amphora.files
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Refresh
@@ -66,6 +67,7 @@ import build.amphora.shell.rememberCopier
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.Callout
 import build.amphora.ui.components.Chip
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.EmptyState
@@ -77,6 +79,7 @@ import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.panelSlice
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
@@ -112,15 +115,10 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
 
     FixedScreen(
         title = stringResource(R.string.add_game_title),
-        overline = "Add game",
-        subtitle = stringResource(R.string.add_game_subtitle),
         onBack = onBack,
         actions = { IconAction(Icons.Outlined.Refresh, stringResource(R.string.btn_refresh), model::refresh) },
     ) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        val rootChips: @Composable () -> Unit = {
             roots.forEach { option ->
                 Chip(
                     label = option.label,
@@ -135,7 +133,24 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
                 )
             }
         }
-        Breadcrumb(crumbs(root, dir), onOpen = model::open)
+        // One location bar: where (storage root) and the path within it, side by side when there is room.
+        if (Amphora.compact) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { rootChips() }
+            Breadcrumb(crumbs(root, dir), onOpen = model::open)
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rootChips()
+                Spacer(Modifier.width(4.dp))
+                Breadcrumb(crumbs(root, dir), onOpen = model::open, modifier = Modifier.weight(1f))
+            }
+        }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (val state = browse) {
@@ -165,6 +180,7 @@ fun AddGameScreen(onBack: () -> Unit, onAdded: (String) -> Unit) {
                         state = state,
                         stale = state.listing.dir != dir,
                         parent = if (canGoUp) dir.parentFile else null,
+                        parentLabel = dir.parentFile?.let { up -> root?.takeIf { it.dir == up }?.label },
                         inLibrary = inLibrary,
                         adding = adding,
                         canRunX86 = canRunX86,
@@ -222,15 +238,16 @@ internal fun suggestGameTitle(exe: File): String {
 
 /** "$ Internal Storage / Games / Foo": every segment but the last is a shortcut back up. */
 @Composable
-private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit) {
+private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val scroll = rememberScrollState()
     // Keep the deepest segment in view as the path grows.
     LaunchedEffect(scroll) { snapshotFlow { scroll.maxValue }.collect { scroll.animateScrollTo(it) } }
     val shape = MaterialTheme.shapes.small
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(colors.surfaceSunken)
             .border(1.dp, colors.hairline, shape)
@@ -238,21 +255,29 @@ private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit) {
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("$", style = Amphora.type.mono, color = colors.accent, modifier = Modifier.padding(horizontal = 4.dp))
         crumbs.forEachIndexed { index, crumb ->
             val last = index == crumbs.lastIndex
-            if (index > 0) Text("/", style = Amphora.type.mono, color = colors.textFaint)
-            Text(
-                crumb.label,
-                style = Amphora.type.mono,
-                color = if (last) colors.text else colors.textMuted,
-                maxLines = 1,
-                modifier =
+            val crumbModifier =
                 Modifier
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .clickable(enabled = !last) { onOpen(crumb.dir) }
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-            )
+                    .focusableClick(MaterialTheme.shapes.extraSmall, enabled = !last) { onOpen(crumb.dir) }
+                    .padding(horizontal = 4.dp, vertical = 3.dp)
+            if (index > 0) Text("/", style = Amphora.type.mono, color = colors.textFaint)
+            if (index == 0 && crumbs.size > 1) {
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = crumb.label,
+                    tint = colors.textMuted,
+                    modifier = crumbModifier.size(18.dp),
+                )
+            } else {
+                Text(
+                    crumb.label,
+                    style = Amphora.type.mono,
+                    color = if (last) colors.text else colors.textMuted,
+                    maxLines = 1,
+                    modifier = crumbModifier,
+                )
+            }
         }
     }
 }
@@ -262,6 +287,7 @@ private fun Entries(
     state: Browse.Ready,
     stale: Boolean,
     parent: File?,
+    parentLabel: String?,
     inLibrary: Map<String, String>,
     adding: File?,
     canRunX86: Boolean,
@@ -272,6 +298,7 @@ private fun Entries(
     val listing = state.listing
     val colors = Amphora.colors
     val summary = footnote(listing)
+    val hint = stringResource(R.string.add_game_subtitle)
     if (listing.isEmpty && parent == null) {
         Panel(Modifier.fillMaxWidth()) {
             EmptyState(Icons.Outlined.FolderOff, stringResource(R.string.dir_empty), detail = summary)
@@ -307,20 +334,10 @@ private fun Entries(
             slice("..") {
                 ListRow(
                     title = "..",
-                    detail = stringResource(R.string.dir_parent, parent.name.ifEmpty { parent.path }),
+                    detail = stringResource(R.string.dir_parent, parentLabel ?: parent.name.ifEmpty { parent.path }),
                     detailMono = true,
                     leading = { IconTile(Icons.Outlined.ArrowUpward) },
                     onClick = { onOpen(parent) },
-                )
-            }
-        }
-        listing.folders.forEach { folder ->
-            slice(folder.file.path) {
-                ListRow(
-                    title = folder.name,
-                    leading = { IconTile(Icons.Outlined.Folder) },
-                    trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint) },
-                    onClick = { onOpen(folder.file) },
                 )
             }
         }
@@ -340,9 +357,19 @@ private fun Entries(
                 )
             }
         }
+        listing.folders.forEach { folder ->
+            slice(folder.file.path) {
+                ListRow(
+                    title = folder.name,
+                    leading = { IconTile(Icons.Outlined.Folder) },
+                    trailing = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint) },
+                    onClick = { onOpen(folder.file) },
+                )
+            }
+        }
         slice("footer") {
             Text(
-                summary,
+                "$summary  ·  $hint",
                 style = Amphora.type.monoSmall,
                 color = colors.textFaint,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -432,25 +459,12 @@ private fun ExeTile(dim: Boolean) {
 @Composable
 private fun AccessPanel(sideload: StorageRoot?, onGrant: () -> Unit, onOpen: (File) -> Unit) {
     val colors = Amphora.colors
-    Panel(Modifier.fillMaxWidth(), border = colors.warn.copy(alpha = 0.3f)) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Outlined.Key, tint = colors.warn)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.dir_access_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                )
-                Text(
-                    stringResource(R.string.dir_access_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
-                )
-            }
-        }
-        Spacer(Modifier.size(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Callout(
+        stringResource(R.string.dir_access_title),
+        tone = Tone.Warn,
+        icon = Icons.Outlined.Key,
+        detail = stringResource(R.string.dir_access_body),
+        actions = {
             AmphoraButton(
                 stringResource(R.string.btn_grant_access),
                 onGrant,
@@ -465,13 +479,13 @@ private fun AccessPanel(sideload: StorageRoot?, onGrant: () -> Unit, onOpen: (Fi
                     icon = Icons.Outlined.Adb,
                 )
             }
-        }
+        },
+    ) {
         if (sideload != null) {
             val copy = rememberCopier()
             val copyLabel = stringResource(R.string.adb_command_copy_label)
             val cmdLine = stringResource(R.string.dir_sideload_cmd, adbPath(sideload.dir))
             val rawCmd = cmdLine.removePrefix("$ ").trim()
-            Spacer(Modifier.size(14.dp))
             Text(
                 stringResource(R.string.dir_sideload_hint),
                 style = MaterialTheme.typography.bodySmall,

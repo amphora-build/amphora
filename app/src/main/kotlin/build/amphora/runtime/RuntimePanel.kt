@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
+import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
@@ -98,21 +100,13 @@ fun RuntimePanel(
 }
 
 @Composable
-private fun PanelTitle(overline: String, title: String, trailing: @Composable () -> Unit = {}) {
-    val colors = Amphora.colors
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(overline.uppercase(), style = Amphora.type.overline, color = colors.textFaint)
-            Spacer(Modifier.height(2.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.text)
-        }
-        trailing()
-    }
+private fun PanelTitle(title: String, trailing: @Composable RowScope.() -> Unit = {}) {
+    SectionHeader(title, trailing = trailing)
 }
 
 @Composable
 private fun Checking() {
-    PanelTitle(stringResource(R.string.runtime_overline), stringResource(R.string.runtime_checking))
+    PanelTitle(stringResource(R.string.runtime_checking))
     Spacer(Modifier.height(14.dp))
     ProgressTrack(null, ticks = false, height = 4.dp)
 }
@@ -121,7 +115,7 @@ private fun Checking() {
 private fun Missing(state: RuntimeState.Missing, sideloadDir: File?, onInstall: () -> Unit) {
     val colors = Amphora.colors
     val artifact = state.artifact
-    PanelTitle(stringResource(R.string.runtime_overline_missing), stringResource(R.string.runtime_install_title)) {
+    PanelTitle(stringResource(R.string.runtime_install_title)) {
         StatusPill(
             stringResource(if (state.sideloaded) R.string.pill_sideload else R.string.pill_missing),
             if (state.sideloaded) Tone.Ok else Tone.Warn,
@@ -229,11 +223,8 @@ private fun SideloadHint(artifact: RuntimeArtifact, dir: File) {
 @Composable
 private fun Working(state: RuntimeState.Working, onCancel: () -> Unit) {
     val colors = Amphora.colors
-    PanelTitle(
-        stringResource(R.string.runtime_overline_working),
-        stringResource(R.string.runtime_phase_progress, stringResource(state.phase.labelRes)),
-    ) {
-        Text(Formats.percent(state.fraction), style = Amphora.type.monoDisplay, color = colors.text)
+    PanelTitle(stringResource(R.string.runtime_phase_progress, stringResource(state.phase.labelRes))) {
+        Text(Formats.percent(state.fraction), style = Amphora.type.monoLarge, color = colors.text)
     }
     Spacer(Modifier.height(14.dp))
     Pipeline(state.phase)
@@ -316,7 +307,6 @@ private fun Failed(state: RuntimeState.Failed, sideloadDir: File?, onRetry: () -
     val colors = Amphora.colors
     val error = state.error
     PanelTitle(
-        stringResource(R.string.runtime_overline_failed),
         stringResource(
             when (error) {
                 is RuntimeError.Network -> R.string.runtime_err_network_title

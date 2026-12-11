@@ -118,4 +118,27 @@ class PluginArtworkCacheTest {
         assertFalse(cache.diskFile("p", "old").exists())
         assertTrue(cache.diskFile("p", "new").exists())
     }
+
+    @Test
+    fun peekOrDiskReadsDiskWithoutFetchingOrRecordingMisses() = runBlocking {
+        val dir = tmp.newFolder("library")
+        val fetches = AtomicInteger(0)
+        val decoder: (ByteArray) -> ImageBitmap? = { bytes -> if (bytes.isNotEmpty()) FakeBitmap() else null }
+
+        val warm = PluginArtworkCache(dir, decoder = decoder)
+        warm.getOrLoad("com.steampowered", "620") { byteArrayOf(1, 2, 3) }
+
+        val cold = PluginArtworkCache(dir, decoder = decoder)
+        assertNotNull(cold.peekOrDisk("com.steampowered", "620"))
+        assertNotNull(cold.peek("com.steampowered", "620"))
+
+        // A library lookup for art no catalog fetched yet must not block the catalog's own fetch.
+        assertNull(cold.peekOrDisk("com.steampowered", "730"))
+        val fetched = cold.getOrLoad("com.steampowered", "730") {
+            fetches.incrementAndGet()
+            byteArrayOf(4)
+        }
+        assertNotNull(fetched)
+        assertEquals(1, fetches.get())
+    }
 }

@@ -1,86 +1,44 @@
 package build.amphora.shell
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import build.amphora.R
 import build.amphora.ui.components.AmphoraButton
+import build.amphora.ui.components.AmphoraDialog
 import build.amphora.ui.components.ButtonKind
-import build.amphora.ui.components.Panel
 import build.amphora.ui.components.TextInput
+import build.amphora.ui.components.Tone
 import build.amphora.ui.theme.Amphora
 
-/** The frame every dialog shares: a raised panel with a title, a body and right-aligned actions. */
-@Composable
-fun AmphoraDialog(
-    title: String,
-    onDismiss: () -> Unit,
-    overline: String? = null,
-    filterTouchesWhenObscured: Boolean = false,
-    actions: @Composable () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val colors = Amphora.colors
-    Dialog(onDismissRequest = onDismiss) {
-        if (filterTouchesWhenObscured) {
-            val root = LocalView.current.rootView
-            DisposableEffect(root) {
-                val previous = root.filterTouchesWhenObscured
-                root.filterTouchesWhenObscured = true
-                onDispose { root.filterTouchesWhenObscured = previous }
-            }
-        }
-        Panel(
-            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
-            color = colors.surface,
-            border = colors.hairlineStrong,
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 16.dp),
-        ) {
-            if (overline != null) {
-                Text(overline.uppercase(), style = Amphora.type.overline, color = colors.textFaint)
-                Spacer(Modifier.height(4.dp))
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.text)
-            Spacer(Modifier.height(10.dp))
-            content()
-            Spacer(Modifier.height(20.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End),
-            ) {
-                actions()
-            }
-        }
-    }
-}
-
-/** Asks before doing something that cannot be undone, saying exactly what happens. */
+/**
+ * Asks before doing something that cannot be undone, saying exactly what happens. A path or
+ * command the message refers to goes in [detail], set apart in a mono well so it never wraps mid-prose.
+ */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -90,12 +48,16 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     danger: Boolean = false,
     overline: String? = null,
+    icon: ImageVector? = null,
     filterTouchesWhenObscured: Boolean = false,
+    detail: String? = null,
 ) {
     AmphoraDialog(
         title = title,
         onDismiss = onDismiss,
         overline = overline,
+        icon = icon,
+        tone = if (danger) Tone.Danger else Tone.Neutral,
         filterTouchesWhenObscured = filterTouchesWhenObscured,
         actions = {
             AmphoraButton(stringResource(R.string.btn_cancel), onDismiss, kind = ButtonKind.Ghost)
@@ -110,6 +72,18 @@ fun ConfirmDialog(
         },
     ) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = Amphora.colors.textMuted)
+        if (detail != null) {
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = null,
+                    tint = Amphora.colors.textFaint,
+                    modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(detail, style = Amphora.type.monoSmall, color = Amphora.colors.text)
+            }
+        }
     }
 }
 
@@ -142,16 +116,14 @@ fun TextPromptDialog(
             AmphoraButton(confirmLabel, onClick = submit, kind = ButtonKind.Primary, enabled = error == null)
         },
     ) {
-        Column {
-            TextInput(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = placeholder,
-                error = error.takeIf { text.isNotEmpty() },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.focusRequester(focus).padding(top = 2.dp),
-            )
-        }
+        TextInput(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = placeholder,
+            error = error.takeIf { text.isNotEmpty() },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.focusRequester(focus).padding(top = 2.dp),
+        )
     }
 }

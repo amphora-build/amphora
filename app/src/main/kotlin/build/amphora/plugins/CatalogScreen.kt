@@ -10,14 +10,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,10 +23,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,11 +35,13 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,11 +62,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +75,7 @@ import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.plugin.CompatTier
+import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.SourceGame
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.HandshakeResult
@@ -89,10 +89,12 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.Callout
 import build.amphora.ui.components.Chip
+import build.amphora.ui.components.CoverCard
+import build.amphora.ui.components.CoverCardSkeleton
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.GameCover
-import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
@@ -100,9 +102,9 @@ import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
+import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
-import build.amphora.ui.components.pressScale
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -182,7 +184,12 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     }
 
     val countText = if (isLoaded && ready) {
-        visibleGames.size.toString() + if (hasNextPage) "+" else ""
+        val n = visibleGames.size
+        pluralStringResource(
+            if (hasNextPage) R.plurals.catalog_count_more else R.plurals.catalog_count,
+            n,
+            n,
+        )
     } else {
         null
     }
@@ -249,13 +256,13 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             }
 
             when (val connection = ui.connection) {
-                CatalogConnection.Connecting ->
+                CatalogConnection.Connecting -> {
                     item(key = "state") {
-                        Panel(Modifier.fillMaxWidth()) {
-                            SectionHeader(stringResource(R.string.catalog_connecting, name), tag = "Binding")
-                            ProgressTrack(null, ticks = false, height = 4.dp)
-                        }
+                        Callout(stringResource(R.string.catalog_connecting, name), tone = Tone.Accent, pulse = true)
                     }
+                    val spacing = if (layout.wide) 16.dp else 12.dp
+                    catalogSkeleton(layout.columns(if (layout.wide) 196.dp else 148.dp, spacing), spacing)
+                }
                 CatalogConnection.Unavailable ->
                     item(key = "state") {
                         Problem(
@@ -427,13 +434,25 @@ private fun CompactCatalogHeader(
                     maxLines = 1,
                 )
                 if (inlineSearch && !accountName.isNullOrBlank()) {
-                    Text(
-                        accountName,
-                        style = Amphora.type.monoSmall,
-                        color = colors.textFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.surfaceRaised)
+                            .border(1.dp, colors.hairline, RoundedCornerShape(50))
+                            .padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusDot(Tone.Ok, size = 6.dp)
+                        Text(
+                            accountName,
+                            style = Amphora.type.monoSmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 160.dp),
+                        )
+                    }
                 }
                 if (!needsSetup && inlineSearch) {
                     SearchField(
@@ -523,7 +542,12 @@ private fun CompactCatalogHeader(
                     )
                 }
                 if (countText != null) {
-                    Text(countText, style = Amphora.type.monoSmall, color = colors.textFaint, maxLines = 1)
+                    Text(
+                        countText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
                 }
                 if (unsupportedCount > 0) {
                     Chip(
@@ -576,7 +600,7 @@ private fun NeedsSetup(handshake: HandshakeResult, onSetup: (PendingIntent) -> U
     val colors = Amphora.colors
     val intent = handshake.info.setupIntent
     Panel(Modifier.fillMaxWidth()) {
-        SectionHeader(stringResource(R.string.catalog_setup_title), tag = "Setup") {
+        SectionHeader(stringResource(R.string.catalog_setup_title)) {
             StatusPill(stringResource(R.string.pill_needs_setup), Tone.Warn)
         }
         Text(
@@ -601,6 +625,19 @@ private fun NeedsSetup(handshake: HandshakeResult, onSetup: (PendingIntent) -> U
                 icon = Icons.Outlined.Settings,
             )
         }
+    }
+}
+
+/** Two rows of placeholder cards shaped like the real grid, while the first page loads. */
+private fun LazyListScope.catalogSkeleton(columns: Int, spacing: Dp) {
+    gridItems(
+        items = List(columns * 2) { it },
+        columns = columns,
+        spacing = spacing,
+        key = { "skeleton-$it" },
+        contentType = "store-skeleton",
+    ) {
+        CoverCardSkeleton(aspectRatio = STORE_CAPSULE_RATIO)
     }
 }
 
@@ -665,9 +702,13 @@ private fun LazyListScope.catalogGrid(
             }
         }
     }
+    val spacing = if (layout.wide) 16.dp else 12.dp
+    val columns = layout.columns(if (layout.wide) 236.dp else 156.dp, spacing)
+    if (games.isEmpty() && isBusy) {
+        catalogSkeleton(columns, spacing)
+        return
+    }
     if (games.isNotEmpty()) {
-        val spacing = if (layout.wide) 16.dp else 12.dp
-        val columns = layout.columns(if (layout.wide) 196.dp else 148.dp, spacing)
         gridItems(
             items = games,
             columns = columns,
@@ -729,138 +770,75 @@ private fun StoreGameCard(
     onClick: () -> Unit,
 ) {
     val colors = Amphora.colors
-    val cardShape = RoundedCornerShape(12.dp)
     val title = game.title.orEmpty().ifBlank { game.sourceGameId }
     val unsupported = game.unsupportedReason != null
-    val notOwned = !game.owned
     val cover by produceState(initialValue = cachedCover(game.sourceGameId), game.sourceGameId) {
         val cached = cachedCover(game.sourceGameId)
         value = cached
         if (cached == null) value = loadCover(game.sourceGameId)
     }
+    val status: Pair<String, Tone>? = when {
+        activeInstall != null -> stringResource(R.string.pill_installing) to Tone.Accent
+        installed -> stringResource(R.string.pill_installed) to Tone.Ok
+        unsupported -> stringResource(R.string.pill_unsupported) to Tone.Neutral
+        !game.owned ->
+            (game.priceLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.pill_not_owned)) to Tone.Neutral
+        else -> null
+    }
+    val byline = game.developer?.takeIf { it.isNotBlank() } ?: game.version?.takeIf { it.isNotBlank() } ?: ""
+    CoverCard(
+        title = title,
+        onClick = onClick,
+        meta = status?.first ?: byline,
+        metaTone = status?.second,
+        metaPulse = activeInstall != null,
+        metaTrailing = game.sizeBytes.takeIf { it > 0 }?.let(Formats::bytes),
+        edge = when {
+            activeInstall != null -> colors.accent.copy(alpha = 0.50f)
+            installed -> colors.ok.copy(alpha = 0.35f)
+            else -> null
+        },
+        dimmed = unsupported,
+    ) { coverShape ->
+        GameCover(
+            seed = game.sourceGameId,
+            title = title,
+            cover = cover,
+            shape = coverShape,
+            bordered = false,
+            aspectRatio = STORE_CAPSULE_RATIO,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!unsupported) {
+            CompatCardBadge(game.compatTier, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
+        if (activeInstall != null) {
+            ProgressTrack(
+                activeInstall.fraction,
+                ticks = false,
+                height = 3.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            )
+        }
+    }
+}
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .pressScale(onClick = onClick)
-            .alpha(if (unsupported) 0.72f else 1f)
-            .clip(cardShape)
-            .background(colors.surface)
-            .border(
-                1.dp,
-                when {
-                    activeInstall != null -> colors.accent.copy(alpha = 0.50f)
-                    installed -> colors.ok.copy(alpha = 0.35f)
-                    else -> colors.hairline
-                },
-                cardShape,
-            ),
-    ) {
-        Box {
-            GameCover(
-                seed = game.sourceGameId,
-                title = title,
-                cover = cover,
-                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-                bordered = false,
-                aspectRatio = 4f / 3f,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            when {
-                activeInstall != null -> StatusPill(
-                    stringResource(R.string.pill_installing),
-                    Tone.Accent,
-                    pulse = true,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
-                )
-                installed -> StatusPill(
-                    stringResource(R.string.pill_installed),
-                    Tone.Ok,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
-                )
-                unsupported -> StatusPill(
-                    stringResource(R.string.pill_unsupported),
-                    Tone.Neutral,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
-                )
-                notOwned -> StatusPill(
-                    game.priceLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.pill_not_owned),
-                    Tone.Neutral,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(colors.canvas.copy(alpha = 0.72f), CircleShape),
-                )
-            }
-            if (!unsupported && game.compatTier != CompatTier.UNKNOWN) {
-                CompatCardBadge(
-                    compatTier = game.compatTier,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                )
-            }
-            if (activeInstall != null) {
-                ProgressTrack(
-                    activeInstall.fraction,
-                    ticks = false,
-                    height = 3.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                )
-            }
-        }
-        val devOrVer = game.developer?.takeIf { it.isNotBlank() } ?: game.version?.takeIf { it.isNotBlank() }
-        val hasMeta = devOrVer != null || game.sizeBytes > 0
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = if (hasMeta) Arrangement.SpaceBetween else Arrangement.Center,
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = colors.text,
-                maxLines = if (hasMeta) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (hasMeta) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        devOrVer.orEmpty(),
-                        style = Amphora.type.monoSmall.copy(fontSize = 11.sp),
-                        color = colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (game.sizeBytes > 0) {
-                        Text(
-                            Formats.bytes(game.sizeBytes),
-                            style = Amphora.type.monoSmall.copy(fontSize = 11.sp),
-                            color = colors.textFaint,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+/** Store header art is 460 × 215; framing it at its own ratio never crops the game's logo. */
+private const val STORE_CAPSULE_RATIO = 460f / 215f
+
+private fun hasSourceMetadata(game: SourceGame): Boolean =
+    game.compatTier in CompatTier.UNSUPPORTED..CompatTier.VERIFIED ||
+        game.controllerSupport in ControllerSupport.NONE..ControllerSupport.FULL ||
+        game.preferDirectTouch ||
+        !game.compatNote.isNullOrBlank()
+
+/** "Update available" / "Up to date" for the picked variant; nothing while installing. */
+@Composable
+private fun VariantStatusPill(action: VariantAction?, installing: Boolean) {
+    when {
+        installing -> Unit
+        action == VariantAction.Update -> StatusPill(stringResource(R.string.catalog_status_update), Tone.Accent)
+        action == VariantAction.Verify -> StatusPill(stringResource(R.string.catalog_status_current), Tone.Ok)
     }
 }
 
@@ -929,90 +907,91 @@ private fun GameDetailSheetContent(
         Spacer(Modifier.height(14.dp))
 
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                GameCover(
-                    seed = detail.sourceGameId,
-                    title = title,
-                    cover = cover,
-                    aspectRatio = 4f / 3f,
-                    modifier = Modifier.width(148.dp),
-                )
+            GameCover(
+                seed = detail.sourceGameId,
+                title = title,
+                cover = cover,
+                aspectRatio = STORE_CAPSULE_RATIO,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            val bytes = variant?.sizeBytes?.takeIf { it > 0 } ?: shown?.sizeBytes ?: 0L
+            val version = shown?.version?.takeIf { it.isNotBlank() }
+            val appId = shown?.steamAppId?.takeIf { it > 0L }
+            if (bytes > 0 || version != null || appId != null) {
+                val stripShape = MaterialTheme.shapes.medium
                 FlowRow(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(stripShape)
+                        .background(colors.surfaceSunken)
+                        .border(1.dp, colors.hairline, stripShape)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val bytes = variant?.sizeBytes?.takeIf { it > 0 } ?: shown?.sizeBytes ?: 0L
-                    if (bytes > 0) {
-                        Readout(stringResource(R.string.game_readout_size), Formats.bytes(bytes))
-                    }
-                    shown?.version?.takeIf { it.isNotBlank() }?.let {
-                        Readout(stringResource(R.string.catalog_readout_version), it)
-                    }
-                    if ((shown?.steamAppId ?: 0L) > 0L) {
-                        Readout("Steam AppID", shown!!.steamAppId.toString())
-                    }
+                    if (bytes > 0) Readout(stringResource(R.string.game_readout_size), Formats.bytes(bytes))
+                    version?.let { Readout(stringResource(R.string.catalog_readout_version), it) }
+                    appId?.let { Readout("Steam AppID", it.toString()) }
                 }
             }
 
-            shown?.let { s ->
-                SourceMetadataBadges(
-                    compatTier = s.compatTier,
-                    compatNote = s.compatNote,
-                    controllerSupport = s.controllerSupport,
-                    preferDirectTouch = s.preferDirectTouch,
-                    showNote = s.unsupportedReason == null,
-                )
+            val ownedReady = (detail as? GameDetail.Ready)?.game
+            when {
+                ownedReady?.unsupportedReason != null ->
+                    Callout(
+                        stringResource(R.string.catalog_unsupported, ownedReady.unsupportedReason!!),
+                        tone = Tone.Warn,
+                        icon = Icons.Outlined.WarningAmber,
+                    )
+                shown != null && hasSourceMetadata(shown) ->
+                    Callout(stringResource(R.string.catalog_section_compat), icon = Icons.Outlined.SportsEsports) {
+                        SourceMetadataBadges(
+                            compatTier = shown.compatTier,
+                            compatNote = shown.compatNote,
+                            controllerSupport = shown.controllerSupport,
+                            preferDirectTouch = shown.preferDirectTouch,
+                        )
+                    }
             }
-
-            shown?.summary?.takeIf { it.isNotBlank() }?.let { summary ->
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textMuted,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
+            if (ownedReady != null && !ownedReady.owned && ownedReady.unsupportedReason == null) {
+                val price = ownedReady.priceLabel?.takeIf { it.isNotBlank() }
+                Callout(
+                    if (price != null) {
+                        stringResource(R.string.catalog_not_owned_price, price)
+                    } else {
+                        stringResource(R.string.catalog_not_owned)
+                    },
                 )
             }
 
             when (detail) {
                 is GameDetail.Loading -> ProgressTrack(null, ticks = false, height = 4.dp)
-                is GameDetail.Failed -> {
-                    Text("✗ ${detail.message}", style = Amphora.type.mono, color = colors.danger)
-                    AmphoraButton(
-                        stringResource(R.string.btn_retry),
-                        onRetryDetail,
-                        kind = ButtonKind.Secondary,
-                        size = ButtonSize.Compact,
-                        icon = Icons.Outlined.Refresh,
+                is GameDetail.Failed ->
+                    Callout(
+                        detail.message,
+                        tone = Tone.Danger,
+                        icon = Icons.Outlined.ErrorOutline,
+                        actions = {
+                            AmphoraButton(
+                                stringResource(R.string.btn_retry),
+                                onRetryDetail,
+                                kind = ButtonKind.Secondary,
+                                size = ButtonSize.Compact,
+                                icon = Icons.Outlined.Refresh,
+                            )
+                        },
                     )
-                }
                 is GameDetail.Ready -> {
-                    detail.game.unsupportedReason?.let { reason ->
-                        Text(
-                            stringResource(R.string.catalog_unsupported, reason),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.warn,
-                        )
-                    }
-                    if (!detail.game.owned && detail.game.unsupportedReason == null) {
-                        val price = detail.game.priceLabel?.takeIf { it.isNotBlank() }
-                        Text(
-                            if (price != null) {
-                                stringResource(R.string.catalog_not_owned_price, price)
-                            } else {
-                                stringResource(R.string.catalog_not_owned)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textMuted,
-                        )
-                    }
                     if (detail.game.owned && variants.size > 1) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionLabel(stringResource(R.string.catalog_variants))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SectionLabel(stringResource(R.string.catalog_variants), Modifier.weight(1f))
+                                VariantStatusPill(action, active != null)
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1029,134 +1008,127 @@ private fun GameDetailSheetContent(
                                 }
                             }
                         }
-                    } else if (detail.game.owned && variants.isEmpty() && detail.game.unsupportedReason == null) {
-                        Text(
-                            stringResource(R.string.catalog_no_variants),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
-                        )
-                    }
-                    if (action == VariantAction.Update) {
-                        Text(
-                            stringResource(R.string.catalog_status_update),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.accent,
-                        )
-                    } else if (action == VariantAction.Verify && active == null) {
-                        Text(
-                            stringResource(R.string.catalog_status_current),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
-                        )
+                    } else {
+                        if (detail.game.owned && variants.isEmpty() && detail.game.unsupportedReason == null) {
+                            Text(
+                                stringResource(R.string.catalog_no_variants),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                            )
+                        }
+                        Row { VariantStatusPill(action, active != null) }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(12.dp))
-        Hairline()
-        Spacer(Modifier.height(12.dp))
-
-        val storeUrl = shown?.storeUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-        when {
-            active != null -> {
-                InstallRow(
-                    install = active,
-                    title = title,
-                    source = sourceName,
-                    onControl = { onControl(active, it) },
-                    onRetry = { onRetryInstall(active) },
-                    onOpenGame = onOpenGame,
-                )
-            }
-            sdkGame != null -> {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        if (action == VariantAction.Update && ready != null && variant != null && canInstall) {
-                            AmphoraButton(
-                                stringResource(R.string.btn_update),
-                                { onInstall(ready, variant.id, false) },
-                                kind = ButtonKind.Primary,
-                                icon = Icons.Outlined.Download,
-                                modifier = Modifier.weight(1f),
-                            )
-                            AmphoraButton(
-                                stringResource(R.string.catalog_play),
-                                {
-                                    onDismiss()
-                                    gate.request(LaunchTarget.Play(sdkGame))
-                                },
-                                kind = ButtonKind.Secondary,
-                                icon = Icons.Outlined.PlayArrow,
-                            )
-                        } else {
-                            AmphoraButton(
-                                stringResource(R.string.catalog_play),
-                                {
-                                    onDismiss()
-                                    gate.request(LaunchTarget.Play(sdkGame))
-                                },
-                                kind = ButtonKind.Primary,
-                                icon = Icons.Outlined.PlayArrow,
-                                modifier = Modifier.weight(1f),
-                            )
+            val storeUrl = shown?.storeUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            when {
+                active != null -> {
+                    InstallRow(
+                        install = active,
+                        title = title,
+                        source = sourceName,
+                        onControl = { onControl(active, it) },
+                        onRetry = { onRetryInstall(active) },
+                        onOpenGame = onOpenGame,
+                    )
+                }
+                sdkGame != null -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (action == VariantAction.Update && ready != null && variant != null && canInstall) {
+                                AmphoraButton(
+                                    stringResource(R.string.btn_update),
+                                    { onInstall(ready, variant.id, false) },
+                                    kind = ButtonKind.Primary,
+                                    icon = Icons.Outlined.Download,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AmphoraButton(
+                                    stringResource(R.string.catalog_play),
+                                    {
+                                        onDismiss()
+                                        gate.request(LaunchTarget.Play(sdkGame))
+                                    },
+                                    kind = ButtonKind.Secondary,
+                                    icon = Icons.Outlined.PlayArrow,
+                                )
+                            } else {
+                                AmphoraButton(
+                                    stringResource(R.string.catalog_play),
+                                    {
+                                        onDismiss()
+                                        gate.request(LaunchTarget.Play(sdkGame))
+                                    },
+                                    kind = ButtonKind.Primary,
+                                    icon = Icons.Outlined.PlayArrow,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (ready != null && variant != null && canInstall) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (ready != null && variant != null && canInstall) {
+                                AmphoraButton(
+                                    stringResource(R.string.btn_verify_files),
+                                    { onInstall(ready, variant.id, true) },
+                                    kind = ButtonKind.Ghost,
+                                    size = ButtonSize.Compact,
+                                )
+                            }
                             AmphoraButton(
-                                stringResource(R.string.btn_verify_files),
-                                { onInstall(ready, variant.id, true) },
+                                stringResource(R.string.catalog_game_page),
+                                { onOpenGame(sdkGame.id) },
                                 kind = ButtonKind.Ghost,
                                 size = ButtonSize.Compact,
+                                icon = Icons.Outlined.SportsEsports,
                             )
+                            if (storeUrl != null) {
+                                AmphoraButton(
+                                    stringResource(R.string.catalog_open_store_page),
+                                    { onOpenBrowser(storeUrl) },
+                                    kind = ButtonKind.Ghost,
+                                    size = ButtonSize.Compact,
+                                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                                )
+                            }
                         }
+                    }
+                }
+                ready != null && ready.owned && variant != null && canInstall && ready.unsupportedReason == null -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         AmphoraButton(
-                            stringResource(R.string.catalog_game_page),
-                            { onOpenGame(sdkGame.id) },
-                            kind = ButtonKind.Ghost,
-                            size = ButtonSize.Compact,
-                            icon = Icons.Outlined.SportsEsports,
+                            stringResource(R.string.btn_install),
+                            { onInstall(ready, variant.id, false) },
+                            kind = ButtonKind.Primary,
+                            icon = Icons.Outlined.Download,
+                            modifier = Modifier.weight(1f),
                         )
                         if (storeUrl != null) {
                             AmphoraButton(
                                 stringResource(R.string.catalog_open_store_page),
                                 { onOpenBrowser(storeUrl) },
                                 kind = ButtonKind.Ghost,
-                                size = ButtonSize.Compact,
                                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
                             )
                         }
                     }
                 }
-            }
-            ready != null && ready.owned && variant != null && canInstall && ready.unsupportedReason == null -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                storeUrl != null -> {
                     AmphoraButton(
-                        stringResource(R.string.btn_install),
-                        { onInstall(ready, variant.id, false) },
+                        stringResource(R.string.catalog_open_store_page),
+                        { onOpenBrowser(storeUrl) },
                         kind = ButtonKind.Primary,
-                        icon = Icons.Outlined.Download,
-                        modifier = Modifier.weight(1f),
+                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    if (storeUrl != null) {
-                        AmphoraButton(
-                            stringResource(R.string.catalog_open_store_page),
-                            { onOpenBrowser(storeUrl) },
-                            kind = ButtonKind.Ghost,
-                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                        )
-                    }
                 }
             }
-            storeUrl != null -> {
-                AmphoraButton(
-                    stringResource(R.string.catalog_open_store_page),
-                    { onOpenBrowser(storeUrl) },
-                    kind = ButtonKind.Primary,
-                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+
+            shown?.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionLabel(stringResource(R.string.catalog_section_about))
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                }
             }
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -102,9 +104,10 @@ private const val SWELL = 0.38f
 private val RimWidth = 1.5.dp
 
 /**
- * Pure-Canvas liquid flood expanding from the tapped Start button to fill the screen
- * in [Amphora.colors.accent], enabling a zero-seam handoff into the session, where the
- * same color gathers into the game's cover. When the library comes back from the
+ * Pure-Canvas liquid flood expanding from the tapped Start button to fill the screen. It
+ * leaves in the button's own tones (accent for Play, raised graphite for tools), turns into
+ * the transition's flood color (the canvas) as it grows, and hands off seamlessly to the
+ * session, whose boot screen starts on that same color. When the library comes back from the
  * session, the flood it left with flows back into the button.
  */
 @Composable
@@ -209,7 +212,7 @@ private fun LaunchFloodCanvas(
     var viewport by remember { mutableStateOf(Size.Zero) }
     var covered by remember(transition.startedAt) { mutableStateOf(false) }
     var showSlowHint by remember(transition.startedAt) { mutableStateOf(false) }
-    var elapsedSec by remember(transition.startedAt) { mutableStateOf(0) }
+    var elapsedSec by remember(transition.startedAt) { mutableIntStateOf(0) }
     val latestOnProgress by rememberUpdatedState(onProgress)
 
     fun edgeValue(i: Int): Float = edges[i].value.let { if (reached[i]) maxOf(it, 1f) else it }
@@ -363,7 +366,12 @@ private fun LaunchFloodCanvas(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(12.dp))
-                ProgressTrack(progress = barProgress, ticks = false, height = 4.dp, modifier = Modifier.width(220.dp))
+                ProgressTrack(
+                    progress = barProgress,
+                    ticks = false,
+                    height = 4.dp,
+                    modifier = Modifier.fillMaxWidth(if (compact) 0.72f else 0.6f).widthIn(max = 260.dp),
+                )
                 if (detailText != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(

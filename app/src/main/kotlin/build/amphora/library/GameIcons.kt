@@ -7,9 +7,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import build.amphora.LocalAppGraph
 import build.amphora.sdk.library.Game
@@ -66,6 +68,34 @@ fun rememberGameArtwork(game: Game): GameArtwork {
         artwork = loaded
     }
     return artwork ?: GameArtwork()
+}
+
+/** A game source's store cover for a plugin-installed game: which plugin, and which of its games. */
+@Immutable
+data class StoreCoverRef(val pluginId: String, val sourceGameId: String)
+
+/**
+ * [game]'s artwork, falling back to its store cover when the game came from a plugin and has no
+ * local cover file. The store cover is read from [build.amphora.plugins.PluginArtworkCache]'s
+ * memory and disk tiers only (the catalog fetched it), so the library never calls the plugin.
+ */
+@Composable
+fun rememberGameArtwork(game: Game, store: StoreCoverRef?): GameArtwork {
+    val base = rememberGameArtwork(game)
+    val graph = LocalAppGraph.current
+    val storeArt by produceState<Pair<ImageBitmap, CoverPalette?>?>(null, store) {
+        val ref = store ?: return@produceState
+        val bitmap = graph.pluginArtwork.peekOrDisk(ref.pluginId, ref.sourceGameId) ?: return@produceState
+        value = bitmap to withContext(Dispatchers.Default) { extractCoverPalette(bitmap.asAndroidBitmap()) }
+    }
+    val art = storeArt
+    return if (base.cover != null ||
+        art == null
+    ) {
+        base
+    } else {
+        base.copy(cover = art.first, palette = art.second ?: base.palette)
+    }
 }
 
 /** Convenience accessor when only the PE icon is needed. */
