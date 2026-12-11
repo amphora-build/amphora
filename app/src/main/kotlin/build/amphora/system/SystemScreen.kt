@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Gavel
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Translate
@@ -68,6 +69,7 @@ import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.Screen
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.ui.components.AmphoraButton
+import build.amphora.ui.components.AmphoraSwitch
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Hairline
@@ -785,6 +787,8 @@ private fun GeneralPanel(
         Hairline()
         LanguageRow()
         Hairline()
+        AutoArtworkRow()
+        Hairline()
         ListRow(
             stringResource(R.string.system_btn_licenses),
             leading = { IconTile(Icons.Outlined.Gavel) },
@@ -837,6 +841,24 @@ private fun LanguageRow() {
             )
         }
     }
+}
+
+@Composable
+private fun AutoArtworkRow() {
+    val graph = LocalAppGraph.current
+    val enabled by graph.prefs.autoFetchArtwork.collectAsStateWithLifecycle()
+    ListRow(
+        stringResource(R.string.system_auto_artwork_title),
+        detail = stringResource(R.string.system_auto_artwork_desc),
+        leading = { IconTile(Icons.Outlined.Image) },
+        trailing = {
+            AmphoraSwitch(
+                checked = enabled,
+                onCheckedChange = graph.prefs::setAutoFetchArtwork,
+            )
+        },
+        onClick = { graph.prefs.setAutoFetchArtwork(!enabled) },
+    )
 }
 
 @Composable

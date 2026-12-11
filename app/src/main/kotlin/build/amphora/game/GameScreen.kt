@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -85,6 +86,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.ExternalLaunch
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.artwork.ArtworkPickerSheet
 import build.amphora.library.GameArtwork
 import build.amphora.library.GameStage
 import build.amphora.library.SpotlightBackdrop
@@ -228,6 +230,7 @@ private fun GameContent(
     val canPinShortcut = remember(context) { ExternalLaunch.canPinShortcut(context) }
     val copy = rememberCopier()
     var renaming by rememberSaveable { mutableStateOf(false) }
+    var pickingArtwork by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmImport by rememberSaveable { mutableStateOf(false) }
     var prefixDanger by rememberSaveable { mutableStateOf<PrefixDanger?>(null) }
@@ -278,6 +281,7 @@ private fun GameContent(
                     Spacer(Modifier.weight(1f))
                     GameOverflowMenu(
                         canPinShortcut = canPinShortcut,
+                        onChangeArtwork = { pickingArtwork = true },
                         onPinShortcut = {
                             val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
                             if (ok) {
@@ -454,6 +458,13 @@ private fun GameContent(
             )
         null -> Unit
     }
+    ArtworkPickerSheet(
+        visible = pickingArtwork,
+        game = game,
+        store = managed?.let { StoreCoverRef(it.pluginId, it.sourceGameId) },
+        artwork = artwork,
+        onDismiss = { pickingArtwork = false },
+    )
 }
 
 private enum class PrefixDanger { Reset, Delete }
@@ -1228,13 +1239,26 @@ private fun DetailTile(section: DetailSection, selected: Boolean, modifier: Modi
     }
 }
 
-/** Secondary header actions (shortcut, rename), kept out of the way of the stage's CTA. */
+/** Secondary header actions (artwork, rename, shortcut), kept out of the way of the stage's CTA. */
 @Composable
-private fun GameOverflowMenu(canPinShortcut: Boolean, onPinShortcut: () -> Unit, onRename: () -> Unit) {
+private fun GameOverflowMenu(
+    canPinShortcut: Boolean,
+    onChangeArtwork: () -> Unit,
+    onPinShortcut: () -> Unit,
+    onRename: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.game_more_actions), { open = true })
         AmphoraMenu(expanded = open, onDismiss = { open = false }) {
+            AmphoraMenuItem(
+                stringResource(R.string.game_action_artwork),
+                {
+                    open = false
+                    onChangeArtwork()
+                },
+                icon = Icons.Outlined.Image,
+            )
             AmphoraMenuItem(
                 stringResource(R.string.game_action_rename),
                 {

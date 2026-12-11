@@ -771,4 +771,25 @@
     <string name="catalog_featured">精选</string>
     <string name="store_showcase_installed">最近安装</string>
     <string name="store_showcase_open">打开 %1$s</string>
+    <string name="game_action_artwork">更换封面</string>
+    <string name="system_auto_artwork_title">自动获取封面</string>
+    <string name="system_auto_artwork_desc">联网为本机游戏静默匹配封面、宽幅背景与标题 Logo</string>
+    <string name="artwork_picker_title">封面与背景</string>
+    <string name="artwork_slot_cover">封面</string>
+    <string name="artwork_slot_hero">背景</string>
+    <string name="artwork_slot_logo">Logo</string>
+    <string name="artwork_tag_custom">自定义</string>
+    <string name="artwork_btn_pick_cover">相册选封面</string>
+    <string name="artwork_btn_pick_hero">相册选背景</string>
+    <string name="artwork_btn_reset">恢复默认</string>
+    <string name="artwork_btn_rematch">重新匹配</string>
+    <string name="artwork_section_online">在线换图</string>
+    <string name="artwork_search_hint">游戏名、Steam AppID 或 VNDB (v2002)</string>
+    <string name="artwork_btn_search">搜索</string>
+    <string name="artwork_searching">正在搜索 Steam、SteamGridDB、VNDB…</string>
+    <string name="artwork_search_error">暂时连不上封面服务，请检查网络后重试。</string>
+    <string name="artwork_search_empty">没找到匹配结果，可以换个名称再搜或直接从相册选图。</string>
+    <string name="artwork_msg_updated">封面已更新</string>
+    <string name="artwork_msg_failed">图片加载失败</string>
+    <string name="artwork_msg_reset">已恢复默认封面</string>
 </resources>

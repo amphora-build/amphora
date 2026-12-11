@@ -811,4 +811,25 @@
     <string name="catalog_featured">Featured</string>
     <string name="store_showcase_installed">Recently installed</string>
     <string name="store_showcase_open">Open %1$s</string>
+    <string name="game_action_artwork">Change artwork</string>
+    <string name="system_auto_artwork_title">Auto-fetch game artwork</string>
+    <string name="system_auto_artwork_desc">Silently match covers, wide heroes and logos for local games</string>
+    <string name="artwork_picker_title">Artwork</string>
+    <string name="artwork_slot_cover">Cover</string>
+    <string name="artwork_slot_hero">Hero</string>
+    <string name="artwork_slot_logo">Logo</string>
+    <string name="artwork_tag_custom">Custom</string>
+    <string name="artwork_btn_pick_cover">Cover from gallery</string>
+    <string name="artwork_btn_pick_hero">Hero from gallery</string>
+    <string name="artwork_btn_reset">Reset to default</string>
+    <string name="artwork_btn_rematch">Re-match</string>
+    <string name="artwork_section_online">Online artwork</string>
+    <string name="artwork_search_hint">Title, Steam AppID, or VNDB ID (v2002)</string>
+    <string name="artwork_btn_search">Search</string>
+    <string name="artwork_searching">Searching Steam, SteamGridDB, VNDB…</string>
+    <string name="artwork_search_error">Could not reach the artwork service. Check your connection and try again.</string>
+    <string name="artwork_search_empty">No matching artwork found. Try another title or pick from gallery.</string>
+    <string name="artwork_msg_updated">Artwork updated</string>
+    <string name="artwork_msg_failed">Could not load artwork image</string>
+    <string name="artwork_msg_reset">Artwork reset to default</string>
 </resources>

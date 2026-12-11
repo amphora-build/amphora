@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import build.amphora.artwork.GameArtworkStore
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.SyncDirection
@@ -90,6 +91,18 @@ class AppGraph(val app: Application) {
 
     /** Process-wide memory + disk cache for plugin catalog covers. */
     val pluginArtwork: PluginArtworkCache by lazy { PluginArtworkCache(File(app.cacheDir, "plugin-artwork")) }
+
+    /** Persistent multi-slot cover/hero/logo store with silent auto-scraping and custom overrides. */
+    internal val artworkStore: GameArtworkStore by lazy {
+        GameArtworkStore(
+            rootDir = File(app.filesDir, "game-artwork"),
+            scope = scope,
+            pluginArtwork = pluginArtwork,
+            plugins = ::plugins,
+            ensureIcon = { game -> sdk.library.ensureIcon(game) },
+            autoFetchEnabled = { prefs.autoFetchArtwork.value },
+        )
+    }
 
     private val downloadTracker: DownloadSpeedTracker by lazy { DownloadSpeedTracker(plugins.installs, scope) }
 
@@ -268,9 +281,17 @@ class UiPrefs(context: Context) {
     private val _settingsLevel = MutableStateFlow(readLevel())
     val settingsLevel: StateFlow<SettingLevel> = _settingsLevel.asStateFlow()
 
+    private val _autoFetchArtwork = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ARTWORK, true))
+    val autoFetchArtwork: StateFlow<Boolean> = _autoFetchArtwork.asStateFlow()
+
     fun setSettingsLevel(level: SettingLevel) {
         prefs.edit { putString(KEY_LEVEL, level.name) }
         _settingsLevel.value = level
+    }
+
+    fun setAutoFetchArtwork(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_AUTO_ARTWORK, enabled) }
+        _autoFetchArtwork.value = enabled
     }
 
     /** Where the add-game browser was last, so it reopens there. */
@@ -285,6 +306,7 @@ class UiPrefs(context: Context) {
     private companion object {
         const val KEY_LEVEL = "settings.level"
         const val KEY_BROWSE = "browse.dir"
+        const val KEY_AUTO_ARTWORK = "artwork.auto_fetch"
     }
 }
 

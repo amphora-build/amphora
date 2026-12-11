@@ -211,7 +211,7 @@ internal fun SpotlightBackdrop(
         )
         Box(
             Modifier.matchParentSize().background(
-                Brush.verticalGradient(0.0f to colors.canvas.copy(alpha = 0.55f), 0.14f to Color.Transparent),
+                Brush.verticalGradient(0.0f to colors.canvas.copy(alpha = 0.74f), 0.20f to Color.Transparent),
             ),
         )
     }
