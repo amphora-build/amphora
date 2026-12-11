@@ -35,6 +35,8 @@ public data class AmphoraType(
     val monoDisplay: TextStyle,
 )
 
+private const val TNUM = "tnum"
+
 internal val DefaultAmphoraType =
     AmphoraType(
         overline =
@@ -45,10 +47,17 @@ internal val DefaultAmphoraType =
             letterSpacing = 0.14.em,
             lineHeight = 14.sp,
         ),
-        monoSmall = TextStyle(fontFamily = MonoFamily, fontSize = 11.sp, lineHeight = 16.sp),
-        mono = TextStyle(fontFamily = MonoFamily, fontSize = 12.5.sp, lineHeight = 18.sp),
+        // Tabular figures on every readout style: counters, timers and speeds never jitter sideways.
+        monoSmall = TextStyle(
+            fontFamily = MonoFamily,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = TNUM,
+        ),
+        mono = TextStyle(fontFamily = MonoFamily, fontSize = 12.5.sp, lineHeight = 18.sp, fontFeatureSettings = TNUM),
         monoLarge = TextStyle(
             fontFamily = MonoFamily,
+            fontFeatureSettings = TNUM,
             fontWeight = FontWeight.Medium,
             fontSize = 15.sp,
             lineHeight = 20.sp,
@@ -56,6 +65,7 @@ internal val DefaultAmphoraType =
         monoDisplay =
         TextStyle(
             fontFamily = MonoFamily,
+            fontFeatureSettings = TNUM,
             fontWeight = FontWeight.Medium,
             fontSize = 28.sp,
             lineHeight = 32.sp,

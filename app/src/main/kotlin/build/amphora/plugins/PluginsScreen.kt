@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -38,7 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -59,9 +60,15 @@ import build.amphora.library.rememberStageArtwork
 import build.amphora.library.rememberStageScroll
 import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
+import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchTarget
+import build.amphora.sdk.session.SessionState
 import build.amphora.shell.Screen
 import build.amphora.shell.gridItems
+import build.amphora.shell.launchAnchor
+import build.amphora.shell.rememberLaunchGate
+import build.amphora.shell.rememberNow
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraDialog
 import build.amphora.ui.components.AmphoraMenu
@@ -128,6 +135,12 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
     }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
+    val now by rememberNow(periodMillis = 60_000)
+    val gate = rememberLaunchGate()
+    val runtime by graph.sdk.runtime.state.collectAsStateWithLifecycle()
+    val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
+    val liveGameId = (session as? SessionState.Live)?.session?.gameId
+    val canLaunch = runtime is RuntimeState.Ready && session is SessionState.Idle
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -169,34 +182,56 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
                 val record = ui.managed[game.id] ?: return@let
                 val store = ui.pluginName(record.pluginId)
                 item(key = "showcase") {
+                    val buttonSize = if (layout.wide) ButtonSize.Large else ButtonSize.Regular
+                    var playBounds by remember { mutableStateOf<Rect?>(null) }
+                    // The player's own latest store game: play (or resume) it here, its store one step aside.
                     ShowcaseStage(
                         eyebrow = stringResource(
                             if (game.lastPlayedAt != null) {
-                                R.string.library_hero_recent
+                                R.string.library_hero_continue
                             } else {
                                 R.string.store_showcase_installed
                             },
                         ),
                         title = game.title,
-                        byline = game.lastPlayedAt?.let { formatAgo(it) },
+                        byline = (game.lastPlayedAt ?: game.addedAt).let { formatAgo(it, now) },
                         wide = layout.wide,
                         height = HUB_STAGE,
                         artBand = artBand,
                         tags = { Tag(store, tone = Tone.Accent) },
                     ) {
+                        if (liveGameId == game.id) {
+                            AmphoraButton(
+                                stringResource(R.string.game_btn_resume),
+                                onClick = graph.launcher::resume,
+                                kind = ButtonKind.Primary,
+                                size = buttonSize,
+                                icon = Icons.Outlined.PlayArrow,
+                            )
+                        } else {
+                            AmphoraButton(
+                                stringResource(R.string.game_btn_play),
+                                onClick = { gate.request(LaunchTarget.Play(game), playBounds) },
+                                modifier = Modifier.launchAnchor(graph.launcher.anchors, LaunchTarget.Play(game)) {
+                                    playBounds = it
+                                },
+                                kind = ButtonKind.Primary,
+                                size = buttonSize,
+                                icon = Icons.Outlined.PlayArrow,
+                                enabled = canLaunch,
+                            )
+                        }
                         AmphoraButton(
                             stringResource(R.string.store_showcase_open, store),
                             onClick = { onOpenCatalog(record.pluginId) },
-                            kind = ButtonKind.Primary,
-                            size = if (layout.wide) ButtonSize.Large else ButtonSize.Regular,
+                            kind = ButtonKind.Secondary,
+                            size = buttonSize,
                             icon = Icons.Outlined.Storefront,
                         )
-                        AmphoraButton(
+                        IconAction(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                             stringResource(R.string.library_hero_details),
                             onClick = { onOpenGame(game.id) },
-                            kind = ButtonKind.Secondary,
-                            size = if (layout.wide) ButtonSize.Large else ButtonSize.Regular,
-                            icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         )
                     }
                 }
@@ -426,8 +461,9 @@ private fun PluginRow(
 }
 
 /**
- * One enabled store as a storefront door: its hue washed across the tile, a large monogram, the
- * name and what it already put in the library. The whole tile opens the catalog.
+ * One enabled store as a storefront door: a neutral tile (the store's hue lives on its monogram
+ * tile alone, so a row of stores never reads as a row of paint swatches), the name and what it
+ * already put in the library. The whole tile opens the catalog.
  */
 @Composable
 private fun StoreTile(
@@ -448,15 +484,18 @@ private fun StoreTile(
             .height(112.dp)
             .clip(shape)
             .background(colors.surface)
-            .background(Brush.horizontalGradient(listOf(hue.copy(alpha = 0.22f), hue.copy(alpha = 0.04f))))
-            .border(1.dp, hue.copy(alpha = 0.30f), shape)
+            .border(1.dp, colors.hairline, shape)
             .focusableClick(shape, onClickLabel = name, onClick = onBrowse)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(
-            Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(hue.copy(alpha = 0.18f)),
+            Modifier
+                .size(56.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(hue.copy(alpha = 0.16f))
+                .border(1.dp, hue.copy(alpha = 0.32f), MaterialTheme.shapes.medium),
             contentAlignment = Alignment.Center,
         ) {
             Text(

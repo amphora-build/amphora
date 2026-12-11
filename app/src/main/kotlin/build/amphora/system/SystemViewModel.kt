@@ -46,6 +46,8 @@ data class PrefixOverview(val template: TemplateInfo?, val prefixes: List<Prefix
 data class SystemUi(
     val device: Load<DeviceInfo> = Load.Loading,
     val prefixes: Load<PrefixOverview> = Load.Loading,
+    /** [prefixes] is the last known overview while a fresh measurement runs. */
+    val prefixesRefreshing: Boolean = false,
     val logs: Load<List<LogFile>> = Load.Loading,
     val verify: Load<VerifyResult>? = null,
     val storageAccess: Boolean = false,
@@ -55,7 +57,9 @@ data class SystemUi(
 
 class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     private val sdk = graph.sdk
-    private val _ui = MutableStateFlow(SystemUi())
+    private val _ui = MutableStateFlow(
+        graph.lastPrefixOverview?.let { SystemUi(prefixes = Load.Done(it), prefixesRefreshing = true) } ?: SystemUi(),
+    )
     val ui: StateFlow<SystemUi> = _ui.asStateFlow()
 
     val runtime: StateFlow<RuntimeState> = sdk.runtime.state
@@ -76,7 +80,11 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     fun refresh() {
         sdk.runtime.refresh()
         _ui.update { it.copy(storageAccess = Environment.isExternalStorageManager()) }
-        viewModelScope.launch { _ui.update { it.copy(prefixes = loadPrefixes()) } }
+        viewModelScope.launch {
+            _ui.update { it.copy(prefixesRefreshing = it.prefixes is Load.Done) }
+            val prefixes = loadPrefixes()
+            _ui.update { it.copy(prefixes = prefixes, prefixesRefreshing = false) }
+        }
         viewModelScope.launch { _ui.update { it.copy(logs = load { sdk.logs.list() }) } }
     }
 
@@ -134,7 +142,7 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     private suspend fun loadPrefixes(): Load<PrefixOverview> =
-        load { PrefixOverview(sdk.prefixes.template(), sdk.prefixes.list()) }
+        load { PrefixOverview(sdk.prefixes.template(), sdk.prefixes.list()).also { graph.lastPrefixOverview = it } }
 
     fun clearLogs() = busy(R.string.msg_logs_cleared) {
         sdk.logs.clear()

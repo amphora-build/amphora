@@ -14,13 +14,16 @@ import androidx.compose.ui.unit.dp
  * a panel expands; masonry keeps both edges close at any content length.
  *
  * Column slots are sticky: they are assigned once and only reassigned when the child count, column
- * count or width changes, so a panel animating open never makes its neighbours jump columns.
+ * count or width changes, so a panel animating open never makes its neighbours jump columns. A
+ * change of [rebalanceKey] (a panel's content settled: loading became loaded) re-packs them at
+ * their new heights.
  */
 @Composable
 public fun MasonryColumns(
     modifier: Modifier = Modifier,
     columns: Int = 2,
     spacing: Dp = 16.dp,
+    rebalanceKey: Any? = null,
     content: @Composable () -> Unit,
 ) {
     // Plain (non-snapshot) memory: written during measure, which must not invalidate anything.
@@ -30,7 +33,10 @@ public fun MasonryColumns(
         val columnWidth = ((constraints.maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(0)
         val placeables = measurables.map { it.measure(Constraints.fixedWidth(columnWidth)) }
         val reassign =
-            slots.assignment.size != placeables.size || slots.columns != columns || slots.width != columnWidth
+            slots.assignment.size != placeables.size ||
+                slots.columns != columns ||
+                slots.width != columnWidth ||
+                slots.key != rebalanceKey
         if (reassign) {
             val greedy = IntArray(columns)
             slots.assignment = IntArray(placeables.size) { index ->
@@ -38,6 +44,7 @@ public fun MasonryColumns(
             }
             slots.columns = columns
             slots.width = columnWidth
+            slots.key = rebalanceKey
         }
         val heights = IntArray(columns)
         val placements =
@@ -58,4 +65,5 @@ private class MasonrySlots {
     var assignment: IntArray = IntArray(0)
     var columns: Int = 0
     var width: Int = -1
+    var key: Any? = null
 }

@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -236,10 +237,19 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
         null
     }
 
-    // The store front's stage: its first playable game, full-bleed behind the header like the
-    // library spotlight, until the player searches.
+    // The store front's stage: a discovery feed's first playable game, full-bleed behind the header
+    // like the library spotlight, until the player searches. The player's own list (the default
+    // feed of a store that also has discovery feeds) is not "featured": it gets no stage.
+    val discoveryFeed = ui.selectedFeedId != null || feeds.isEmpty()
     val featured = visibleGames.firstOrNull { it.unsupportedReason == null }
-        ?.takeIf { ready && isLoaded && !ui.isRemoteSearch && ui.trimmedQuery.isEmpty() }
+        ?.takeIf {
+            discoveryFeed && visibleGames.size > 1 && ready && isLoaded && !ui.isRemoteSearch &&
+                ui.trimmedQuery.isEmpty()
+        }
+    // The stage already shows it: the grid starts with the next game, never the same one twice.
+    val gridGames = remember(visibleGames, featured) {
+        if (featured == null) visibleGames else visibleGames.filterNot { it.sourceGameId == featured.sourceGameId }
+    }
     val featuredCover by produceState(featured?.let { model.cachedCover(it.sourceGameId) }, featured?.sourceGameId) {
         val id = featured?.sourceGameId
         // Never keep the previous feed's art while the new featured cover loads.
@@ -378,7 +388,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                             sourceName = name,
                             canSearch = connection.canSearch,
                             ui = ui,
-                            games = visibleGames,
+                            games = gridGames,
                             installs = installs,
                             canInstall = connection.canInstall,
                             onFocusSearch = {
@@ -393,8 +403,9 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
         }
 
         val currentDetail = detail
+        // The last detail stays drawn while the sheet slides out; recorded after composition.
         var retainedDetail by remember { mutableStateOf<GameDetail?>(null) }
-        if (currentDetail != null) retainedDetail = currentDetail
+        SideEffect { if (currentDetail != null) retainedDetail = currentDetail }
 
         AmphoraSideSheet(
             visible = currentDetail != null,

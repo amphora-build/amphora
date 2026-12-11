@@ -83,13 +83,15 @@ public fun KeyValueRow(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Sans key and mono value share a first baseline, so the pair reads as one line.
         Text(
             key,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textMuted,
-            modifier = if (labelWidth != null) Modifier.width(labelWidth) else Modifier.widthIn(max = 112.dp),
+            modifier = (if (labelWidth != null) Modifier.width(labelWidth) else Modifier.widthIn(max = 112.dp))
+                .alignByBaseline(),
         )
-        SelectionContainer(Modifier.weight(1f)) {
+        SelectionContainer(Modifier.weight(1f).alignByBaseline()) {
             Text(
                 value,
                 style = if (mono) Amphora.type.mono else MaterialTheme.typography.bodyMedium,

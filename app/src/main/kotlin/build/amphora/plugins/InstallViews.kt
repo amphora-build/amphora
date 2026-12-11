@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -356,7 +355,8 @@ fun DownloadsHeaderPill(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val shape = MaterialTheme.shapes.small
     Row(
         modifier
-            .heightIn(min = 40.dp)
+            // One header band: the same 36dp as the search pill, `IconAction` and compact buttons.
+            .height(36.dp)
             .clip(shape)
             .background(colors.surfaceRaised)
             .border(1.dp, colors.hairlineStrong, shape)

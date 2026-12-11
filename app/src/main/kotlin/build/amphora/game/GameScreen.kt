@@ -430,7 +430,7 @@ private fun GameContent(
                 )
             }
             item(key = "diagnostics") {
-                DiagnosticsRow(game = game, onRefresh = model::refresh, onOpen = { sheet = DetailSheet.Diagnostics })
+                DiagnosticsRow(game = game, onOpen = { sheet = DetailSheet.Diagnostics })
             }
         }
     }
@@ -866,14 +866,37 @@ private fun SourcePanel(
 ) {
     val buildLabel = remember(record.buildToken) { formatBuildSummary(record.buildToken) }
     val remote = (updateState as? SourceUpdateState.Loaded)?.remote
+    val variants = remember(remote) { remote?.variants.orEmpty().filterNotNull() }
+    // The player's branch pick outlives a re-check (a fresh `remote`); unpicked, the installed one.
+    var pickedVariantId by rememberSaveable(record.pluginId, record.sourceGameId) { mutableStateOf<String?>(null) }
+    val selectedVariant =
+        variants.firstOrNull { it.id == pickedVariantId } ?: remote?.let { preferredVariant(it, record) }
+    val busy = updateState == SourceUpdateState.Checking || startingAction != null
 
     Panel(Modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.game_source_title)) {
             Tag(sourceName, tone = Tone.Accent)
         }
-        KeyValueRow(stringResource(R.string.game_source_branch), record.variantId, labelWidth = SOURCE_LABEL_WIDTH)
-        if (buildLabel != null) {
-            KeyValueRow(stringResource(R.string.game_source_build), buildLabel, labelWidth = SOURCE_LABEL_WIDTH)
+        if (variants.size > 1 && activeInstall == null) {
+            // One row once the source has answered: the branch as a picker, the installed build beside it.
+            BranchSelector(
+                variants = variants,
+                selectedId = selectedVariant?.id,
+                installedId = record.variantId,
+                build = buildLabel,
+                enabled = !busy,
+                onSelect = { pickedVariantId = it },
+            )
+        } else {
+            val branchLabel = variants.firstOrNull { it.id == record.variantId }?.label?.ifBlank { null }
+            KeyValueRow(
+                stringResource(R.string.game_source_branch),
+                branchLabel ?: record.variantId,
+                labelWidth = SOURCE_LABEL_WIDTH,
+            )
+            if (buildLabel != null) {
+                KeyValueRow(stringResource(R.string.game_source_build), buildLabel, labelWidth = SOURCE_LABEL_WIDTH)
+            }
         }
         Spacer(Modifier.height(6.dp))
         SourceMetadataBadges(
@@ -896,7 +919,15 @@ private fun SourcePanel(
                 )
             }
         } else {
-            SourceUpdateBand(record, updateState, startingAction, running, onCheckUpdates, onStartAction)
+            SourceUpdateBand(
+                record,
+                updateState,
+                selectedVariant,
+                startingAction,
+                running,
+                onCheckUpdates,
+                onStartAction,
+            )
         }
         if (cloudSyncSupported) {
             CloudSyncBand(
@@ -946,18 +977,13 @@ private val SOURCE_LABEL_WIDTH = 72.dp
 private fun SourceUpdateBand(
     record: ManagedGameRecord,
     updateState: SourceUpdateState,
+    selectedVariant: GameVariant?,
     starting: SourceAction?,
     running: Boolean,
     onCheckUpdates: () -> Unit,
     onStartAction: (variantId: String, verify: Boolean) -> Unit,
 ) {
     val colors = Amphora.colors
-    val remote = (updateState as? SourceUpdateState.Loaded)?.remote
-    val variants = remember(remote) { remote?.variants.orEmpty().filterNotNull() }
-    var pickedVariantId by rememberSaveable(record.pluginId, record.sourceGameId, remote) {
-        mutableStateOf(remote?.let { preferredVariant(it, record)?.id } ?: record.variantId)
-    }
-    val selectedVariant = variants.firstOrNull { it.id == pickedVariantId } ?: variants.firstOrNull()
     val action = selectedVariant?.let { variantAction(record, it) }
     val switching = action == VariantAction.Update && selectedVariant.id != record.variantId
     val targetVariantId = selectedVariant?.id ?: record.variantId
@@ -1006,15 +1032,6 @@ private fun SourceUpdateBand(
                     color = if (updateState is SourceUpdateState.Failed && !busy) colors.danger else colors.textMuted,
                 )
             }
-            if (variants.size > 1) {
-                BranchSelector(
-                    variants = variants,
-                    selectedId = selectedVariant?.id,
-                    installedId = record.variantId,
-                    enabled = !busy,
-                    onSelect = { pickedVariantId = it },
-                )
-            }
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1048,7 +1065,7 @@ private fun SourceUpdateBand(
             AmphoraButton(
                 stringResource(R.string.btn_verify_files),
                 { onStartAction(targetVariantId, true) },
-                kind = ButtonKind.Ghost,
+                kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
                 enabled = !running && !busy,
             )
@@ -1056,12 +1073,16 @@ private fun SourceUpdateBand(
     }
 }
 
-/** "Branch: <label> ▾", an anchored menu of the source's variants (the installed one marked). */
+/**
+ * "Branch [<label> ▾]  build N": an anchored menu of the source's variants (the installed one
+ * marked), with the installed [build] beside it, laid out on [SourcePanel]'s fact columns.
+ */
 @Composable
 private fun BranchSelector(
     variants: List<GameVariant>,
     selectedId: String?,
     installedId: String,
+    build: String?,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
@@ -1069,12 +1090,16 @@ private fun BranchSelector(
     var open by remember { mutableStateOf(false) }
     val label: (GameVariant) -> String = { v -> v.label?.ifBlank { null } ?: v.id }
     val selected = variants.firstOrNull { it.id == selectedId }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(
             stringResource(R.string.game_source_branch),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.textMuted,
-            modifier = Modifier.width(SOURCE_LABEL_WIDTH - 10.dp),
+            modifier = Modifier.width(SOURCE_LABEL_WIDTH),
         )
         Box {
             AmphoraButton(
@@ -1101,6 +1126,9 @@ private fun BranchSelector(
                     )
                 }
             }
+        }
+        if (build != null) {
+            Text(build, style = Amphora.type.mono, color = colors.textMuted, maxLines = 1)
         }
     }
 }
@@ -1428,9 +1456,12 @@ private fun PrefixFacts(game: Game, info: PrefixInfo) {
 /** The label column of the detail page's key/value facts, so values line up down a sheet. */
 private val DETAIL_LABEL_WIDTH = 88.dp
 
-/** Files and diagnostics, one compact row: the executable at a glance, the full readout a tap away. */
+/**
+ * Files and diagnostics, one compact row with one affordance: the executable at a glance, the full
+ * readout (and its reload) a tap away.
+ */
 @Composable
-private fun DiagnosticsRow(game: Game, onRefresh: () -> Unit, onOpen: () -> Unit) {
+private fun DiagnosticsRow(game: Game, onOpen: () -> Unit) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.large
     Row(
@@ -1460,13 +1491,6 @@ private fun DiagnosticsRow(game: Game, onRefresh: () -> Unit, onOpen: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        AmphoraButton(
-            stringResource(R.string.btn_reload),
-            onRefresh,
-            kind = ButtonKind.Ghost,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.Refresh,
-        )
         Icon(
             Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
@@ -1476,15 +1500,25 @@ private fun DiagnosticsRow(game: Game, onRefresh: () -> Unit, onOpen: () -> Unit
     }
 }
 
-/** A detail sheet's title row: what it is, an optional one-line summary, and close. */
+/** A detail sheet's title row: what it is, an optional one-line summary, [actions] and close. */
 @Composable
-private fun SheetHeader(title: String, summary: String?, onDismiss: () -> Unit) {
+private fun SheetHeader(
+    title: String,
+    summary: String?,
+    onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     val colors = Amphora.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = colors.text)
             if (summary != null) Text(summary, style = Amphora.type.monoSmall, color = colors.textMuted)
         }
+        actions()
         IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
     }
     Spacer(Modifier.height(12.dp))
@@ -1619,7 +1653,15 @@ private fun DiagnosticsSideSheet(
             stringResource(R.string.game_section_diagnostics),
             "${game.exeName} · ${Formats.bytes(game.exeSize)}",
             onDismiss,
-        )
+        ) {
+            AmphoraButton(
+                stringResource(R.string.btn_reload),
+                onRefresh,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Refresh,
+            )
+        }
         val scroll = rememberScrollState()
         Column(
             Modifier
@@ -1629,20 +1671,7 @@ private fun DiagnosticsSideSheet(
                 .verticalScroll(scroll)
                 .padding(top = 12.dp, bottom = 16.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SectionLabel(stringResource(R.string.game_section_executable), Modifier.weight(1f))
-                AmphoraButton(
-                    stringResource(R.string.btn_reload),
-                    onRefresh,
-                    kind = ButtonKind.Ghost,
-                    size = ButtonSize.Compact,
-                    icon = Icons.Outlined.Refresh,
-                )
-            }
+            SectionLabel(stringResource(R.string.game_section_executable))
             SelectionContainer {
                 Column {
                     KeyValueRow(stringResource(R.string.game_kv_file), game.exeName, labelWidth = DETAIL_LABEL_WIDTH)

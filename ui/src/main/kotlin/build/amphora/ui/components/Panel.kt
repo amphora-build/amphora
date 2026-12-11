@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
@@ -37,11 +38,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -128,9 +131,16 @@ public fun ListRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    dense: Boolean = false,
 ) {
     val colors = Amphora.colors
     val compact = Amphora.compact
+    // Dense rows (file lists) trade a little air for more entries on screen: 52dp with a tile.
+    val vertical = when {
+        dense -> if (compact) 7.dp else 8.dp
+        compact -> 9.dp
+        else -> 11.dp
+    }
     Row(
         modifier =
         modifier
@@ -145,7 +155,7 @@ public fun ListRow(
                     Modifier
                 },
             )
-            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 9.dp else 11.dp),
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -266,6 +276,7 @@ public fun Modifier.keyActivatable(
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val view = LocalView.current
+    val inputMode = LocalInputModeManager.current
     this
         .focusRing(interaction, shape)
         .semantics {
@@ -289,5 +300,9 @@ public fun Modifier.keyActivatable(
                 }
                 else -> true
             }
-        }.focusable(enabled, interaction)
+        }
+        // Like `clickable`: a focus stop for keys and the D-pad only, so a touch-opened sheet never
+        // lands focus (and its ring) on this row.
+        .focusProperties { canFocus = inputMode.inputMode != InputMode.Touch }
+        .focusable(enabled, interaction)
 }

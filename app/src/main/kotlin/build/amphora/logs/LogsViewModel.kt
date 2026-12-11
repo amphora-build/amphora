@@ -70,7 +70,27 @@ data class LogText(
     /** The file is longer than what was read. */
     val truncated: Boolean,
     val bytes: Long,
+    /** [lines] classified once, off the main thread; a re-read of a growing log only classifies what is new. */
+    val entries: List<LogLine> = classify(lines, null),
 )
+
+/** One log line with its 0-based position in the whole log and its kind, classified once. */
+data class LogLine(val index: Int, val text: String, val kind: LineKind)
+
+/**
+ * [lines] as [LogLine]s, reusing [previous]'s entries when [lines] only appended to them (the
+ * same first line, and its last line still in place): a followed live log re-reads every second.
+ */
+internal fun classify(lines: List<String>, previous: LogText?): List<LogLine> {
+    val old = previous?.entries.orEmpty()
+    val appended =
+        old.isNotEmpty() &&
+            lines.size >= old.size &&
+            lines.first() == old.first().text &&
+            lines[old.size - 1] == old.last().text
+    val kept = if (appended) old else emptyList()
+    return kept + (kept.size until lines.size).map { LogLine(it, lines[it], LineKind.of(lines[it])) }
+}
 
 /**
  * One log. Read once; while its session is live and [follow] is on, re-read
@@ -163,7 +183,8 @@ class LogViewModel(private val graph: AppGraph, val id: String) : ViewModel() {
         if (previous != null && bytes == previous.bytes) return null
         return try {
             val lines = graph.sdk.logs.tail(id, MAX_LINES, MAX_BYTES)
-            LogText(lines, truncated = bytes > MAX_BYTES || lines.size >= MAX_LINES, bytes = bytes)
+            val entries = withContext(Dispatchers.Default) { classify(lines, previous) }
+            LogText(lines, truncated = bytes > MAX_BYTES || lines.size >= MAX_LINES, bytes = bytes, entries = entries)
         } catch (e: IOException) {
             LogText(listOf(graph.string(R.string.log_read_error, e.message ?: "")), truncated = false, bytes = bytes)
         }

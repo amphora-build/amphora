@@ -57,6 +57,7 @@
         <item quantity="other">%1$d 个游戏</item>
     </plurals>
     <string name="library_hero_recent">最近游玩</string>
+    <string name="library_hero_continue">继续游玩</string>
     <string name="library_hero_ready">随时开玩</string>
     <string name="library_hero_details">详情</string>
     <string name="library_hero_spec_title">运行档案</string>
@@ -158,6 +159,9 @@
     </plurals>
     <plurals name="dir_hidden">
         <item quantity="other">%d 个隐藏</item>
+    </plurals>
+    <plurals name="browse_item_count">
+        <item quantity="other">%d 项</item>
     </plurals>
     <string name="msg_game_added">已添加「%1$s」</string>
     <string name="redist_section_label">常用 Windows 运行库</string>
@@ -434,6 +438,7 @@
     <string name="settings_search_placeholder">搜索设置项…</string>
     <string name="settings_search_empty">没有匹配「%1$s」的设置</string>
     <string name="settings_inspector_close">关闭详情</string>
+    <string name="settings_draft_discarded">未保存无效输入</string>
     <string name="settings_group_all">全部</string>
     <string name="settings_group_modified">已修改</string>
     <string name="settings_live_session_notice">「%1$s」正在运行，改动将在下次启动生效</string>

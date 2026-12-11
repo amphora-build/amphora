@@ -297,14 +297,21 @@ public fun AmphoraSwitch(
     )
 }
 
-/** Soft alpha fade at scrollable top/bottom edges so clipped content never looks harshly chopped. */
-public fun Modifier.verticalScrollEdgeFade(scroll: ScrollableState, fadeHeight: Dp = 18.dp): Modifier = this
+/**
+ * Soft alpha fade at scrollable top/bottom edges so clipped content never looks harshly chopped.
+ * [bottomFadeHeight] differs from [fadeHeight] for lists that run edge to edge under the gesture bar.
+ */
+public fun Modifier.verticalScrollEdgeFade(
+    scroll: ScrollableState,
+    fadeHeight: Dp = 18.dp,
+    bottomFadeHeight: Dp = fadeHeight,
+): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
         val fadePx = fadeHeight.toPx().coerceAtMost(size.height / 3f)
-        if (fadePx <= 0f) return@drawWithContent
-        if (scroll.canScrollBackward) {
+        val bottomPx = bottomFadeHeight.toPx().coerceAtMost(size.height / 3f)
+        if (fadePx > 0f && scroll.canScrollBackward) {
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black),
@@ -316,15 +323,15 @@ public fun Modifier.verticalScrollEdgeFade(scroll: ScrollableState, fadeHeight: 
                 blendMode = BlendMode.DstIn,
             )
         }
-        if (scroll.canScrollForward) {
+        if (bottomPx > 0f && scroll.canScrollForward) {
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(Color.Black, Color.Transparent),
-                    startY = size.height - fadePx,
+                    startY = size.height - bottomPx,
                     endY = size.height,
                 ),
-                topLeft = Offset(0f, size.height - fadePx),
-                size = Size(size.width, fadePx),
+                topLeft = Offset(0f, size.height - bottomPx),
+                size = Size(size.width, bottomPx),
                 blendMode = BlendMode.DstIn,
             )
         }

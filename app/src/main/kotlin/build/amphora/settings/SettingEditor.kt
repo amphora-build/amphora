@@ -1,6 +1,5 @@
 package build.amphora.settings
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +43,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import build.amphora.LocalAppGraph
+import build.amphora.Message
 import build.amphora.R
 import build.amphora.sdk.settings.Availability
 import build.amphora.sdk.settings.ResolvedSetting
@@ -82,23 +83,49 @@ fun SettingInspectorOverlay(
     val lastItem = remember { arrayOfNulls<ResolvedSetting>(1) }
     if (item != null) lastItem[0] = item
     val open = item != null
+    val active = item ?: lastItem[0]
+    val androidContext = LocalContext.current
+    val messages = LocalAppGraph.current.messages
+    val discardedText = stringResource(R.string.settings_draft_discarded)
 
-    BackHandler(enabled = open, onBack = onDismiss)
+    // A text setting's pending edit lives here, above the sheet, so every way out sees it: Done
+    // saves it, and so do ×, Back, the scrim and a swipe (like every other control here, which
+    // applies at once). An invalid draft never traps the player: leaving drops it, and says so.
+    val textType = active?.spec?.type as? SettingType.Text
+    var draft by rememberSaveable(active?.spec?.id, active?.value) { mutableStateOf(active?.value.orEmpty()) }
+    val draftError = textType?.validate(androidContext, draft)
+    val dirty = textType != null && draft != active?.value
+    val leave = {
+        when {
+            !dirty -> Unit
+            draftError == null -> onSet(draft)
+            else -> messages.show(discardedText, Message.Tone.Warn)
+        }
+        onDismiss()
+    }
+    val commit = {
+        if (!dirty || draftError == null) leave()
+    }
 
     AmphoraSideSheet(
         visible = open,
-        onDismiss = onDismiss,
+        onDismiss = leave,
         width = if (wide) 420.dp else null,
         scrimAlpha = 0.34f,
         contentPadding = PaddingValues(20.dp),
     ) {
-        val active = item ?: lastItem[0] ?: return@AmphoraSideSheet
+        val shown = active ?: return@AmphoraSideSheet
         InspectorContent(
-            item = active,
+            item = shown,
             context = context,
             showId = showId,
             onSet = onSet,
-            onDismiss = onDismiss,
+            draft = draft,
+            draftError = draftError,
+            dirty = dirty,
+            onDraft = { draft = it },
+            onCommit = commit,
+            onClose = leave,
         )
     }
 }
@@ -109,27 +136,17 @@ private fun ColumnScope.InspectorContent(
     context: SettingsContext,
     showId: Boolean,
     onSet: (String?) -> Unit,
-    onDismiss: () -> Unit,
+    draft: String,
+    draftError: String?,
+    dirty: Boolean,
+    onDraft: (String) -> Unit,
+    onCommit: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = Amphora.colors
     val androidContext = LocalContext.current
     val spec = item.spec
     val setHere = context.setHere(item)
-    // A text setting's pending edit lives here, so the footer's one Done commits it: never two
-    // primary buttons, and Done never silently drops what was typed.
-    val textType = spec.type as? SettingType.Text
-    var draft by rememberSaveable(spec.id, item.value) { mutableStateOf(item.value) }
-    val draftError = textType?.validate(androidContext, draft)
-    val dirty = textType != null && draft != item.value
-    val commit = {
-        when {
-            !dirty -> onDismiss()
-            draftError == null -> {
-                onSet(draft)
-                onDismiss()
-            }
-        }
-    }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
@@ -145,7 +162,7 @@ private fun ColumnScope.InspectorContent(
         IconAction(
             Icons.Outlined.Close,
             stringResource(R.string.settings_inspector_close),
-            onDismiss,
+            onClose,
         )
     }
     Spacer(Modifier.height(4.dp))
@@ -205,8 +222,8 @@ private fun ColumnScope.InspectorContent(
                 context = context,
                 draft = draft,
                 error = draftError,
-                onDraft = { draft = it },
-                onSubmit = commit,
+                onDraft = onDraft,
+                onSubmit = onCommit,
             )
         }
 
@@ -262,7 +279,7 @@ private fun ColumnScope.InspectorContent(
         Spacer(Modifier.weight(1f))
         AmphoraButton(
             stringResource(if (dirty) R.string.btn_save else R.string.btn_done),
-            commit,
+            onCommit,
             kind = ButtonKind.Primary,
             enabled = !dirty || draftError == null,
         )

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -66,6 +67,7 @@ import build.amphora.sdk.library.PeArch
 import build.amphora.shell.FixedScreen
 import build.amphora.shell.adbPath
 import build.amphora.shell.rememberCopier
+import build.amphora.shell.screenBottomInset
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
@@ -84,6 +86,7 @@ import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.panelSlice
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.MonoFamily
@@ -123,9 +126,11 @@ fun AddGameScreen(
         onPauseOrDispose {}
     }
 
+    // The list runs to the screen's bottom edge and fades under the gesture handle, never sliced above it.
     FixedScreen(
         title = stringResource(if (pickFolder) R.string.browse_pick_folder_title else R.string.browse_files_title),
         onBack = onBack,
+        edgeToEdgeBottom = true,
         actions = {
             if (pickFolder && onPickFolder != null) {
                 AmphoraButton(
@@ -155,12 +160,17 @@ fun AddGameScreen(
             }
         }
         // One location bar: where (storage root) and the path within it, side by side when there is room.
+        val itemCount = (browse as? Browse.Ready)?.listing?.takeIf { it.dir == dir }?.let {
+            it.folders.size +
+                it.exes.size
+        }
+        val count = itemCount?.let { pluralStringResource(R.plurals.browse_item_count, it, it) }
         if (Amphora.compact) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) { rootChips() }
-            Breadcrumb(crumbs(root, dir), onOpen = model::open)
+            Breadcrumb(crumbs(root, dir), onOpen = model::open, count = count)
         } else {
             Row(
                 Modifier.fillMaxWidth(),
@@ -169,7 +179,7 @@ fun AddGameScreen(
             ) {
                 rootChips()
                 Spacer(Modifier.width(4.dp))
-                Breadcrumb(crumbs(root, dir), onOpen = model::open, modifier = Modifier.weight(1f))
+                Breadcrumb(crumbs(root, dir), onOpen = model::open, count = count, modifier = Modifier.weight(1f))
             }
         }
 
@@ -215,9 +225,13 @@ fun AddGameScreen(
     }
 }
 
-/** "$ Internal Storage / Games / Foo": every segment but the last is a shortcut back up. */
+/**
+ * "Internal Storage / Games / Foo · 12 items": a path readout, not an input (so no sunken well);
+ * every segment but the last is a shortcut back up. At a storage root, where the chip already
+ * names the place, it shows the real mount path instead.
+ */
 @Composable
-private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit, modifier: Modifier = Modifier) {
+private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit, count: String?, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val scroll = rememberScrollState()
     // Keep the deepest segment in view as the path grows.
@@ -228,35 +242,58 @@ private fun Breadcrumb(crumbs: List<Crumb>, onOpen: (File) -> Unit, modifier: Mo
             .fillMaxWidth()
             .heightIn(min = 36.dp)
             .clip(shape)
-            .background(colors.surfaceSunken)
             .border(1.dp, colors.hairline, shape)
-            .horizontalScroll(scroll)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        crumbs.forEachIndexed { index, crumb ->
-            val last = index == crumbs.lastIndex
-            val crumbModifier =
-                Modifier
-                    .focusableClick(MaterialTheme.shapes.extraSmall, enabled = !last) { onOpen(crumb.dir) }
-                    .padding(horizontal = 4.dp, vertical = 3.dp)
-            if (index > 0) Text("/", style = Amphora.type.mono, color = colors.textFaint)
-            if (index == 0 && crumbs.size > 1) {
-                Icon(
-                    Icons.Outlined.FolderOpen,
-                    contentDescription = crumb.label,
-                    tint = colors.textMuted,
-                    modifier = crumbModifier.size(18.dp),
+        Row(
+            Modifier.weight(1f).horizontalScroll(scroll),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (crumbs.size == 1) {
+                Text(
+                    crumbs.single().dir.path,
+                    style = Amphora.type.mono,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             } else {
-                Text(
-                    crumb.label,
-                    style = Amphora.type.mono,
-                    color = if (last) colors.text else colors.textMuted,
-                    maxLines = 1,
-                    modifier = crumbModifier,
-                )
+                CrumbTrail(crumbs, onOpen)
             }
+        }
+        if (count != null) {
+            Text(count, style = Amphora.type.monoSmall, color = colors.textFaint, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun CrumbTrail(crumbs: List<Crumb>, onOpen: (File) -> Unit) {
+    val colors = Amphora.colors
+    crumbs.forEachIndexed { index, crumb ->
+        val last = index == crumbs.lastIndex
+        val crumbModifier =
+            Modifier
+                .focusableClick(MaterialTheme.shapes.extraSmall, enabled = !last) { onOpen(crumb.dir) }
+                .padding(horizontal = 4.dp, vertical = 3.dp)
+        if (index > 0) Text("/", style = Amphora.type.mono, color = colors.textFaint)
+        if (index == 0 && crumbs.size > 1) {
+            Icon(
+                Icons.Outlined.FolderOpen,
+                contentDescription = crumb.label,
+                tint = colors.textMuted,
+                modifier = crumbModifier.size(18.dp),
+            )
+        } else {
+            Text(
+                crumb.label,
+                style = Amphora.type.mono,
+                color = if (last) colors.text else colors.textMuted,
+                maxLines = 1,
+                modifier = crumbModifier,
+            )
         }
     }
 }
@@ -302,7 +339,14 @@ private fun Entries(
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    // A fresh scroll position per folder: opening a subfolder starts at its top.
+    val listState = remember(listing.dir) { LazyListState() }
+    val bottomInset = screenBottomInset()
+    LazyColumn(
+        Modifier.fillMaxSize().verticalScrollEdgeFade(listState, 14.dp, bottomFadeHeight = bottomInset + 24.dp),
+        state = listState,
+        contentPadding = PaddingValues(bottom = bottomInset + 20.dp),
+    ) {
         val rows = (if (parent != null) 1 else 0) + listing.folders.size + listing.exes.size + 1
         var index = 0
 
@@ -331,6 +375,7 @@ private fun Entries(
             slice("..") {
                 ListRow(
                     title = "..",
+                    dense = true,
                     detail = stringResource(R.string.dir_parent, parentLabel ?: parent.name.ifEmpty { parent.path }),
                     detailMono = true,
                     leading = { IconTile(Icons.Outlined.ArrowUpward) },
@@ -343,6 +388,7 @@ private fun Entries(
                 slice(folder.file.path) {
                     ListRow(
                         title = folder.name,
+                        dense = true,
                         leading = { IconTile(Icons.Outlined.Folder) },
                         trailing = {
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
@@ -420,6 +466,7 @@ private fun ExeRow(
     ListRow(
         title = exe.name,
         detail = detail,
+        dense = true,
         detailMono = true,
         modifier = if (pickFolder) Modifier.alpha(0.42f) else Modifier,
         leading = { ExeTile(dim = pickFolder || (inspected && arch == null)) },

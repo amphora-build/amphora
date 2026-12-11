@@ -312,17 +312,17 @@ internal fun BootScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         val onAnchor: (Rect) -> Unit = { anchor = it }
-                        // Short landscape (a phone on its side) has no height to stack a log under
-                        // the status: it goes side by side too, with a smaller cover.
-                        val shortLandscape = maxWidth <= 720.dp && maxWidth > maxHeight && maxWidth > 560.dp
+                        // Short landscape (a phone on its side, however wide) has no height to stack a
+                        // log under the status: it goes side by side too, with a smaller cover.
+                        val shortLandscape = maxWidth > maxHeight && maxHeight < 480.dp && maxWidth > 560.dp
                         if (maxWidth > 720.dp || shortLandscape) {
                             val logWidth =
                                 ((maxWidth - 28.dp) * if (shortLandscape) 0.5f else 0.56f).coerceAtLeast(260.dp)
                             val coverWidth by animateDpAsState(
                                 when {
-                                    shortLandscape -> if (logVisible) 72.dp else 120.dp
-                                    logVisible -> 132.dp
-                                    else -> 196.dp
+                                    shortLandscape -> if (logVisible) 148.dp else 216.dp
+                                    logVisible -> 220.dp
+                                    else -> 320.dp
                                 },
                                 spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
                                 label = "coverWidth",
@@ -380,7 +380,7 @@ internal fun BootScreen(
                             }
                         } else {
                             val coverWidth by animateDpAsState(
-                                if (logVisible) 64.dp else 104.dp,
+                                if (logVisible) 148.dp else 236.dp,
                                 spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
                                 label = "coverWidth",
                             )
@@ -497,6 +497,9 @@ private fun bootSteps(isGame: Boolean): List<Stage> = if (isGame) {
     listOf(Stage.Driver, Stage.Launch, Stage.Desktop)
 }
 
+/** The launcher's wide capsule art ratio (its `HEADER_RATIO`), mirrored here since `:sdk` cannot see `:app`. */
+private const val BOOT_COVER_RATIO = 920f / 430f
+
 /** The flood's landing spot: the game's cover, or the Amphora mark for tools. */
 @Composable
 internal fun BootAnchor(ui: SessionUi, seed: String, artwork: BootArtwork, width: Dp, onBounds: (Rect) -> Unit) {
@@ -514,13 +517,15 @@ internal fun BootAnchor(ui: SessionUi, seed: String, artwork: BootArtwork, width
             cover = artwork.cover,
             palette = artwork.palette,
             shape = RoundedCornerShape(AnchorCorner),
+            // The launcher's capsule shape (Home, shelf, detail), so the portal never changes aspect.
+            aspectRatio = BOOT_COVER_RATIO,
             modifier = Modifier.width(width).then(tracked),
         )
     } else {
         val shape = RoundedCornerShape(AnchorCorner)
         Box(
             Modifier
-                .width(width * 0.6f)
+                .width(width * 0.36f)
                 .aspectRatio(1f)
                 .then(tracked)
                 .clip(shape)

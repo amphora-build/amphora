@@ -36,7 +36,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.amphora.ui.theme.Amphora
@@ -190,29 +192,36 @@ private fun GeneratedSleeve(seed: String, title: String, icon: ImageBitmap?, pal
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) { drawArt(art) }
         val minEdge = minOf(maxWidth, maxHeight)
-        val medallionSize = (minEdge * 0.62f).coerceIn(52.dp, 114.dp)
-        val medallionRadius = (medallionSize * 0.23f).coerceIn(12.dp, 22.dp)
-        val medallionShape = RoundedCornerShape(medallionRadius)
-        val glowSize = medallionSize * 1.48f
+        IconMedallion(
+            title = title,
+            icon = icon,
+            glow = art.from,
+            size = (minEdge * 0.62f).coerceIn(52.dp, 114.dp),
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+/** The frosted PE icon (or monogram) tile at the heart of a generated sleeve, with its palette glow. */
+@Composable
+private fun IconMedallion(title: String, icon: ImageBitmap?, glow: Color, size: Dp, modifier: Modifier = Modifier) {
+    val colors = Amphora.colors
+    val medallionRadius = (size * 0.23f).coerceIn(12.dp, 22.dp)
+    val medallionShape = RoundedCornerShape(medallionRadius)
+    Box(modifier.size(size * 1.48f), contentAlignment = Alignment.Center) {
         Box(
             Modifier
-                .size(glowSize)
-                .align(Alignment.Center)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(art.from.copy(alpha = 0.42f), Color.Transparent),
-                    ),
-                ),
+                .matchParentSize()
+                .background(Brush.radialGradient(colors = listOf(glow.copy(alpha = 0.42f), Color.Transparent))),
         )
         Box(
             modifier =
             Modifier
-                .size(medallionSize)
-                .align(Alignment.Center)
+                .size(size)
                 .clip(medallionShape)
                 .background(colors.surfaceRaised.copy(alpha = 0.88f))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), medallionShape)
-                .padding(medallionSize * 0.15f),
+                .padding(size * 0.15f),
             contentAlignment = Alignment.Center,
         ) {
             if (icon != null) {
@@ -230,12 +239,70 @@ private fun GeneratedSleeve(seed: String, title: String, icon: ImageBitmap?, pal
                     color = Color.White.copy(alpha = 0.90f),
                     fontFamily = MonoFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 26.sp,
+                    fontSize = (size.value * 0.23f).sp,
                     letterSpacing = (-0.8).sp,
                     maxLines = 1,
                 )
             }
         }
+    }
+}
+
+/**
+ * The stage mark for a game with no wide art: the sleeve's palette glow and pattern, a large
+ * low-contrast monogram watermark and the icon medallion at stage scale, instead of a card-sized
+ * tile floating in an empty band. Transparent where it has nothing to say, so the caller's
+ * feathering melts it into the page.
+ */
+@Composable
+public fun GameStageMark(
+    seed: String,
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageBitmap? = null,
+    palette: CoverPalette? = null,
+) {
+    val baseArt = remember(seed) { CoverArt.from(seed) }
+    val art = remember(baseArt, palette) {
+        if (palette != null) baseArt.copy(from = palette.from, to = palette.to) else baseArt
+    }
+    val mark = remember(title) { monogram(title) }
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to art.from.copy(alpha = 0.30f),
+                        0.6f to art.to.copy(alpha = 0.10f),
+                        1.0f to Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.62f, size.height * 0.52f),
+                    radius = size.maxDimension * 0.55f,
+                ),
+            )
+            drawArtPattern(art, lineAlpha = 0.06f, litAlpha = 0.20f)
+        }
+        val markHeight = maxHeight * 0.72f
+        Text(
+            mark,
+            color = Color.White.copy(alpha = 0.06f),
+            fontFamily = MonoFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = with(density) { markHeight.toSp() },
+            lineHeight = with(density) { markHeight.toSp() },
+            letterSpacing = with(density) { (-markHeight * 0.06f).toSp() },
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = maxWidth * 0.10f),
+        )
+        IconMedallion(
+            title = title,
+            icon = icon,
+            glow = art.from,
+            size = (minOf(maxWidth, maxHeight) * 0.46f).coerceIn(72.dp, 148.dp),
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

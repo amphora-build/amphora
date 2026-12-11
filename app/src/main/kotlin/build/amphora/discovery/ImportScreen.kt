@@ -173,22 +173,14 @@ fun ImportScreen(
         group.exes.firstOrNull { it.canonicalPath == path }
     } ?: group.primaryExe
 
-    // A game folder keeps its own folder as drive D:, a loose exe gets the inferred one.
-    suspend fun addToLibrary(group: DiscoveredGroup, exe: DiscoveredExe): AddResult = graph.sdk.library.add(
-        exe.file,
-        rootDir = if (group.isLoose) null else group.rootDir,
-        title = group.title,
-    )
-
     fun addOne(group: DiscoveredGroup, chosenExe: DiscoveredExe) {
         if (addingKey != null || addingAll) return
         addingKey = group.rootCanonicalPath
         scope.launch {
             try {
-                when (val result = addToLibrary(group, chosenExe)) {
+                when (val result = graph.discovery.add(group, chosenExe)) {
                     is AddResult.Added -> {
                         addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, result.game.id)
-                        graph.discovery.onExeExplicitlyAdded(chosenExe.file)
                         graph.messages.show(
                             text = graph.string(R.string.msg_game_added, result.game.title),
                             tone = Message.Tone.Ok,
@@ -228,43 +220,14 @@ fun ImportScreen(
         if (targets.isEmpty() || addingAll || addingKey != null) return
         addingAll = true
         scope.launch {
-            val added = ArrayList<Pair<String, String>>()
-            var failed = 0
             try {
-                for (group in targets) {
-                    val chosen = chosenExeOf(group)
-                    when (val res = addToLibrary(group, chosen)) {
-                        is AddResult.Added -> {
-                            addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, res.game.id)
-                            graph.discovery.onExeExplicitlyAdded(chosen.file)
-                            added += group.rootCanonicalPath to res.game.id
-                        }
-                        is AddResult.AlreadyAdded -> {
-                            addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, res.game.id)
-                        }
-                        is AddResult.Rejected -> failed++
-                    }
+                val result = graph.discovery.addAll(targets, ::chosenExeOf)
+                for ((group, game) in result.added + result.already) {
+                    addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, game.id)
                 }
-                val text =
-                    when {
-                        added.isEmpty() -> graph.plural(R.plurals.import_msg_add_all_failed, failed, failed)
-                        failed > 0 -> graph.plural(R.plurals.import_msg_added_some, added.size, added.size, failed)
-                        else -> graph.plural(R.plurals.import_msg_added_all, added.size, added.size)
-                    }
-                graph.messages.show(
-                    text = text,
-                    tone = if (failed > 0) Message.Tone.Warn else Message.Tone.Ok,
-                    actionLabel = if (added.isEmpty()) null else graph.string(R.string.btn_undo_count, added.size),
-                    onAction = {
-                        graph.scope.launch {
-                            for ((root, id) in added) {
-                                graph.sdk.library.remove(id)
-                                addedInSession.remove(root)
-                            }
-                            graph.discovery.refresh()
-                        }
-                    },
-                )
+                result.announce(graph) { undone ->
+                    undone.forEach { (group, _) -> addedInSession.remove(group.rootCanonicalPath) }
+                }
             } finally {
                 addingAll = false
             }
@@ -725,13 +688,15 @@ private fun ExeSummary(
     val colors = Amphora.colors
     if (group.exes.size <= 1) {
         if (stacked) {
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Text starts where a picker chip's text does, so the column reads as one left edge.
+            Column(modifier.padding(start = CHIP_TEXT_INSET), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     selectedExe.relativePath,
                     style = Amphora.type.monoSmall,
                     color = colors.text,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // The file name is the part that identifies the program: elide the folders.
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
                     meta,
@@ -764,7 +729,7 @@ private fun ExeSummary(
                     .border(1.dp, colors.hairline, chipShape)
                     .focusProperties { canFocus = false }
                     .focusableClick(chipShape) { onMenuOpen(true) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = CHIP_TEXT_INSET - 1.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -774,7 +739,7 @@ private fun ExeSummary(
                     style = Amphora.type.monoSmall,
                     color = colors.text,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
                 Icon(
                     Icons.Outlined.KeyboardArrowDown,
@@ -814,6 +779,8 @@ private fun ExeSummary(
             color = colors.textFaint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            // Stacked under the chip, the facts line up with the chip's text, not its border.
+            modifier = if (stacked) Modifier.padding(start = CHIP_TEXT_INSET) else Modifier,
         )
     }
     if (stacked) {
@@ -832,6 +799,9 @@ private fun ExeSummary(
         }
     }
 }
+
+/** A picker chip's border plus its inner padding: where its text starts. */
+private val CHIP_TEXT_INSET = 9.dp
 
 @Composable
 private fun OtherExeRow(
@@ -931,7 +901,8 @@ private fun PinnedFolderRow(
             val o = stats?.otherCount ?: 0
             if (g > 0) add(pluralStringResource(R.plurals.import_folder_games_count, g, g))
             if (o > 0) add(pluralStringResource(R.plurals.import_folder_others_count, o, o))
-            add(stringResource(R.string.import_folder_supplemental_tag))
+            // What it adds (the sheet's add row explains supplemental scans); the tag only while it found nothing.
+            if (isEmpty()) add(stringResource(R.string.import_folder_supplemental_tag))
         }.joinToString(" · ")
 
     Row(

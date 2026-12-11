@@ -32,8 +32,11 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,7 +92,13 @@ internal class GameArtworkStore(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val bgDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    /** Decodes for the UI: a first Home frame with 30 cards never runs 30 bitmap decodes at once. */
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(DECODE_PARALLELISM)
     private val inflight = ConcurrentHashMap<String, Job>()
+
+    /** One decode per (game, tier, revision): a shelf capsule, its grid card and the stage share it. */
+    private val loads = ConcurrentHashMap<String, Deferred<GameArtwork>>()
     private val transientBackoffUntil = ConcurrentHashMap<String, Long>()
 
     /** Card tier: icon, a <=640px cover, palette and a 48px blurred fill; byte-budgeted. */
@@ -97,8 +106,13 @@ internal class GameArtworkStore(
         override fun sizeOf(key: String, value: CachedArtwork): Int = value.bytes
     }
 
-    /** Stage tier: hero, logo, full-size cover and a 96px blurred fill, for the few stages on screen. */
-    private val stageCache = LruCache<String, CachedArtwork>(STAGE_CACHE_ENTRIES)
+    /**
+     * Stage tier: hero, logo, full-size cover and a 96px blurred fill. Byte-budgeted, so browsing
+     * the Recent shelf back and forth keeps its neighbours' heroes instead of re-decoding them.
+     */
+    private val stageCache = object : LruCache<String, CachedArtwork>(STAGE_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CachedArtwork): Int = value.bytes
+    }
 
     /** Which offline files sit next to each game's exe, so a reload never re-stats 36 paths. */
     private val localProbes = ConcurrentHashMap<String, LocalProbe>()
@@ -131,16 +145,39 @@ internal class GameArtworkStore(
     /**
      * Loads [game]'s art off the main thread without blocking on network: the card tier (icon,
      * cover capped at [CARD_COVER_MAX], palette, blurred fill), or with [stage] also hero and logo.
-     * A cache hit returns the cached instance itself.
+     * A cache hit returns the cached instance itself; concurrent callers share one decode, which
+     * finishes (and fills the cache) even if the caller that started it leaves.
      */
     suspend fun load(game: Game, store: StoreCoverRef?, stage: Boolean = false): GameArtwork {
         peek(game, store, stage)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            val revision = revisionOf(game.id)
-            val artwork = if (stage) decodeStage(game, store) else decodeCard(game, store)
-            val entry = CachedArtwork(artwork, game.exePath, game.exeSha256, store, revision)
-            (if (stage) stageCache else cardCache).put(game.id, entry)
-            artwork
+        val revision = revisionOf(game.id)
+        val tier = if (stage) "stage" else "card"
+        val storeKey = "${store?.pluginId.orEmpty()}/${store?.sourceGameId.orEmpty()}"
+        val key = "${game.id}:$tier:$revision:${game.exePath}:$storeKey"
+        val decode =
+            loads.computeIfAbsent(key) {
+                scope.async(decodeDispatcher, start = CoroutineStart.LAZY) {
+                    val artwork = if (stage) decodeStage(game, store) else decodeCard(game, store)
+                    val entry = CachedArtwork(artwork, game.exePath, game.exeSha256, store, revision)
+                    (if (stage) stageCache else cardCache).put(game.id, entry)
+                    artwork
+                }.also { created -> created.invokeOnCompletion { loads.remove(key, created) } }
+            }
+        decode.start()
+        return decode.await()
+    }
+
+    /** Warms [game]'s stage art in the background (a Recent shelf neighbour), unless it is cached. */
+    fun prefetchStage(game: Game, store: StoreCoverRef?) {
+        if (peek(game, store, stage = true) != null) return
+        scope.launch {
+            try {
+                load(game, store, stage = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "stage prefetch failed for ${game.id}", e)
+            }
         }
     }
 
@@ -620,7 +657,8 @@ internal class GameArtworkStore(
         private const val STAGE_FILL_PX = 96
         private const val PALETTE_SOURCE_PX = 96
         private const val CARD_CACHE_BYTES = 56 * 1024 * 1024
-        private const val STAGE_CACHE_ENTRIES = 3
+        private const val STAGE_CACHE_BYTES = 48 * 1024 * 1024
+        private const val DECODE_PARALLELISM = 3
     }
 }
 

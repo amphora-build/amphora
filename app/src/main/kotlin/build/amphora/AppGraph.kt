@@ -91,6 +91,13 @@ class AppGraph(val app: Application) {
     /** Game-source plugins (17-PLUGIN-ARCHITECTURE), created on first use like the SDK. */
     val plugins: PluginHost by lazy { PluginHost.get(app, sdk) }
 
+    /**
+     * The settings tab's last measured prefix overview: a revisit shows it (dimmed) while a fresh
+     * measurement runs, instead of dashes. Measuring dozens of prefixes takes seconds.
+     */
+    @Volatile
+    internal var lastPrefixOverview: build.amphora.system.PrefixOverview? = null
+
     /** Process-wide memory + disk cache for plugin catalog covers. */
     val pluginArtwork: PluginArtworkCache by lazy { PluginArtworkCache(File(app.cacheDir, "plugin-artwork")) }
 

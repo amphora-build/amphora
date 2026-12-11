@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +74,7 @@ import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 /** Which lines the viewer shows. */
 private enum class Filter(@get:StringRes val labelRes: Int, val accepts: (LineKind) -> Boolean) {
@@ -98,9 +100,8 @@ fun LogScreen(id: String, onBack: () -> Unit) {
     val name = remember(id) { SessionName.parse(id) }
     val displayTitle = remember(name, games) { name.displayTitle(games) }
 
-    val lines = text?.lines.orEmpty()
-    // Classify each line once; counts, filtering and coloring all reuse it.
-    val classified = remember(lines) { lines.mapIndexed { index, line -> LogLine(index, line, LineKind.of(line)) } }
+    // Classified once in the view model, off the main thread; counts, filtering and coloring reuse it.
+    val classified = text?.entries.orEmpty()
     val counts = remember(classified) {
         Filter.entries.associateWith { f -> classified.count { f.accepts(it.kind) } }
     }
@@ -117,17 +118,22 @@ fun LogScreen(id: String, onBack: () -> Unit) {
             list.scrollToItem(lastItem)
         }
     }
-    // Grabbing the log pauses following; letting go back at the bottom resumes it.
+    // Grabbing the log pauses following; coming to rest back at the bottom (a drag let go there, or
+    // a fling that runs out there) resumes it.
     LaunchedEffect(list) {
-        var wasFollowing = false
-        list.interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is DragInteraction.Start -> {
-                    wasFollowing = model.follow.value
-                    if (wasFollowing) model.follow.value = false
+        var pausedByDrag = false
+        launch {
+            list.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Start && model.follow.value) {
+                    pausedByDrag = true
+                    model.follow.value = false
                 }
-                is DragInteraction.Stop, is DragInteraction.Cancel ->
-                    if (wasFollowing && !list.canScrollForward) model.follow.value = true
+            }
+        }
+        snapshotFlow { list.isScrollInProgress || list.canScrollForward }.collect { awayOrMoving ->
+            if (!awayOrMoving && pausedByDrag) {
+                pausedByDrag = false
+                model.follow.value = true
             }
         }
     }
@@ -293,9 +299,6 @@ fun LogScreen(id: String, onBack: () -> Unit) {
         )
     }
 }
-
-/** One log line with its 0-based position in the whole log and its kind, classified once. */
-private data class LogLine(val index: Int, val text: String, val kind: LineKind)
 
 /** The log as a terminal would show it: numbered, colored by kind, selectable. */
 @Composable

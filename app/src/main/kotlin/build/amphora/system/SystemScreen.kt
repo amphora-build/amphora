@@ -10,6 +10,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -182,13 +185,21 @@ fun SystemScreen(
         }
         val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
         val prefixPanel: @Composable () -> Unit = {
-            PrefixPanel(ui.prefixes, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
+            PrefixPanel(ui.prefixes, ui.prefixesRefreshing, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
         }
 
         item(key = "game-defaults") { GameDefaultsPanel(onOpenGameDefaults) }
         if (layout.wide) {
             item(key = "columns") {
-                MasonryColumns {
+                // Re-pack once panels whose height depends on loading have settled; never mid-expand.
+                MasonryColumns(
+                    rebalanceKey = listOf(
+                        ui.prefixes is Load.Done,
+                        ui.device is Load.Done,
+                        runtime::class,
+                        model.monoArtifact != null,
+                    ),
+                ) {
                     libraryPanel()
                     runtimePanel()
                     devicePanel()
@@ -572,8 +583,16 @@ private fun DevicePanel(device: Load<DeviceInfo>) {
 }
 
 @Composable
-private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle: Boolean, onReset: () -> Unit) {
+private fun PrefixPanel(
+    prefixes: Load<PrefixOverview>,
+    refreshing: Boolean,
+    games: List<Game>,
+    idle: Boolean,
+    onReset: () -> Unit,
+) {
     val colors = Amphora.colors
+    // Last known numbers stay up, dimmed, while a re-measure runs; a quick one barely shows.
+    val staleAlpha by animateFloatAsState(if (refreshing) 0.5f else 1f, tween(240), label = "prefixStale")
     Panel(Modifier.fillMaxWidth()) {
         when (prefixes) {
             Load.Loading -> {
@@ -607,10 +626,10 @@ private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle:
                 val overview = prefixes.value
                 val template = overview.template
                 SectionHeader(stringResource(R.string.system_section_prefixes)) {
-                    if (template != null) {
-                        StatusPill(stringResource(R.string.pill_template_ready), Tone.Ok)
-                    } else {
-                        StatusPill(stringResource(R.string.pill_no_template), Tone.Neutral)
+                    when {
+                        refreshing -> StatusPill(stringResource(R.string.pill_checking), Tone.Neutral, pulse = true)
+                        template != null -> StatusPill(stringResource(R.string.pill_template_ready), Tone.Ok)
+                        else -> StatusPill(stringResource(R.string.pill_no_template), Tone.Neutral)
                     }
                 }
                 Text(
@@ -620,6 +639,7 @@ private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle:
                 )
                 Spacer(Modifier.height(12.dp))
                 FlowRow(
+                    modifier = Modifier.graphicsLayer { alpha = staleAlpha },
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

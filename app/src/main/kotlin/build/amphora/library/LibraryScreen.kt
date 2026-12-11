@@ -431,94 +431,37 @@ fun LibraryScreen(
                                         if (emptyAdding) return@EmptyDiscoveryPanel
                                         emptyAdding = true
                                         scope.launch {
-                                            when (
-                                                val res = graph.sdk.library.add(
-                                                    group.primaryExe.file,
-                                                    rootDir = if (group.isLoose) null else group.rootDir,
-                                                    title = group.title,
-                                                )
-                                            ) {
-                                                is AddResult.Added -> {
-                                                    graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
-                                                    graph.messages.show(
-                                                        graph.string(R.string.msg_game_added, res.game.title),
-                                                        Message.Tone.Ok,
-                                                    )
+                                            try {
+                                                when (val res = graph.discovery.add(group)) {
+                                                    is AddResult.Added ->
+                                                        graph.messages.show(
+                                                            graph.string(R.string.msg_game_added, res.game.title),
+                                                            Message.Tone.Ok,
+                                                        )
+                                                    is AddResult.AlreadyAdded -> Unit
+                                                    is AddResult.Rejected ->
+                                                        graph.messages.show(
+                                                            graph.string(R.string.msg_game_rejected, res.reason),
+                                                            Message.Tone.Warn,
+                                                        )
                                                 }
-                                                is AddResult.AlreadyAdded -> Unit
-                                                is AddResult.Rejected ->
-                                                    graph.messages.show(
-                                                        graph.string(R.string.msg_game_rejected, res.reason),
-                                                        Message.Tone.Warn,
-                                                    )
+                                            } finally {
+                                                emptyAdding = false
                                             }
-                                            emptyAdding = false
                                         }
                                     },
                                     onAddAll = {
                                         if (emptyAdding) return@EmptyDiscoveryPanel
                                         emptyAdding = true
                                         scope.launch {
-                                            val added = ArrayList<String>()
-                                            var failed = 0
-                                            for (group in discovery.games.filter { it.isConfidentGame }) {
-                                                when (
-                                                    val res = graph.sdk.library.add(
-                                                        group.primaryExe.file,
-                                                        rootDir = if (group.isLoose) null else group.rootDir,
-                                                        title = group.title,
-                                                    )
-                                                ) {
-                                                    is AddResult.Added -> {
-                                                        graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
-                                                        added += res.game.id
-                                                    }
-                                                    is AddResult.AlreadyAdded -> Unit
-                                                    is AddResult.Rejected -> failed++
-                                                }
+                                            // A failure (or leaving) never leaves the buttons disabled.
+                                            try {
+                                                graph.discovery
+                                                    .addAll(discovery.games.filter { it.isConfidentGame })
+                                                    .announce(graph)
+                                            } finally {
+                                                emptyAdding = false
                                             }
-                                            emptyAdding = false
-                                            val text =
-                                                when {
-                                                    added.isEmpty() && failed == 0 -> return@launch
-                                                    added.isEmpty() ->
-                                                        graph.plural(
-                                                            R.plurals.import_msg_add_all_failed,
-                                                            failed,
-                                                            failed,
-                                                        )
-                                                    failed > 0 ->
-                                                        graph.plural(
-                                                            R.plurals.import_msg_added_some,
-                                                            added.size,
-                                                            added.size,
-                                                            failed,
-                                                        )
-                                                    else -> graph.plural(
-                                                        R.plurals.import_msg_added_all,
-                                                        added.size,
-                                                        added.size,
-                                                    )
-                                                }
-                                            graph.messages.show(
-                                                text = text,
-                                                tone = if (failed > 0) Message.Tone.Warn else Message.Tone.Ok,
-                                                actionLabel =
-                                                if (added.isEmpty()) {
-                                                    null
-                                                } else {
-                                                    graph.string(
-                                                        R.string.btn_undo_count,
-                                                        added.size,
-                                                    )
-                                                },
-                                                onAction = {
-                                                    graph.scope.launch {
-                                                        added.forEach { graph.sdk.library.remove(it) }
-                                                        graph.discovery.refresh()
-                                                    }
-                                                },
-                                            )
                                         }
                                     },
                                     onOpenImport = onAddGame,
@@ -622,6 +565,7 @@ fun LibraryScreen(
                                     onOpen = onOpenGame,
                                     onQuick = openQuick,
                                     capsuleWidth = shelfCapsuleWidth(layout.width),
+                                    onPrefetch = { graph.artworkStore.prefetchStage(it, sourceOf(it.id)?.cover) },
                                 )
                             }
                         }
@@ -797,6 +741,7 @@ private fun LibraryHeader(
                 stringResource(R.string.btn_add),
                 onAddGame,
                 kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
                 icon = Icons.Outlined.Add,
                 badge = newDiscoveryCount,
                 badgeDescription =

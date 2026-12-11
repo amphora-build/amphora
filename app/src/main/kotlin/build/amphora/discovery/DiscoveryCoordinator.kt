@@ -2,11 +2,15 @@ package build.amphora.discovery
 
 import android.app.Application
 import android.util.Log
+import build.amphora.AppGraph
+import build.amphora.Message
+import build.amphora.R
 import build.amphora.files.StorageRoot
 import build.amphora.files.StorageRoots
 import build.amphora.plugin.host.PluginHost
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AmphoraSdk
+import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.Game
 import build.amphora.system.StorageAccess
 import java.io.File
@@ -226,6 +230,37 @@ class DiscoveryCoordinator(
         pruneSnapshot()
     }
 
+    /**
+     * Adds one discovered game with [exe] (default its primary): a game folder keeps its own folder
+     * as drive D:, a loose exe gets the inferred one. An explicit add clears hides covering it.
+     */
+    suspend fun add(group: DiscoveredGroup, exe: DiscoveredExe = group.primaryExe): AddResult =
+        sdk.library.add(exe.file, rootDir = if (group.isLoose) null else group.rootDir, title = group.title).also {
+            if (it is AddResult.Added) onExeExplicitlyAdded(exe.file)
+        }
+
+    /**
+     * Adds every [groups] entry in turn (the caller picks them: only confident games are ever
+     * bulk-added), each with [exeOf]'s executable. The library's Discover panel and the import
+     * screen share it, and [BatchAdd.message] words its outcome.
+     */
+    suspend fun addAll(
+        groups: List<DiscoveredGroup>,
+        exeOf: (DiscoveredGroup) -> DiscoveredExe = { it.primaryExe },
+    ): BatchAdd {
+        val added = ArrayList<Pair<DiscoveredGroup, Game>>()
+        val already = ArrayList<Pair<DiscoveredGroup, Game>>()
+        var failed = 0
+        for (group in groups) {
+            when (val res = add(group, exeOf(group))) {
+                is AddResult.Added -> added += group to res.game
+                is AddResult.AlreadyAdded -> already += group to res.game
+                is AddResult.Rejected -> failed++
+            }
+        }
+        return BatchAdd(added, already, failed)
+    }
+
     /** Clears hide records covering an exe the user explicitly adds via browsing or external launch. */
     fun onExeExplicitlyAdded(file: File) {
         store.forgetHidesOf(canonicalPathOf(file))
@@ -321,5 +356,35 @@ class DiscoveryCoordinator(
         const val MAX_PE_CACHE = 5_000
         val cacheJson = Json { ignoreUnknownKeys = true }
         val peCacheSerializer = MapSerializer(String.serializer(), PeCacheEntry.serializer())
+    }
+}
+
+/** What [DiscoveryCoordinator.addAll] did: newly added, already in the library, and refused. */
+data class BatchAdd(
+    val added: List<Pair<DiscoveredGroup, Game>>,
+    val already: List<Pair<DiscoveredGroup, Game>>,
+    val failed: Int,
+) {
+    /** Announces the outcome with an undo for what was added; nothing at all when nothing happened. */
+    fun announce(graph: AppGraph, onUndone: (List<Pair<DiscoveredGroup, Game>>) -> Unit = {}) {
+        val text =
+            when {
+                added.isEmpty() && failed == 0 -> return
+                added.isEmpty() -> graph.plural(R.plurals.import_msg_add_all_failed, failed, failed)
+                failed > 0 -> graph.plural(R.plurals.import_msg_added_some, added.size, added.size, failed)
+                else -> graph.plural(R.plurals.import_msg_added_all, added.size, added.size)
+            }
+        graph.messages.show(
+            text = text,
+            tone = if (failed > 0) Message.Tone.Warn else Message.Tone.Ok,
+            actionLabel = if (added.isEmpty()) null else graph.string(R.string.btn_undo_count, added.size),
+            onAction = {
+                graph.scope.launch {
+                    added.forEach { (_, game) -> graph.sdk.library.remove(game.id) }
+                    onUndone(added)
+                    graph.discovery.refresh()
+                }
+            },
+        )
     }
 }

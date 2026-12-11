@@ -55,6 +55,10 @@ fun ScreenInsets(insets: PaddingValues, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalScreenInsets provides insets, content = content)
 }
 
+/** The system bar space under a screen's bottom edge, for content that scrolls edge to edge itself. */
+@Composable
+fun screenBottomInset(): Dp = LocalScreenInsets.current.calculateBottomPadding()
+
 /** The width a screen's content gets, for screens that adapt their layout to it. */
 @Immutable
 data class ScreenLayout(val width: Dp) {
@@ -123,7 +127,29 @@ fun Screen(
                     ),
                 ),
         )
+        ScreenBottomFade(insets.calculateBottomPadding(), Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/**
+ * The bottom twin of [Screen]'s top fade: rows glide under the gesture handle into the canvas
+ * instead of being sliced by it. [inset] is the system bar space it covers.
+ */
+@Composable
+fun ScreenBottomFade(inset: Dp, modifier: Modifier = Modifier) {
+    val canvas = Amphora.colors.canvas
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(inset + 16.dp)
+            .background(
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.45f to canvas.copy(alpha = 0.72f),
+                    1.0f to canvas.copy(alpha = 0.92f),
+                ),
+            ),
+    )
 }
 
 /**

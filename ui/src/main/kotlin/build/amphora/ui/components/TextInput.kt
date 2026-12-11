@@ -204,8 +204,8 @@ public fun rememberSearchFieldController(): SearchFieldController = remember { S
  * the soft keyboard. The text stays a plain `value: String` field, so an IME's composition
  * (pinyin, kana) is never rewritten from outside. Done or dismissing the keyboard ends editing:
  * focus returns to the bar when editing began from keys, and is cleared when it began from touch.
- * The bar is a 48dp touch target around a 38dp pill; the clear button takes the bar's trailing
- * 44dp at full height.
+ * The bar is a 48dp touch target around a 36dp pill (the height of every header control:
+ * `IconAction`, compact buttons); the clear button takes the bar's trailing 44dp at full height.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -304,7 +304,7 @@ public fun SearchField(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(38.dp)
+                .height(36.dp)
                 .clip(shape)
                 .background(colors.surfaceSunken)
                 .border(1.dp, edge, shape),
@@ -338,6 +338,9 @@ public fun SearchField(
                             else -> true
                         }
                     }
+                    // The bar is a D-pad stop only: touch goes straight into the text, so a touch-opened
+                    // screen or sheet never parks focus (and its accent edge) on the bar.
+                    .focusProperties { canFocus = inputMode.inputMode != InputMode.Touch }
                     .focusable(enabled, barInteraction)
                     .padding(start = 10.dp, end = if (showClear) 0.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

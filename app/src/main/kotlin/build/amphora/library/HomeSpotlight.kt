@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -41,6 +42,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +56,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,15 +80,19 @@ import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.GameCover
 import build.amphora.ui.components.GameCoverBackdrop
+import build.amphora.ui.components.GameStageMark
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
-import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.pressScale
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.overlineCase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Steam's library hero ratio (3840×1240, ≈3.1:1), capped so the Recent shelf stays above the fold. */
 private const val SPOTLIGHT_RATIO = 3.1f
@@ -162,37 +171,43 @@ internal fun SpotlightBackdrop(
             },
     ) {
         val wide = maxWidth >= 600.dp
-        // A title-less hero is made to sit under chrome: it spans the whole stage, header included.
-        val hero = artwork.hero != null
-        val artWidth = if (wide && !hero) maxWidth * 0.64f else maxWidth
-        val artHeight = when {
-            wide && hero -> height
-            wide -> height - ART_TOP_INSET
-            hero -> headerBand + artWidth * COMPACT_ART_FRACTION
-            else -> artWidth * COMPACT_ART_FRACTION
-        }
-        val artTop = when {
-            hero -> 0.dp
-            wide -> ART_TOP_INSET
-            else -> headerBand
-        }
+        // Each frame carries its own game and art, so the outgoing frame keeps showing the old game
+        // while the new one fades in over it. A new image for the same game (card cover upgraded to
+        // the stage hero) is a frame of its own too: it fades in instead of popping.
         AnimatedContent(
-            targetState = seed,
-            transitionSpec = { fadeIn(tween(360)) togetherWith fadeOut(tween(240)) },
+            targetState = StageFrame(seed, title, artwork),
+            contentKey = { it.seed to it.artwork.stageArt },
+            // The outgoing frame holds fully opaque under the incoming one: no dip to the canvas mid-way.
+            transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(120, delayMillis = 320)) },
             label = "spotlight-backdrop",
-        ) { id ->
+        ) { frame ->
+            val art = frame.artwork
+            // A title-less hero is made to sit under chrome: it spans the whole stage, header included.
+            val hero = art.hero != null
+            val artWidth = if (wide && !hero) maxWidth * 0.64f else maxWidth
+            val artHeight = when {
+                wide && hero -> height
+                wide -> height - ART_TOP_INSET
+                hero -> headerBand + artWidth * COMPACT_ART_FRACTION
+                else -> artWidth * COMPACT_ART_FRACTION
+            }
+            val artTop = when {
+                hero -> 0.dp
+                wide -> ART_TOP_INSET
+                else -> headerBand
+            }
             Box(Modifier.fillMaxWidth().height(height)) {
                 GameCoverBackdrop(
-                    seed = id,
-                    palette = artwork.palette,
-                    blurredFill = artwork.fill,
-                    art = artwork.stageArt,
+                    seed = frame.seed,
+                    palette = art.palette,
+                    blurredFill = art.fill,
+                    art = art.stageArt,
                     modifier = Modifier.matchParentSize(),
                 )
                 SpotlightArt(
-                    seed = id,
-                    title = title,
-                    artwork = artwork,
+                    seed = frame.seed,
+                    title = frame.title,
+                    artwork = art,
                     wide = wide,
                     width = artWidth,
                     height = artHeight,
@@ -228,6 +243,9 @@ internal fun SpotlightBackdrop(
 
 /** The sharp art starts below the header band, so the header never sits on a logo. */
 private val ART_TOP_INSET = 56.dp
+
+/** One spotlight frame: the game and the art it was drawn with. */
+private data class StageFrame(val seed: String, val title: String, val artwork: GameArtwork)
 
 /**
  * The spotlight's text on the stage: status, title, when, the actions and the run profile,
@@ -317,18 +335,29 @@ private fun SpotlightArt(
                 )
             },
     ) {
-        GameCover(
-            seed = seed,
-            title = title,
-            icon = artwork.icon,
-            cover = artwork.stageArt,
-            palette = artwork.palette,
-            blurredFill = artwork.fill,
-            shape = RectangleShape,
-            bordered = false,
-            aspectRatio = width / height,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (artwork.stageArt == null) {
+            // No wide art: a stage-scale mark rather than a card's sleeve with a tile lost in it.
+            GameStageMark(
+                seed = seed,
+                title = title,
+                icon = artwork.icon,
+                palette = artwork.palette,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            GameCover(
+                seed = seed,
+                title = title,
+                icon = artwork.icon,
+                cover = artwork.stageArt,
+                palette = artwork.palette,
+                blurredFill = artwork.fill,
+                shape = RectangleShape,
+                bordered = false,
+                aspectRatio = width / height,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -366,7 +395,8 @@ private fun SpotlightText(
                 when {
                     running -> stringResource(R.string.pill_running)
                     ended != null -> stringResource(R.string.library_spotlight_just_ended, Formats.clock(ended.seconds))
-                    game.lastPlayedAt != null -> stringResource(R.string.library_hero_recent)
+                    // The shelf below is already titled "Recently played": the stage invites back in.
+                    game.lastPlayedAt != null -> stringResource(R.string.library_hero_continue)
                     else -> stringResource(R.string.library_hero_ready)
                 }.overlineCase(),
                 style = Amphora.type.overline,
@@ -375,15 +405,24 @@ private fun SpotlightText(
             if (sourceLabel != null) Tag(sourceLabel, tone = Tone.Accent)
         }
         StageTitle(game.title, artwork, wide)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(meta, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
+        // When and how long (sans) | how it runs (mono): one baseline, split by a hairline.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                meta,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted,
+                maxLines = 1,
+                modifier = Modifier.alignByBaseline(),
+            )
             if (wide) {
+                Box(Modifier.width(1.dp).height(12.dp).background(colors.hairlineStrong))
                 Text(
                     spotlightSpec(game, resolved),
                     style = Amphora.type.monoSmall,
                     color = colors.textFaint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alignByBaseline(),
                 )
             }
         }
@@ -466,7 +505,8 @@ internal fun formatSpotlightPlaytime(seconds: Long): String {
 /**
  * Recently played, as a shelf of capsules under the spotlight. Focus (D-pad) or a first tap puts a
  * game in the spotlight; a tap on the game already there opens it, so touch never launches by
- * accident and the controller can browse without opening pages.
+ * accident and the controller can browse without opening pages. D-pad browsing settles for a beat
+ * before the stage follows, and the stage art of the spotlit game's neighbours is warmed ahead.
  */
 @Composable
 internal fun RecentShelf(
@@ -478,13 +518,24 @@ internal fun RecentShelf(
     onQuick: (Game) -> Unit,
     capsuleWidth: Dp,
     modifier: Modifier = Modifier,
+    onPrefetch: (Game) -> Unit = {},
 ) {
     val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    var pendingSelect by remember { mutableStateOf<Job?>(null) }
     // A just-played game jumps to the front; keyed items would otherwise keep it scrolled off-screen.
     LaunchedEffect(games.firstOrNull()?.id) { state.scrollToItem(0) }
+    LaunchedEffect(selectedId, games) {
+        val at = games.indexOfFirst { it.id == selectedId }
+        if (at >= 0) listOfNotNull(games.getOrNull(at + 1), games.getOrNull(at - 1)).forEach(onPrefetch)
+    }
+    val bleed = SHELF_BLEED
     LazyRow(
         modifier
             .fillMaxWidth()
+            // Room for the focus ring that traces outside each capsule, without shifting the row.
+            .horizontalBleed(bleed)
             // Read in the draw phase: a shelf that fits needs neither the fade nor its offscreen layer.
             .graphicsLayer {
                 compositingStrategy = if (state.canScrollBackward || state.canScrollForward) {
@@ -512,7 +563,7 @@ internal fun RecentShelf(
             },
         state = state,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp),
+        contentPadding = PaddingValues(vertical = 8.dp, horizontal = bleed + 2.dp),
     ) {
         items(games, key = { it.id }, contentType = { "capsule" }) { game ->
             ShelfCapsule(
@@ -520,14 +571,48 @@ internal fun RecentShelf(
                 artwork = artworkOf(game),
                 selected = game.id == selectedId,
                 width = capsuleWidth,
-                onFocus = { onSelect(game.id) },
-                onClick = { if (game.id == selectedId) onOpen(game.id) else onSelect(game.id) },
+                onFocus = {
+                    pendingSelect?.cancel()
+                    pendingSelect = scope.launch {
+                        delay(SHELF_FOCUS_SETTLE_MS)
+                        currentOnSelect(game.id)
+                    }
+                },
+                onClick = {
+                    pendingSelect?.cancel()
+                    if (game.id == selectedId) onOpen(game.id) else onSelect(game.id)
+                },
                 onQuick = { onQuick(game) },
             )
         }
     }
 }
 
+/** How far the shelf reaches into the page gutter on each side, for its capsules' focus rings. */
+private val SHELF_BLEED = 6.dp
+
+/** How long D-pad focus rests on a capsule before the stage follows it. */
+private const val SHELF_FOCUS_SETTLE_MS = 120L
+
+/** Lays the content out [bleed] wider than offered on both sides, without taking more room. */
+private fun Modifier.horizontalBleed(bleed: Dp): Modifier = layout { measurable, constraints ->
+    val extra = bleed.roundToPx()
+    val wider =
+        if (constraints.hasBoundedWidth) {
+            constraints.copy(minWidth = constraints.minWidth + extra * 2, maxWidth = constraints.maxWidth + extra * 2)
+        } else {
+            constraints
+        }
+    val placeable = measurable.measure(wider)
+    val width = (placeable.width - extra * 2).coerceAtLeast(0)
+    layout(width, placeable.height) { placeable.place(-extra, 0) }
+}
+
+/**
+ * One shelf capsule. The accent ring belongs to controller focus alone (traced outside the art,
+ * like every card); the spotlit game is marked by full brightness, a firmer edge and an accent tick
+ * under the art. Nothing scales, so covers and titles share one left edge.
+ */
 @Composable
 private fun ShelfCapsule(
     game: Game,
@@ -544,26 +629,17 @@ private fun ShelfCapsule(
     Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier
-                .graphicsLayer {
-                    val s = 0.94f + 0.06f * lift
-                    scaleX = s
-                    scaleY = s
-                    alpha = 0.72f + 0.28f * lift
-                }
                 .onFocusChanged { if (it.isFocused) onFocus() }
                 .quickActionTarget(onQuick)
-                .focusableClick(
-                    shape,
+                .pressScale(
+                    onClick = onClick,
                     onClickLabel = stringResource(R.string.library_open_game, game.title),
+                    focusShape = shape,
                     onLongClick = onQuick,
                     onLongClickLabel = stringResource(R.string.library_more_actions, game.title),
-                    onClick = onClick,
                 )
-                .border(
-                    if (selected) 2.dp else 1.dp,
-                    if (selected) colors.accent.copy(alpha = 0.9f) else colors.hairline,
-                    shape,
-                ),
+                .graphicsLayer { alpha = 0.72f + 0.28f * lift }
+                .border(1.dp, if (selected) colors.hairlineStrong else colors.hairline, shape),
         ) {
             GameCover(
                 seed = game.id,
@@ -578,6 +654,19 @@ private fun ShelfCapsule(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        Box(
+            Modifier
+                .padding(start = 2.dp)
+                .width(24.dp)
+                .height(3.dp)
+                .graphicsLayer {
+                    scaleX = lift
+                    alpha = lift
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .clip(CircleShape)
+                .background(colors.accent),
+        )
         Text(
             game.title,
             style = MaterialTheme.typography.labelMedium,

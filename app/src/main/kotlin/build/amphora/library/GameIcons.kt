@@ -58,7 +58,13 @@ fun rememberGameArtwork(game: Game, store: StoreCoverRef? = null, stage: Boolean
     val revision by revisionFlow.collectAsStateWithLifecycle(artworkStore.revisionOf(game.id))
     val autoEnabled by graph.prefs.autoFetchArtwork.collectAsStateWithLifecycle()
 
-    var artwork by remember(game.id, stage) { mutableStateOf(artworkStore.peek(game, store, stage)) }
+    // A stage starts from the card tier when it has it (same cover, palette and fill, smaller), so
+    // switching the spotlight never flashes the generated sleeve while the hero decodes.
+    var artwork by remember(game.id, stage) {
+        mutableStateOf(
+            artworkStore.peek(game, store, stage) ?: if (stage) artworkStore.peek(game, store, stage = false) else null,
+        )
+    }
 
     LaunchedEffect(game.id, game.exePath, game.exeSha256, store, revision, stage) {
         val loaded = artworkStore.load(game, store, stage)

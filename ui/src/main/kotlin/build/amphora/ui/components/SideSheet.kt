@@ -48,7 +48,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,15 +91,23 @@ public fun AmphoraSideSheet(
 
     val sheetFocus = remember { FocusRequester() }
     var focusInside by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    // Touch never parks focus (or a ring) in the sheet; keys and the D-pad always find it inside.
+    val keyInput = LocalInputModeManager.current.inputMode != InputMode.Touch
     LaunchedEffect(visible) {
+        settled = false
         if (visible) {
             crossedThreshold = false
             dragOffset.snapTo(0f)
-            // Content may pick its own first focus; otherwise pull focus onto the sheet's first item.
+            // Content may pick its own first focus: give it two frames to compose and claim it.
             withFrameNanos {}
             withFrameNanos {}
-            if (!focusInside) runCatching { sheetFocus.requestFocus() }
+            settled = true
         }
+    }
+    // Also when a touch-opened sheet gets its first key press: focus snaps in, never onto the page.
+    LaunchedEffect(settled, keyInput) {
+        if (settled && keyInput && !focusInside) runCatching { sheetFocus.requestFocus() }
     }
 
     AnimatedVisibility(visible, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {

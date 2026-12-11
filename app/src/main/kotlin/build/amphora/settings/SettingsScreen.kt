@@ -291,7 +291,7 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                                     selectedGroupName = null
                                 },
                                 footnote = subtitle,
-                                modifier = Modifier.width(216.dp).fillMaxHeight(),
+                                modifier = Modifier.width(SETTINGS_RAIL_WIDTH).fillMaxHeight(),
                             )
                             LazyColumn(
                                 state = listState,
@@ -493,7 +493,15 @@ private fun SettingsToolbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Segmented(SettingLevel.entries, state.level, onLevel, label = { levelLabels.getValue(it) })
+            // The tier switch spans the group rail below it: one column edge from header to footnote.
+            Segmented(
+                SettingLevel.entries,
+                state.level,
+                onLevel,
+                label = { levelLabels.getValue(it) },
+                modifier = Modifier.width(SETTINGS_RAIL_WIDTH),
+                stretch = true,
+            )
             Spacer(Modifier.weight(1f))
             ToolbarCounts(state, shownCount)
             SearchField(
@@ -1157,3 +1165,6 @@ private fun SourceTag(item: ResolvedSetting, context: SettingsContext) {
         ValueSource.Game -> Tag(stringResource(R.string.settings_source_game), tone = Tone.Accent)
     }
 }
+
+/** The wide layout's group rail, and the tier switch above it. */
+private val SETTINGS_RAIL_WIDTH = 216.dp

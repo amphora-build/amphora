@@ -154,7 +154,13 @@ public fun InlineDisclosure(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.text, maxLines = 1)
+            // Quiet by design: a trigger under section titles and values, never louder than them.
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (expanded) colors.text else colors.textMuted,
+                maxLines = 1,
+            )
             ChevronGlyph(color = colors.textMuted, rotation = rotation, modifier = Modifier.size(15.dp))
         }
         AnimatedVisibility(
