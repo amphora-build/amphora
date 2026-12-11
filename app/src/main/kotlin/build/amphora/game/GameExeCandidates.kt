@@ -7,6 +7,8 @@ import build.amphora.sdk.session.SessionProblem
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Role classification for executables discovered inside a game's directory. */
 enum class ExeRole {
@@ -98,37 +100,30 @@ object GameExeScanner {
             "battleye",
             "createdump",
             "zsync",
+            "steamerrorreporter",
+            "dxwebsetup",
+            "oalinst",
+            "physxsetup",
+            "notification_helper",
         )
 
+    /** Whole-word tokens (after splitting on separators and camelCase) that mark a helper tool. */
     private val utilityTokens =
-        listOf(
-            "config",
-            "doconfig",
-            "setup",
-            "setting",
-            "settings",
-            "option",
-            "options",
-            "launcher",
-            "updater",
-            "patcher",
-            "editor",
-            "tool",
-            "utility",
-            "server",
-            "dedicated",
-            "benchmark",
-            "orgview",
-            "manual",
-            "readme",
-            "register",
-            "regsetup",
-            "設定",
-            "设置",
-            "環境",
-            "环境",
-            "コンフィグ",
+        setOf(
+            "config", "configs", "configuration", "configurator", "doconfig", "setup", "setting", "settings",
+            "option", "options", "launcher", "updater", "update", "patcher", "editor", "tool", "tools", "utility",
+            "server", "dedicated", "benchmark", "orgview", "manual", "readme", "register", "regsetup",
+            "install", "installer", "loader",
         )
+
+    /** Suffixes that still mark a tool when glued to a brand ("REDlauncher", "GameConfig"). */
+    private val utilitySuffixes = listOf("launcher", "config", "updater", "patcher", "settings", "setup", "installer")
+
+    /** CJK words matched as substrings: these scripts have no word separators. */
+    private val utilityCjk = listOf("設定", "设置", "環境", "环境", "コンフィグ", "安装", "インストール")
+
+    private val camelBoundary = Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+    private val tokenSeparators = Regex("[^\\p{L}\\p{N}]+")
 
     private val simplifiedChineseRe =
         Regex(
@@ -235,7 +230,7 @@ object GameExeScanner {
      */
     fun shouldSuggestExeSwitch(ended: EndedSession, otherCandidatesCount: Int): Boolean {
         if (otherCandidatesCount <= 0) return false
-        if (ended.gameId == null) return false
+        if (ended.gameId == null || ended.auxiliary) return false
         val problem = ended.problem
         if (problem == SessionProblem.MissingDll || problem == SessionProblem.MissingMono) return false
         return !ended.reachedDesktop || problem == SessionProblem.AppCrash || ended.seconds < QUICK_EXIT_SECONDS
@@ -247,8 +242,29 @@ object GameExeScanner {
     }
 
     internal fun classifyRole(stem: String): ExeRole {
-        val lower = stem.lowercase(Locale.ROOT)
-        return if (utilityTokens.any { lower.contains(it) }) ExeRole.Utility else ExeRole.Primary
+        if (utilityCjk.any { stem.contains(it) }) return ExeRole.Utility
+        val tokens =
+            stem.split(tokenSeparators)
+                .flatMap { it.split(camelBoundary) }
+                .map { it.lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+        val utility =
+            tokens.any { token ->
+                token in utilityTokens || utilitySuffixes.any { token.length > it.length && token.endsWith(it) }
+            }
+        return if (utility) ExeRole.Utility else ExeRole.Primary
+    }
+
+    /**
+     * Whether an ended session looks like the wrong executable started: it reached the desktop
+     * without a known problem but quit within [QUICK_EXIT_SECONDS], and the folder holds other
+     * candidates. Auxiliary runs (config tools, installers) never count. Shared by Home and the
+     * game page so both offer the same recovery.
+     */
+    suspend fun quickExitSuggested(ended: EndedSession, game: Game, inspect: suspend (File) -> PeArch?): Boolean {
+        if (ended.auxiliary || ended.gameId != game.id) return false
+        if (!ended.reachedDesktop || ended.problem != null || ended.seconds >= QUICK_EXIT_SECONDS) return false
+        return withContext(Dispatchers.IO) { scan(game, inspect).any { !it.isCurrent } }
     }
 
     internal fun detectLanguageTag(stem: String): String? = when {

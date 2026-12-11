@@ -66,7 +66,9 @@ data class ScreenLayout(val width: Dp) {
 
 /**
  * A screen: a header and a scrolling column, centered and width-limited,
- * scrolling under the system bars. [content] gets the content width.
+ * scrolling under the system bars. [content] gets the content width. [itemSpacing]
+ * overrides the gap between items (0 for screens that draw [build.amphora.ui.components.panelSlice]
+ * rows as separate items and space their own sections).
  */
 @Composable
 fun Screen(
@@ -79,6 +81,7 @@ fun Screen(
     state: LazyListState = rememberLazyListState(),
     header: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    itemSpacing: Dp? = null,
     content: LazyListScope.(ScreenLayout) -> Unit,
 ) {
     val insets = LocalScreenInsets.current
@@ -97,7 +100,7 @@ fun Screen(
                 top = insets.calculateTopPadding() + if (compact) 10.dp else 20.dp,
                 bottom = insets.calculateBottomPadding() + if (compact) 28.dp else 48.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing ?: if (compact) 12.dp else 16.dp),
         ) {
             item(key = "header", contentType = "header") {
                 if (header != null) header() else ScreenHeader(title, overline, subtitle, onBack, actions)

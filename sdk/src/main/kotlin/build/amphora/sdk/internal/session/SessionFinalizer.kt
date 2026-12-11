@@ -10,7 +10,7 @@ import java.io.File
  * Finalizes a session whose process is gone: appends the end marker and the
  * session's last pacing line to its log, sweeps leftover Wine processes after a
  * drain grace period, detects a deterministic [SessionProblem], credits play
- * time, and starts the post-session shader-cache upload
+ * time (unless the run was auxiliary), and starts the post-session shader-cache upload
  * ([ShaderCacheCoordinator.uploadAfterSession]). Returns the [EndedSession] for the
  * caller to publish; deleting the session record and removing the recents task
  * stay with the controller.
@@ -43,9 +43,12 @@ internal class SessionFinalizer(
                 reachedDesktop = record.desktop != null,
                 logFile = logFile,
                 problem = problem,
+                executableOverride = spec.executableOverride,
+                auxiliary = spec.auxiliary,
             )
         if (spec.gameId != null && ended.reachedDesktop) {
-            library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)
+            // Config tools and installers are not play: no play time, no last-played bump.
+            if (!spec.auxiliary) library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)
             shaders.uploadAfterSession(
                 gameId = spec.gameId,
                 logFile = logFile,

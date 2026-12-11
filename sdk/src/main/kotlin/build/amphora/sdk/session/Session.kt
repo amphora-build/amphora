@@ -136,6 +136,10 @@ public data class LiveSession(
     val desktop: String?,
     /** Its session log (see [build.amphora.sdk.logs.LogStore]). */
     val logFile: File,
+    /** Host path of the executable that ran instead of the game's own, or null for the game itself. */
+    val executableOverride: String? = null,
+    /** True for a [LaunchExtras.auxiliary] run (a config tool or installer, not play). */
+    val auxiliary: Boolean = false,
 )
 
 /** Deterministic cause of an abnormal session end; null when no known fatal signal was observed. */
@@ -167,6 +171,10 @@ public data class EndedSession(
     val logFile: File,
     /** Non-null when OS exit metadata or a closed set of deterministic Wine fatal lines explains an abnormal end. */
     val problem: SessionProblem? = null,
+    /** Host path of the executable that ran instead of the game's own, or null for the game itself. */
+    val executableOverride: String? = null,
+    /** True for a [LaunchExtras.auxiliary] run: no play time was credited for it. */
+    val auxiliary: Boolean = false,
 ) {
     /** How long the session ran, in whole seconds. */
     val seconds: Long get() = ((endedAt - startedAt) / 1000).coerceAtLeast(0)
@@ -242,6 +250,13 @@ public data class LaunchExtras(
     val registryEntries: List<LaunchRegistryEntry> = emptyList(),
     /** When true, auto-enables the on-screen virtual gamepad at startup if no physical gamepad is connected. */
     val preferVirtualGamepad: Boolean = false,
+    /**
+     * Marks a run that is not play, such as a configuration tool or a redistributable installer
+     * started with [executableOverride]: the session credits no play time and does not update
+     * [build.amphora.sdk.library.Game.lastPlayedAt]. A plugin-declared launch target is play and
+     * leaves this false.
+     */
+    val auxiliary: Boolean = false,
 ) {
     /** Defaults for [LaunchExtras]. */
     public companion object {

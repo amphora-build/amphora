@@ -44,8 +44,30 @@ class GameLibraryTest {
     fun `a meaningful exe name is the title`() {
         assertEquals("HollowKnight", title("/sdcard/Games/Hollow Knight/HollowKnight.exe"))
         assertEquals("Celeste", title("/sdcard/Games/Celeste/Celeste.EXE"))
-        assertEquals("kept as is", "MyGame-Win64-Shipping", title("/g/MyGame/MyGame-Win64-Shipping.exe"))
-        assertEquals("game2", title("/sdcard/Games/X/game2.exe"))
+        assertEquals("MyGame", title("/g/MyGame/MyGame-Win64-Shipping.exe"))
+        assertEquals("Game2", title("/sdcard/Games/X/game2.exe"))
+    }
+
+    @Test
+    fun `build and architecture suffixes are trimmed and ascii words are spaced`() {
+        assertEquals("Veloren", title("/storage/emulated/0/Games/veloren-voxygen.exe"))
+        assertEquals("Hades", title("/storage/emulated/0/Games/Hades-Win64-Shipping.exe"))
+        assertEquals("Computerz", title("/storage/emulated/0/Games/computerz_cn.exe"))
+        assertEquals("Hollow Knight", title("/sdcard/Games/hollow_knight/Game.exe"))
+    }
+
+    @Test
+    fun `cjk and already formatted names are kept`() {
+        assertEquals("黑神话悟空", title("/storage/emulated/0/Games/黑神话悟空.exe"))
+        assertEquals("Hollow Knight", title("/storage/emulated/0/Games/Hollow Knight.exe"))
+        assertEquals("FexTest", title("/storage/emulated/0/Games/FexTest.exe"))
+    }
+
+    @Test
+    fun `a title is never borrowed from a shared storage folder`() {
+        assertEquals("Game", title("/storage/emulated/0/Games/game.exe"))
+        assertEquals("Main", title("/storage/emulated/0/Games/Bin64/main.exe"))
+        assertEquals("Celeste", title("/storage/emulated/0/Games/Celeste/Start-Win64.exe"))
     }
 
     @Test
@@ -230,7 +252,7 @@ class GameLibraryTest {
         assertEquals(true, first.find(added.game.id)?.hidden)
 
         val reloaded = GameLibrary(paths, EmptyCoroutineContext, backgroundScope) { _, _ -> }
-        reloaded.setHidden("missing", true) // triggers load
+        assertEquals("Game is no longer in the library", reloaded.setHidden("missing", true))
         assertEquals(true, reloaded.find(added.game.id)?.hidden)
         assertEquals("My Custom Title", reloaded.find(added.game.id)?.title)
 
@@ -296,6 +318,46 @@ class GameLibraryTest {
         // Without explicit rootDir, retargeting outside clears rootPath and follows inferRoot(outside).
         assertNull(library.setExecutable(g1.id, outside))
         assertEquals(otherDir.canonicalFile, library.find(g1.id)?.directory?.canonicalFile)
+    }
+
+    @Test
+    fun `setExecutable keeps drive D on the game folder when the new exe sits in a subfolder`() = runTest {
+        val root = temp.newFolder("Games", "Foo")
+        val bin = File(root, "bin/x64").apply { mkdirs() }
+        val main = File(bin, "Foo.exe").apply { writeBytes(pe()) }
+        val tools = File(root, "Tools").apply { mkdirs() }
+        val tool = File(tools, "Editor.exe").apply { writeBytes(pe() + byteArrayOf(5)) }
+        val library = library(backgroundScope)
+
+        val game = (library.add(main) as AddResult.Added).game
+        assertNull(game.rootPath)
+        assertEquals(root.canonicalFile, game.directory.canonicalFile)
+
+        assertNull(library.setExecutable(game.id, tool))
+        val switched = requireNotNull(library.find(game.id))
+        assertEquals(root.canonicalPath, switched.rootPath)
+        assertEquals(root.canonicalFile, switched.directory.canonicalFile)
+
+        // Back to an exe whose inferred root is the pinned one: the pin is dropped again.
+        assertNull(library.setExecutable(game.id, main, rootDir = null))
+        val restored = requireNotNull(library.find(game.id))
+        assertNull(restored.rootPath)
+        assertEquals(root.canonicalFile, restored.directory.canonicalFile)
+    }
+
+    @Test
+    fun `setExecutable keeps a rename that lands while hashing`() = runTest {
+        val dir = temp.newFolder("Games", "Race")
+        val exe1 = File(dir, "A.exe").apply { writeBytes(pe()) }
+        val exe2 = File(dir, "B.exe").apply { writeBytes(pe() + byteArrayOf(3)) }
+        val library = library(backgroundScope)
+        val game = (library.add(exe1) as AddResult.Added).game
+        assertNull(library.setHidden(game.id, true))
+
+        assertNull(library.setExecutable(game.id, exe2))
+        val after = requireNotNull(library.find(game.id))
+        assertEquals(true, after.hidden)
+        assertEquals(exe2.canonicalPath, after.exePath)
     }
 
     private fun library(scope: CoroutineScope) = GameLibrary(

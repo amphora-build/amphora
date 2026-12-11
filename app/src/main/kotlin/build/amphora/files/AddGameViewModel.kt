@@ -12,7 +12,6 @@ import build.amphora.system.StorageAccess
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,11 +70,6 @@ class AddGameViewModel(private val graph: AppGraph, private val initialDirPath: 
     /** The executable being hashed and added, if any. */
     val adding: StateFlow<File?> = _adding.asStateFlow()
 
-    private val _added = Channel<String>(Channel.BUFFERED)
-
-    /** Ids of games just added (or found already added); the screen navigates to them. */
-    val added: Flow<String> = _added.receiveAsFlow()
-
     fun open(dir: File) {
         _dir.value = dir
         graph.prefs.browseDir = dir.path
@@ -114,14 +107,12 @@ class AddGameViewModel(private val graph: AppGraph, private val initialDirPath: 
                             actionLabel = if (onOpenGame != null) graph.string(R.string.btn_open) else null,
                             onAction = onOpenGame?.let { cb -> { cb(result.game.id) } },
                         )
-                        _added.send(result.game.id)
                     }
                     is AddResult.AlreadyAdded -> {
                         graph.messages.show(
                             graph.string(R.string.msg_game_already_added, result.game.title),
                             Message.Tone.Info,
                         )
-                        _added.send(result.game.id)
                     }
                     is AddResult.Rejected ->
                         graph.messages.show(graph.string(R.string.msg_game_rejected, result.reason), Message.Tone.Warn)

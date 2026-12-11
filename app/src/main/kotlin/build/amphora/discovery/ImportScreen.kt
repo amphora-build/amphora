@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,9 +59,11 @@ import build.amphora.R
 import build.amphora.files.StorageRoots
 import build.amphora.game.ExeRole
 import build.amphora.sdk.library.AddResult
+import build.amphora.shell.PageTabsShortcut
 import build.amphora.shell.Screen
 import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberNow
+import build.amphora.shell.stepFrom
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMenu
@@ -80,6 +85,8 @@ import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.keyActivatable
+import build.amphora.ui.components.panelSlice
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
@@ -109,6 +116,7 @@ fun ImportScreen(
     val snapshot by graph.discovery.snapshot.collectAsStateWithLifecycle()
     val config by graph.discovery.config.collectAsStateWithLifecycle()
     val now by rememberNow(periodMillis = 30_000)
+    val colors = Amphora.colors
 
     var tab by rememberSaveable { mutableStateOf(ImportTab.Discover) }
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
@@ -128,6 +136,7 @@ fun ImportScreen(
         graph.discovery.refreshIfStale(minIntervalMs = 5_000L)
         onPauseOrDispose {}
     }
+    PageTabsShortcut { delta -> tab = ImportTab.entries.stepFrom(tab, delta) }
 
     LaunchedEffect(tab, snapshot.hasScanned, snapshot.games.size) {
         if (tab == ImportTab.Discover && snapshot.hasScanned) {
@@ -156,12 +165,23 @@ fun ImportScreen(
                 }.map { it.group }
         }
 
+    fun chosenExeOf(group: DiscoveredGroup): DiscoveredExe = selectedExeByRoot[group.rootCanonicalPath]?.let { path ->
+        group.exes.firstOrNull { it.canonicalPath == path }
+    } ?: group.primaryExe
+
+    // A game folder keeps its own folder as drive D:, a loose exe gets the inferred one.
+    suspend fun addToLibrary(group: DiscoveredGroup, exe: DiscoveredExe): AddResult = graph.sdk.library.add(
+        exe.file,
+        rootDir = if (group.isLoose) null else group.rootDir,
+        title = group.title,
+    )
+
     fun addOne(group: DiscoveredGroup, chosenExe: DiscoveredExe) {
         if (addingKey != null || addingAll) return
         addingKey = group.rootCanonicalPath
         scope.launch {
             try {
-                when (val result = graph.sdk.library.add(chosenExe.file, title = group.title)) {
+                when (val result = addToLibrary(group, chosenExe)) {
                     is AddResult.Added -> {
                         addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, result.game.id)
                         graph.discovery.onExeExplicitlyAdded(chosenExe.file)
@@ -173,7 +193,7 @@ fun ImportScreen(
                                 graph.scope.launch {
                                     graph.sdk.library.remove(result.game.id)
                                     addedInSession.remove(group.rootCanonicalPath)
-                                    graph.discovery.refresh(force = true)
+                                    graph.discovery.refresh()
                                 }
                             },
                         )
@@ -198,40 +218,78 @@ fun ImportScreen(
         }
     }
 
+    // Only confident games (the Discover list): installers and loose programs are never bulk-added.
     fun addAllConfident() {
-        val targets = pendingGames
+        val targets = pendingGames.filter { it.isConfidentGame }
         if (targets.isEmpty() || addingAll || addingKey != null) return
         addingAll = true
         scope.launch {
-            var addedCount = 0
+            val added = ArrayList<Pair<String, String>>()
+            var failed = 0
             try {
                 for (group in targets) {
-                    val chosen =
-                        selectedExeByRoot[group.rootCanonicalPath]?.let { path ->
-                            group.exes.firstOrNull { it.canonicalPath == path }
-                        } ?: group.primaryExe
-                    when (val res = graph.sdk.library.add(chosen.file, title = group.title)) {
+                    val chosen = chosenExeOf(group)
+                    when (val res = addToLibrary(group, chosen)) {
                         is AddResult.Added -> {
                             addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, res.game.id)
                             graph.discovery.onExeExplicitlyAdded(chosen.file)
-                            addedCount++
+                            added += group.rootCanonicalPath to res.game.id
                         }
                         is AddResult.AlreadyAdded -> {
                             addedInSession[group.rootCanonicalPath] = AddedSessionItem(group, res.game.id)
                         }
-                        is AddResult.Rejected -> Unit
+                        is AddResult.Rejected -> failed++
                     }
                 }
-                if (addedCount > 0) {
-                    graph.messages.show(
-                        graph.plural(R.plurals.import_msg_added_all, addedCount, addedCount),
-                        Message.Tone.Ok,
-                    )
-                }
+                val text =
+                    when {
+                        added.isEmpty() -> graph.plural(R.plurals.import_msg_add_all_failed, failed, failed)
+                        failed > 0 -> graph.plural(R.plurals.import_msg_added_some, added.size, added.size, failed)
+                        else -> graph.plural(R.plurals.import_msg_added_all, added.size, added.size)
+                    }
+                graph.messages.show(
+                    text = text,
+                    tone = if (failed > 0) Message.Tone.Warn else Message.Tone.Ok,
+                    actionLabel = if (added.isEmpty()) null else graph.string(R.string.btn_undo_count, added.size),
+                    onAction = {
+                        graph.scope.launch {
+                            for ((root, id) in added) {
+                                graph.sdk.library.remove(id)
+                                addedInSession.remove(root)
+                            }
+                            graph.discovery.refresh()
+                        }
+                    },
+                )
             } finally {
                 addingAll = false
             }
         }
+    }
+
+    fun hide(group: DiscoveredGroup) {
+        graph.discovery.hideGroup(group)
+        graph.messages.show(
+            text =
+            if (group.isLoose) {
+                graph.string(R.string.import_msg_hidden_exe, group.primaryExe.name)
+            } else {
+                graph.string(R.string.import_msg_hidden_game, group.title)
+            },
+            tone = Message.Tone.Info,
+            actionLabel = graph.string(R.string.btn_undo),
+            onAction = { graph.discovery.restoreGroup(group) },
+        )
+    }
+
+    fun exclude(canon: String) {
+        graph.discovery.excludeFolder(canon)
+        graph.messages.show(
+            text = graph.string(R.string.import_msg_excluded_folder, File(canon).name),
+            tone = Message.Tone.Info,
+            actionLabel = graph.string(R.string.btn_undo),
+            onAction = { graph.discovery.restoreFolder(canon) },
+        )
     }
 
     val subtitle =
@@ -254,25 +312,23 @@ fun ImportScreen(
                         config.pinnedFolders.size,
                     )
                 }
-            val timing = snapshot.timing
-            if (timing != null && snapshot.scannedAt > 0L) {
-                "$scopeText · ${formatAgo(snapshot.scannedAt, now)} · ${timing.totalMs} ms"
-            } else {
-                scopeText
-            }
+            if (snapshot.scannedAt > 0L) "$scopeText · ${formatAgo(snapshot.scannedAt, now)}" else scopeText
         } else {
             stringResource(R.string.import_folders_reassurance)
         }
+    val confidentPending = pendingGames.count { it.isConfidentGame }
 
     Screen(
         title = stringResource(R.string.add_game_title),
         subtitle = subtitle,
         maxWidth = 880.dp,
         onBack = onBack,
+        // Rows are separate lazy items drawn as panel slices; sections space themselves.
+        itemSpacing = 0.dp,
         actions = {
-            if (tab == ImportTab.Discover && pendingGames.size >= 2) {
+            if (tab == ImportTab.Discover && confidentPending >= 2) {
                 AmphoraButton(
-                    stringResource(R.string.import_btn_add_all, pendingGames.size),
+                    stringResource(R.string.import_btn_add_all, confidentPending),
                     onClick = ::addAllConfident,
                     kind = ButtonKind.Primary,
                     size = ButtonSize.Compact,
@@ -283,7 +339,7 @@ fun ImportScreen(
             IconAction(
                 Icons.Outlined.Refresh,
                 stringResource(R.string.btn_refresh),
-                onClick = { graph.discovery.refresh(force = true) },
+                onClick = { graph.discovery.refresh() },
                 enabled = !snapshot.scanning,
             )
             Box {
@@ -313,6 +369,7 @@ fun ImportScreen(
             }
         },
     ) {
+        sectionGap("gap-header")
         item(key = "import-tabs") {
             val discoverLabel =
                 if (pendingGames.isNotEmpty()) {
@@ -338,11 +395,13 @@ fun ImportScreen(
                 },
             )
         }
+        sectionGap("gap-tabs")
 
         if (snapshot.scanning) {
             item(key = "import-progress") {
                 ProgressTrack(null, ticks = false, height = 3.dp)
             }
+            sectionGap("gap-progress")
         }
 
         if (!hasStorageAccess) {
@@ -369,6 +428,7 @@ fun ImportScreen(
                     },
                 )
             }
+            sectionGap("gap-permission")
         }
 
         if (tab == ImportTab.Discover) {
@@ -398,60 +458,49 @@ fun ImportScreen(
                         )
                     }
                 }
+                sectionGap("gap-empty")
             } else if (displayGameRows.isNotEmpty()) {
-                item(key = "discover-games") {
-                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
-                        var rowIdx = 0
-                        displayGameRows.forEach { group ->
-                            if (rowIdx++ > 0) Hairline()
-                            val chosenExe =
-                                selectedExeByRoot[group.rootCanonicalPath]?.let { path ->
-                                    group.exes.firstOrNull { it.canonicalPath == path }
-                                } ?: group.primaryExe
-                            val addedItem = addedInSession[group.rootCanonicalPath]
-                            DiscoverGameRow(
-                                group = group,
-                                selectedExe = chosenExe,
-                                friendlyFolder = graph.discovery.friendlyPath(group.rootDir.path, storageRoots),
-                                addedGameId = addedItem?.gameId,
-                                busy = addingKey == group.rootCanonicalPath || addingAll,
-                                enabled = addingKey == null && !addingAll,
-                                onSelectExe = { exe -> selectedExeByRoot[group.rootCanonicalPath] = exe.canonicalPath },
-                                onAdd = { addOne(group, chosenExe) },
-                                onOpenGame = onOpenGame,
-                                onHide = {
-                                    graph.discovery.hideGroup(group)
-                                    graph.messages.show(
-                                        text = graph.string(R.string.import_msg_hidden_game, group.title),
-                                        tone = Message.Tone.Info,
-                                        actionLabel = graph.string(R.string.btn_undo),
-                                        onAction = {
-                                            group.exes.forEach { graph.discovery.restoreExe(it.canonicalPath) }
-                                        },
-                                    )
-                                },
-                                onExcludeFolder = {
-                                    graph.discovery.excludeFolder(group.rootDir)
-                                    graph.messages.show(
-                                        text = graph.string(
-                                            R.string.import_msg_excluded_folder,
-                                            group.rootDir.name,
-                                        ),
-                                        tone = Message.Tone.Info,
-                                        actionLabel = graph.string(R.string.btn_undo),
-                                        onAction = { graph.discovery.restoreFolder(group.rootDir.path) },
-                                    )
-                                },
-                                onBrowseFolder = { onBrowse(group.rootDir.path, false) },
+                val last = displayGameRows.lastIndex
+                itemsIndexed(displayGameRows, key = { _, g -> "game:${g.rootCanonicalPath}" }) { index, group ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .panelSlice(
+                                first = index == 0,
+                                last = index == last,
+                                fill = colors.surface,
+                                edge = colors.hairline,
                             )
-                        }
+                            .padding(horizontal = 6.dp)
+                            .padding(top = if (index == 0) 6.dp else 0.dp, bottom = if (index == last) 6.dp else 0.dp),
+                    ) {
+                        if (index > 0) Hairline()
+                        val chosenExe = chosenExeOf(group)
+                        DiscoverGameRow(
+                            group = group,
+                            selectedExe = chosenExe,
+                            friendlyFolder = graph.discovery.friendlyPath(group.rootDir.path, storageRoots),
+                            addedGameId = addedInSession[group.rootCanonicalPath]?.gameId,
+                            busy = addingKey == group.rootCanonicalPath || addingAll,
+                            enabled = addingKey == null && !addingAll,
+                            onSelectExe = { exe -> selectedExeByRoot[group.rootCanonicalPath] = exe.canonicalPath },
+                            onAdd = { addOne(group, chosenExe) },
+                            onOpenGame = onOpenGame,
+                            onHide = { hide(group) },
+                            onExcludeFolder = { exclude(group.rootCanonicalPath) },
+                            onBrowseFolder = { onBrowse(group.rootDir.path, false) },
+                        )
                     }
                 }
+                sectionGap("gap-games")
             }
 
             if (displayOtherRows.isNotEmpty()) {
                 item(key = "discover-others") {
-                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
+                    Panel(
+                        Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(12.dp),
+                    ) {
                         InlineDisclosure(
                             label = stringResource(R.string.import_others_title, displayOtherRows.size),
                             expanded = othersExpanded,
@@ -460,36 +509,50 @@ fun ImportScreen(
                             Text(
                                 stringResource(R.string.import_others_hint),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Amphora.colors.textMuted,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                color = colors.textMuted,
                             )
-                            displayOtherRows.forEachIndexed { idx, group ->
-                                if (idx > 0) Hairline()
-                                val exe = group.primaryExe
-                                val addedItem = addedInSession[group.rootCanonicalPath]
-                                OtherExeRow(
-                                    group = group,
-                                    exe = exe,
-                                    friendlyFolder = graph.discovery.friendlyPath(group.rootDir.path, storageRoots),
-                                    addedGameId = addedItem?.gameId,
-                                    busy = addingKey == group.rootCanonicalPath || addingAll,
-                                    enabled = addingKey == null && !addingAll,
-                                    onAdd = { addOne(group, exe) },
-                                    onOpenGame = onOpenGame,
-                                    onHide = {
-                                        graph.discovery.hideGroup(group)
-                                        graph.messages.show(
-                                            text = graph.string(R.string.import_msg_hidden_exe, exe.name),
-                                            tone = Message.Tone.Info,
-                                            actionLabel = graph.string(R.string.btn_undo),
-                                            onAction = { graph.discovery.restoreExe(exe.canonicalPath) },
-                                        )
-                                    },
-                                )
-                            }
                         }
                     }
                 }
+                if (othersExpanded) {
+                    val last = displayOtherRows.lastIndex
+                    item(key = "gap-others-head") { Spacer(Modifier.height(8.dp)) }
+                    itemsIndexed(displayOtherRows, key = { _, g -> "other:${g.rootCanonicalPath}" }) { index, group ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .panelSlice(
+                                    first = index == 0,
+                                    last = index == last,
+                                    fill = colors.surface,
+                                    edge = colors.hairline,
+                                ).padding(horizontal = 10.dp)
+                                .padding(
+                                    top = if (index ==
+                                        0
+                                    ) {
+                                        4.dp
+                                    } else {
+                                        0.dp
+                                    },
+                                    bottom = if (index == last) 4.dp else 0.dp,
+                                ),
+                        ) {
+                            if (index > 0) Hairline()
+                            OtherExeRow(
+                                exe = group.primaryExe,
+                                friendlyFolder = graph.discovery.friendlyPath(group.rootDir.path, storageRoots),
+                                addedGameId = addedInSession[group.rootCanonicalPath]?.gameId,
+                                busy = addingKey == group.rootCanonicalPath || addingAll,
+                                enabled = addingKey == null && !addingAll,
+                                onAdd = { addOne(group, group.primaryExe) },
+                                onOpenGame = onOpenGame,
+                                onHide = { hide(group) },
+                            )
+                        }
+                    }
+                }
+                sectionGap("gap-others")
             }
         } else {
             item(key = "folders-panel") {
@@ -497,7 +560,7 @@ fun ImportScreen(
                     ListRow(
                         title = stringResource(R.string.import_whole_device_title),
                         detail = stringResource(R.string.import_whole_device_detail),
-                        leading = { IconTile(Icons.Outlined.PhoneAndroid, tint = Amphora.colors.accent) },
+                        leading = { IconTile(Icons.Outlined.PhoneAndroid, tint = colors.accent) },
                         trailing = {
                             AmphoraSwitch(
                                 checked = config.scanWholeDevice && hasStorageAccess,
@@ -513,41 +576,31 @@ fun ImportScreen(
                     )
                     config.pinnedFolders.forEach { path ->
                         Hairline()
-                        val canon = canonicalPathOf(File(path))
-                        val stats = snapshot.folderStats[canon]
-                        val friendly = graph.discovery.friendlyPath(path, storageRoots)
                         PinnedFolderRow(
-                            friendlyPath = friendly,
-                            stats = stats,
+                            friendlyPath = graph.discovery.friendlyPath(path, storageRoots),
+                            stats = snapshot.folderStats[path],
                             onBrowse = { onBrowse(path, false) },
                             onUnpin = { graph.discovery.unpinFolder(path) },
-                            onExclude = {
-                                graph.discovery.excludeFolder(File(path))
-                                graph.messages.show(
-                                    text = graph.string(R.string.import_msg_excluded_folder, File(path).name),
-                                    tone = Message.Tone.Info,
-                                    actionLabel = graph.string(R.string.btn_undo),
-                                    onAction = { graph.discovery.restoreFolder(path) },
-                                )
-                            },
+                            onExclude = { exclude(path) },
                         )
                     }
                     Hairline()
                     ListRow(
                         title = stringResource(R.string.import_btn_add_folder),
                         detail = stringResource(R.string.import_btn_add_folder_detail),
-                        leading = { IconTile(Icons.Outlined.Add, tint = Amphora.colors.accent) },
+                        leading = { IconTile(Icons.Outlined.Add, tint = colors.accent) },
                         trailing = {
                             Icon(
                                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = Amphora.colors.textFaint,
+                                tint = colors.textFaint,
                             )
                         },
                         onClick = { onBrowse(null, true) },
                     )
                 }
             }
+            sectionGap("gap-folders")
 
             if (config.excludedFolders.isNotEmpty()) {
                 item(key = "folders-excluded-footer") {
@@ -571,6 +624,10 @@ fun ImportScreen(
             Spacer(Modifier.height(44.dp))
         }
     }
+}
+
+private fun LazyListScope.sectionGap(key: String) {
+    item(key = key, contentType = "gap") { Spacer(Modifier.height(16.dp)) }
 }
 
 @Composable
@@ -605,12 +662,16 @@ private fun DiscoverGameRow(
             }
         }
 
+    // One controller stop per row: A adds (or opens), X opens the row menu. Touch keeps the
+    // row's own buttons, which are therefore not separate focus stops.
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
             .quickActionTarget { if (addedGameId == null) rowMenuOpen = true }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .keyActivatable(MaterialTheme.shapes.small, enabled = addedGameId != null || (enabled && !busy)) {
+                if (addedGameId != null) onOpenGame(addedGameId) else onAdd()
+            }.padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -647,6 +708,7 @@ private fun DiscoverGameRow(
                                     .clip(chipShape)
                                     .background(colors.surfaceRaised)
                                     .border(1.dp, colors.hairline, chipShape)
+                                    .focusProperties { canFocus = false }
                                     .focusableClick(chipShape) { exeMenuOpen = true }
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -724,6 +786,7 @@ private fun DiscoverGameRow(
             AmphoraButton(
                 stringResource(R.string.btn_open),
                 onClick = { onOpenGame(addedGameId) },
+                modifier = Modifier.focusProperties { canFocus = false },
                 kind = ButtonKind.Ghost,
                 size = ButtonSize.Compact,
                 icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -735,6 +798,7 @@ private fun DiscoverGameRow(
                 AmphoraButton(
                     stringResource(R.string.btn_add),
                     onClick = onAdd,
+                    modifier = Modifier.focusProperties { canFocus = false },
                     kind = ButtonKind.Secondary,
                     size = ButtonSize.Compact,
                     icon = Icons.Outlined.Add,
@@ -746,8 +810,20 @@ private fun DiscoverGameRow(
                     Icons.Outlined.MoreHoriz,
                     stringResource(R.string.library_more_actions, group.title),
                     onClick = { rowMenuOpen = true },
+                    modifier = Modifier.focusProperties { canFocus = false },
                 )
                 AmphoraMenu(expanded = rowMenuOpen, onDismiss = { rowMenuOpen = false }) {
+                    if (group.exes.size > 1) {
+                        AmphoraMenuItem(
+                            stringResource(R.string.import_pick_exe),
+                            onClick = {
+                                rowMenuOpen = false
+                                exeMenuOpen = true
+                            },
+                            icon = Icons.Outlined.KeyboardArrowDown,
+                        )
+                        AmphoraMenuDivider()
+                    }
                     AmphoraMenuItem(
                         stringResource(R.string.import_action_hide_game),
                         onClick = {
@@ -781,7 +857,6 @@ private fun DiscoverGameRow(
 
 @Composable
 private fun OtherExeRow(
-    group: DiscoveredGroup,
     exe: DiscoveredExe,
     friendlyFolder: String,
     addedGameId: String?,
@@ -792,8 +867,15 @@ private fun OtherExeRow(
     onHide: () -> Unit,
 ) {
     val colors = Amphora.colors
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .quickActionTarget { if (addedGameId == null) menuOpen = true }
+            .keyActivatable(MaterialTheme.shapes.small, enabled = addedGameId != null || (enabled && !busy)) {
+                if (addedGameId != null) onOpenGame(addedGameId) else onAdd()
+            }.padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -813,10 +895,12 @@ private fun OtherExeRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val noFocus = Modifier.focusProperties { canFocus = false }
         if (addedGameId != null) {
             AmphoraButton(
                 stringResource(R.string.btn_open),
                 onClick = { onOpenGame(addedGameId) },
+                modifier = noFocus,
                 kind = ButtonKind.Ghost,
                 size = ButtonSize.Compact,
             )
@@ -824,16 +908,30 @@ private fun OtherExeRow(
             AmphoraButton(
                 stringResource(R.string.btn_add),
                 onClick = onAdd,
+                modifier = noFocus,
                 kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
                 icon = Icons.Outlined.Add,
                 enabled = enabled && !busy,
             )
-            IconAction(
-                Icons.Outlined.VisibilityOff,
-                stringResource(R.string.game_action_hide),
-                onClick = onHide,
-            )
+            Box {
+                IconAction(
+                    Icons.Outlined.VisibilityOff,
+                    stringResource(R.string.game_action_hide),
+                    onClick = onHide,
+                    modifier = noFocus,
+                )
+                AmphoraMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
+                    AmphoraMenuItem(
+                        stringResource(R.string.game_action_hide),
+                        onClick = {
+                            menuOpen = false
+                            onHide()
+                        },
+                        icon = Icons.Outlined.VisibilityOff,
+                    )
+                }
+            }
         }
     }
 }
@@ -862,6 +960,7 @@ private fun PinnedFolderRow(
         Modifier
             .fillMaxWidth()
             .quickActionTarget { menuOpen = true }
+            .keyActivatable(MaterialTheme.shapes.small, onActivate = onBrowse)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -887,6 +986,7 @@ private fun PinnedFolderRow(
         AmphoraButton(
             stringResource(R.string.import_btn_browse),
             onClick = onBrowse,
+            modifier = Modifier.focusProperties { canFocus = false },
             kind = ButtonKind.Secondary,
             size = ButtonSize.Compact,
         )
@@ -895,6 +995,7 @@ private fun PinnedFolderRow(
                 Icons.Outlined.MoreHoriz,
                 stringResource(R.string.import_more_actions),
                 onClick = { menuOpen = true },
+                modifier = Modifier.focusProperties { canFocus = false },
             )
             AmphoraMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
                 AmphoraMenuItem(

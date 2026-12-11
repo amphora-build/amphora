@@ -1,7 +1,9 @@
 package build.amphora.game
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,9 +36,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -192,9 +198,16 @@ private fun LaunchOptionsContent(
             val exeFile = runCatching { targetFile.canonicalFile }.getOrElse { targetFile.absoluteFile }
             val workDir = exeFile.parentFile
             onDismiss()
+            // A config tool is not play: no play time, no cloud sync, no "wrong exe?" offers.
+            // Trying another primary candidate is play and counts as such.
+            val auxiliary = GameExeScanner.classifyRole(exeFile.nameWithoutExtension) == ExeRole.Utility
             gate.request(
                 target = LaunchTarget.Play(game),
-                extras = LaunchExtras(executableOverride = exeFile, workingDirOverride = workDir),
+                extras = LaunchExtras(
+                    executableOverride = exeFile,
+                    workingDirOverride = workDir,
+                    auxiliary = auxiliary,
+                ),
             )
         }
     }
@@ -215,6 +228,16 @@ private fun LaunchOptionsContent(
         }
     }
 
+    // Back leaves folder browsing first; only then does it close the sheet.
+    BackHandler(enabled = browsingDir != null) { browsingDir = null }
+    // Each view (options / folder) starts with focus on its first row, so a controller never
+    // lands outside the sheet after the switch removed the focused element.
+    val contentFocus = remember { FocusRequester() }
+    LaunchedEffect(browsingDir) {
+        withFrameNanos {}
+        runCatching { contentFocus.requestFocus() }
+    }
+
     val currentBrowse = browsingDir
     if (currentBrowse != null) {
         FolderBrowseContent(
@@ -228,12 +251,17 @@ private fun LaunchOptionsContent(
             onSetPrimary = switchLocalPrimary,
             onRunOnce = runOneShot,
             onDismiss = onDismiss,
+            modifier = Modifier.focusRequester(contentFocus).focusGroup(),
         )
         return
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier
+            .fillMaxWidth()
+            .focusRequester(contentFocus)
+            .focusGroup()
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -248,7 +276,13 @@ private fun LaunchOptionsContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
+            // Touch-only: B already closes, so the controller's first stop is the first option.
+            IconAction(
+                Icons.Outlined.Close,
+                stringResource(R.string.btn_close),
+                onDismiss,
+                modifier = Modifier.focusProperties { canFocus = false },
+            )
         }
 
         Hairline()
@@ -523,6 +557,7 @@ private fun FolderBrowseContent(
     onSetPrimary: (File) -> Unit,
     onRunOnce: (File) -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
     var listing by remember(dir) { mutableStateOf<DirListing?>(null) }
@@ -542,11 +577,13 @@ private fun FolderBrowseContent(
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+            // Touch-only header actions: B goes back, and the first controller stop is a row.
+            val touchOnly = Modifier.focusProperties { canFocus = false }
+            IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack, touchOnly)
             Column(Modifier.weight(1f)) {
                 SectionLabel(stringResource(R.string.launch_options_browse_title))
                 Text(
@@ -557,7 +594,7 @@ private fun FolderBrowseContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
+            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss, touchOnly)
         }
         Hairline()
         if (upDir != null) {

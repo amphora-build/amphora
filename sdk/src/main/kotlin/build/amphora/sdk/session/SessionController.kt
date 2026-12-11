@@ -405,6 +405,8 @@ public class SessionController internal constructor(
         phase = phase,
         desktop = desktop,
         logFile = File(spec.logFile),
+        executableOverride = spec.executableOverride,
+        auxiliary = spec.auxiliary,
     )
 
     /** Finalizes a session that ended while the app was not running, and sweeps leftover orphans. */

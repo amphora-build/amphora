@@ -191,7 +191,7 @@ public class GameLibrary internal constructor(
     /** Marks [id] hidden or visible in the primary library view without deleting any data. Returns why it failed, or null. */
     public suspend fun setHidden(id: String, hidden: Boolean): String? {
         load()
-        val game = find(id) ?: return null
+        val game = find(id) ?: return gameMissing()
         if (game.hidden == hidden) return null
         return guarded("setHidden $id") {
             mutate { games ->
@@ -205,32 +205,23 @@ public class GameLibrary internal constructor(
      * [Game.title], [Game.prefixId], playtime, and per-game settings while
      * recomputing its PE hash, size, architecture, Steam AppID, and cached icon.
      *
-     * When [rootDir] is null, the existing [Game.rootPath] is kept if [exe] stays
-     * inside [Game.directory]; otherwise `rootPath` is cleared so `D:` follows
-     * [Game.inferRoot] for [exe]. Returns why it failed, or null.
+     * When [rootDir] is null and [exe] stays inside the current [Game.directory],
+     * that directory stays drive `D:` (it is pinned into [Game.rootPath] when
+     * [Game.inferRoot] for [exe] would pick another one); outside it, `rootPath`
+     * is cleared so `D:` follows [Game.inferRoot] for [exe]. A `rootPath` equal to
+     * what [Game.inferRoot] gives is stored as null. Returns why it failed, or null.
      */
     public suspend fun setExecutable(id: String, exe: File, rootDir: File? = null): String? {
         load()
-        val game = find(id) ?: return null
-        if (sessionBusy()) {
-            return context.sdkString(
-                R.string.amphora_err_library_busy_retarget,
-                "Cannot change executable while a session is running",
-            )
-        }
+        val game = find(id) ?: return gameMissing()
+        if (sessionBusy()) return busyRetarget()
         if (!exe.isFile) {
             return context.sdkString(R.string.amphora_err_file_unreadable, "File not found or unreadable")
         }
         val path = withContext(io) { canonicalPath(exe) }
         val currentCanonical = withContext(io) { canonicalPath(File(game.exePath)) }
-        _games.value?.firstOrNull { it.id != id && it.exePath == path }?.let { owner ->
-            return context.sdkString(
-                R.string.amphora_err_exe_already_owned,
-                "Executable is already used by ${owner.title}",
-                owner.title,
-            )
-        }
-        val resolvedRoot: String? =
+        _games.value?.firstOrNull { it.id != id && it.exePath == path }?.let { return exeOwned(it) }
+        val pinned: String? =
             if (rootDir != null) {
                 val canon = withContext(io) { canonicalPath(rootDir) }
                 if (!File(path).toPath().startsWith(File(canon).toPath())) {
@@ -242,12 +233,10 @@ public class GameLibrary internal constructor(
                 canon
             } else {
                 val curDir = withContext(io) { canonicalPath(game.directory) }
-                if (File(path).toPath().startsWith(File(curDir).toPath())) {
-                    game.rootPath
-                } else {
-                    null
-                }
+                if (File(path).toPath().startsWith(File(curDir).toPath())) game.rootPath ?: curDir else null
             }
+        val resolvedRoot =
+            pinned?.takeUnless { root -> root == withContext(io) { canonicalPath(Game.inferRoot(File(path))) } }
         if (path == currentCanonical && resolvedRoot == game.rootPath) return null
         val arch =
             withContext(io) { PeInfo.arch(exe) }
@@ -255,47 +244,51 @@ public class GameLibrary internal constructor(
                     R.string.amphora_err_not_windows_exe,
                     "Not a valid Windows executable",
                 )
-        return guarded("setExecutable $id") {
-            val updated =
-                withContext(io) {
-                    val newRoot = resolvedRoot?.let(::File) ?: Game.inferRoot(File(path))
-                    val hash = sha256(exe)
-                    val appId = detectAppId(File(path).parentFile, newRoot) ?: game.detectedAppId
-                    game.copy(
-                        exePath = path,
-                        exeSha256 = hash,
-                        exeSize = exe.length(),
-                        arch = arch,
-                        detectedAppId = appId,
-                        rootPath = resolvedRoot,
-                    )
+        val iconTarget = paths.cover(game.id)
+        val iconStaged = File(iconTarget.parentFile, "${iconTarget.name}.next")
+        return try {
+            guarded("setExecutable $id") {
+                val newRoot = resolvedRoot?.let(::File) ?: Game.inferRoot(File(path))
+                val hash = withContext(io) { sha256(exe) }
+                val size = withContext(io) { exe.length() }
+                val fileAppId = withContext(io) { detectAppId(File(path).parentFile, newRoot) }
+                // Staged next to the live icon and swapped in just before the new entry is
+                // published, so a screen reacting to the change never decodes the old icon.
+                val staged = withContext(io) {
+                    iconStaged.delete()
+                    extractIconNow(game.copy(exePath = path), iconStaged)
                 }
-            var collision: Game? = null
-            mutate { games ->
-                val conflict = games.firstOrNull { it.id != id && it.exePath == path }
-                if (conflict != null) {
-                    collision = conflict
-                    games
-                } else {
-                    games.map { if (it.id == id) updated else it }
-                }
-            }
-            collision?.let { owner ->
-                throw IllegalStateException(
-                    context.sdkString(
-                        R.string.amphora_err_exe_already_owned,
-                        "Executable is already used by ${owner.title}",
-                        owner.title,
-                    ),
+                if (sessionBusy()) throw IllegalStateException(busyRetarget())
+                var collision: Game? = null
+                var retargeted = false
+                mutate(
+                    transform = { games ->
+                        val conflict = games.firstOrNull { it.id != id && it.exePath == path }
+                        if (conflict != null) {
+                            collision = conflict
+                            games
+                        } else {
+                            games.map { current ->
+                                if (current.id != id) return@map current
+                                retargeted = true
+                                current.copy(
+                                    exePath = path,
+                                    exeSha256 = hash,
+                                    exeSize = size,
+                                    arch = arch,
+                                    detectedAppId = fileAppId ?: current.detectedAppId,
+                                    rootPath = resolvedRoot,
+                                )
+                            }
+                        }
+                    },
+                    beforePublish = { if (retargeted) publishIcon(game.id, staged, iconTarget, dropStale = true) },
                 )
+                collision?.let { throw IllegalStateException(exeOwned(it)) }
+                if (!retargeted) throw IllegalStateException(gameMissing())
             }
-            withContext(io) {
-                noIconCache.removeIf { it.startsWith("${game.id}:") }
-                val iconTarget = paths.cover(game.id)
-                if (extractIconNow(updated, iconTarget) == null) {
-                    iconTarget.delete()
-                }
-            }
+        } finally {
+            withContext(io) { iconStaged.delete() }
         }
     }
 
@@ -335,20 +328,64 @@ public class GameLibrary internal constructor(
         if (!exe.isFile) {
             return context.sdkString(R.string.amphora_err_file_not_found, "File not found: ${exe.path}", exe.path)
         }
-        return guarded("refresh $id") {
-            val hash = withContext(io) { sha256(exe) }
-            val appId = withContext(io) { detectAppId(exe.parentFile, game.directory) ?: game.detectedAppId }
-            val size = withContext(io) { exe.length() }
-            val updated = game.copy(exeSha256 = hash, exeSize = size, detectedAppId = appId)
-            withContext(io) {
-                noIconCache.removeIf { it.startsWith("${game.id}:") }
-                extractIconNow(updated, paths.cover(game.id))
+        val iconTarget = paths.cover(game.id)
+        val iconStaged = File(iconTarget.parentFile, "${iconTarget.name}.next")
+        return try {
+            guarded("refresh $id") {
+                val hash = withContext(io) { sha256(exe) }
+                val fileAppId = withContext(io) { detectAppId(exe.parentFile, game.directory) }
+                val size = withContext(io) { exe.length() }
+                val staged = withContext(io) {
+                    iconStaged.delete()
+                    extractIconNow(game, iconStaged)
+                }
+                var found = false
+                mutate(
+                    transform = { games ->
+                        games.map { current ->
+                            // Only the exe-derived fields: a rename or hide that raced the hash survives.
+                            if (current.id != id || current.exePath != game.exePath) return@map current
+                            found = true
+                            current.copy(
+                                exeSha256 = hash,
+                                exeSize = size,
+                                detectedAppId = fileAppId ?: current.detectedAppId,
+                            )
+                        }
+                    },
+                    beforePublish = { if (found) publishIcon(game.id, staged, iconTarget, dropStale = false) },
+                )
             }
-            mutate { games ->
-                games.map { if (it.id == id) updated else it }
-            }
+        } finally {
+            withContext(io) { iconStaged.delete() }
         }
     }
+
+    /**
+     * Swaps a staged icon in for [target]. Without one, [dropStale] deletes the old icon (it
+     * belongs to another exe); otherwise the old icon stays.
+     */
+    private fun publishIcon(gameId: String, staged: File?, target: File, dropStale: Boolean) {
+        noIconCache.removeIf { it.startsWith("$gameId:") }
+        when {
+            staged != null -> staged.renameTo(target)
+            dropStale -> target.delete()
+        }
+    }
+
+    private fun gameMissing(): String =
+        context.sdkString(R.string.amphora_err_game_missing, "Game is no longer in the library")
+
+    private fun busyRetarget(): String = context.sdkString(
+        R.string.amphora_err_library_busy_retarget,
+        "Cannot change executable while a session is running",
+    )
+
+    private fun exeOwned(owner: Game): String = context.sdkString(
+        R.string.amphora_err_exe_already_owned,
+        "Executable is already used by ${owner.title}",
+        owner.title,
+    )
 
     private fun extractIconNow(game: Game, target: File): File? = try {
         val icon = PeInfo.extractBestIcon(File(game.exePath)) ?: return null
@@ -417,12 +454,19 @@ public class GameLibrary internal constructor(
         }
     }
 
-    private suspend fun mutate(transform: (List<Game>) -> List<Game>) {
+    /**
+     * Applies [transform] to the latest list under the lock, persists it, runs [beforePublish]
+     * (on [io], after the write) and only then publishes the new list to collectors.
+     */
+    private suspend fun mutate(beforePublish: (() -> Unit)? = null, transform: (List<Game>) -> List<Game>) {
         load()
         mutex.withLock {
             val next = sort(transform(_games.value.orEmpty()))
             val json = AmphoraJson.encodeToString(LibraryFile.serializer(), LibraryFile(games = next))
-            withContext(io) { writeTextAtomically(paths.library, json) }
+            withContext(io) {
+                writeTextAtomically(paths.library, json)
+                beforePublish?.invoke()
+            }
             _games.value = next
         }
     }
@@ -430,26 +474,54 @@ public class GameLibrary internal constructor(
     private fun sort(games: List<Game>): List<Game> =
         games.sortedWith(compareByDescending<Game> { it.lastPlayedAt ?: 0L }.thenBy { it.title.lowercase() })
 
-    internal companion object {
-        private val platformSuffix = Regex("[-_.]?(win64|win32|shipping|x64|x86)")
-        private val genericNames =
+    /** Title heuristics shared by every host that adds games. */
+    public companion object {
+        /** Build, platform and engine tags trimmed off the end of an exe name ("Hades-Win64-Shipping"). */
+        private val trailingTags =
+            Regex(
+                "(?i)(?:[-_.\\s]+(win64|win32|x64|x86|amd64|shipping|client|launcher|voxygen|dx11|dx12|vk|cn))+$",
+            )
+        private val genericStems =
             setOf(
                 "game", "launcher", "start", "play", "main", "run", "client", "app",
                 "setup", "shipping", "win64", "win32", "bin", "x64", "x86",
             )
+        private val genericDirs =
+            genericStems +
+                setOf("bin32", "bin64", "binaries", "x86_64", "amd64", "win_x64", "win_x86", "release", "retail")
 
-        /** The exe name, unless it is generic ("Game.exe"); then the nearest meaningful folder name. */
-        fun suggestTitle(exe: File): String {
+        /** Shared storage containers: a title is never borrowed from these. */
+        private val containerDirs =
+            setOf("", "0", "sdcard", "emulated", "storage", "download", "downloads", "games", "documents", "sideload")
+
+        /**
+         * A readable title for [exe]: its name without build tags ("Hades-Win64-Shipping" →
+         * "Hades"), or, when that is generic ("Game.exe", "Launcher.exe"), the nearest
+         * meaningful folder above it, skipping binary folders (`bin/x64/`) and never using a
+         * shared storage folder. snake_case and kebab-case ASCII words are spaced and
+         * capitalized; CJK and already spaced names are kept as they are.
+         */
+        public fun suggestTitle(exe: File): String {
             val stem = exe.nameWithoutExtension
-            // A stem made only of platform tags ("Win64", "x64-Shipping") strips to nothing: generic too.
-            val core = stem.lowercase().replace(platformSuffix, "")
-            if (core.isNotEmpty() && core !in genericNames) return stem
+            val cleaned = stem.replace(trailingTags, "").trim()
+            if (cleaned.isNotEmpty() && cleaned.lowercase() !in genericStems) return prettify(cleaned)
             var dir = exe.parentFile
-            while (dir != null && dir.name.lowercase() in genericNames) dir = dir.parentFile
-            return dir?.name?.takeIf { it.isNotBlank() } ?: stem
+            while (dir != null && dir.name.lowercase() in genericDirs) dir = dir.parentFile
+            val folder = dir?.name?.trim()?.takeUnless { it.lowercase() in containerDirs }
+            return prettify(folder ?: cleaned.ifEmpty { stem })
         }
 
-        fun detectAppId(dir: File?, rootDir: File? = null): Long? {
+        private fun prettify(raw: String): String {
+            if (raw.any { Character.isIdeographic(it.code) } || raw.contains(' ')) return raw
+            return raw
+                .split('_', '-')
+                .filter { it.isNotEmpty() }
+                .joinToString(" ") { word ->
+                    if (word.any { it.isUpperCase() }) word else word.replaceFirstChar { it.uppercaseChar() }
+                }.ifEmpty { raw }
+        }
+
+        internal fun detectAppId(dir: File?, rootDir: File? = null): Long? {
             var current = dir ?: return null
             val stop = rootDir?.toPath()?.normalize()
             while (true) {

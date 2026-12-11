@@ -175,8 +175,8 @@ class LocalGameDiscoveryTest {
 
         val store = DiscoveryStore(File(tmp.root, "library-discovery.json"))
         store.ensureSeeded(sdcard, emptyList())
-        store.excludeFolder(excludedDir)
-        store.hideExe(hiddenExe, "RemovedTitle", HideReason.RemovedGame)
+        store.excludeFolder(excludedDir.canonicalPath)
+        store.hideRoot(hiddenGame.canonicalPath, "RemovedTitle", HideReason.RemovedGame)
 
         var inspectCalls = 0
         val cache = HashMap<String, PeCacheEntry>()
@@ -222,7 +222,7 @@ class LocalGameDiscoveryTest {
         assertEquals(1, inspectCalls)
 
         // Restore hidden exe and excluded folder -> both reappear
-        store.restoreExe(hiddenExe.canonicalPath)
+        store.restoreRoot(hiddenGame.canonicalPath)
         store.restoreFolder(excludedDir.canonicalPath)
         val r3 =
             LocalGameDiscovery.discover(
@@ -241,6 +241,128 @@ class LocalGameDiscoveryTest {
         val reloaded = DiscoveryStore(File(tmp.root, "library-discovery.json"))
         assertTrue(reloaded.state.value.seeded)
         assertTrue(reloaded.state.value.hiddenExes.isEmpty())
+        assertTrue(reloaded.state.value.hiddenRoots.isEmpty())
         assertTrue(reloaded.state.value.excludedFolders.isEmpty())
+    }
+
+    private suspend fun discoverIn(
+        sdcard: File,
+        vararg files: File,
+        state: DiscoveryState = DiscoveryState(seeded = true, scanWholeDevice = true),
+        existing: List<Game> = emptyList(),
+    ) = LocalGameDiscovery.discover(
+        state = state,
+        existingGames = existing,
+        privateAppDirs = emptyList(),
+        sideloadDir = null,
+        storageRootDirs = listOf(sdcard),
+        queryIndex = { indexedOf(*files) },
+        inspect = { PeArch.X64 },
+    )
+
+    private fun installed(exe: File) = Game(
+        id = "g-${exe.nameWithoutExtension}",
+        title = exe.nameWithoutExtension,
+        exePath = exe.canonicalPath,
+        exeSha256 = "abc",
+        exeSize = exe.length(),
+        arch = PeArch.X64,
+        addedAt = 1L,
+    )
+
+    @Test
+    fun aFolderOfGamesIsACollectionNotOneGame() = runBlocking {
+        val sdcard = tmp.newFolder("sdcard")
+        val shelf = File(sdcard, "Download/amphora-games")
+        val loose = touch(shelf, "readme-tool.exe", bytes = 300 * 1024)
+        val yarg = touch(shelf, "yarg/YARG.exe", bytes = 650 * 1024)
+        touch(shelf, "yarg/YARG_Data/level0", bytes = 16)
+        val osu = touch(shelf, "osu/osu!.exe", bytes = 3 * 1024 * 1024)
+        val ultrakill = touch(shelf, "ULTRAKILL/ULTRAKILL.exe", bytes = 700 * 1024)
+        touch(shelf, "ULTRAKILL/UnityPlayer.dll", bytes = 4096)
+
+        // One sibling already in the library: the others must stay discoverable.
+        val result = discoverIn(sdcard, loose, yarg, osu, ultrakill, existing = listOf(installed(ultrakill)))
+
+        assertEquals(setOf("yarg", "osu"), result.games.map { it.rootDir.name }.toSet())
+        val other = result.others.single()
+        assertTrue(other.isLoose)
+        assertEquals("readme-tool.exe", other.primaryExe.name)
+    }
+
+    @Test
+    fun anEngineSubfolderMergesButASiblingGameDoesNot() = runBlocking {
+        val sdcard = tmp.newFolder("sdcard")
+        val parent = File(sdcard, "Games/Collection")
+        val launcher = touch(parent, "Collection.exe", bytes = 900 * 1024)
+        val bin = touch(parent, "bin/Collection-Win64-Shipping.exe", bytes = 6 * 1024 * 1024)
+        val sibling = touch(parent, "Bonus Game/BonusGame.exe", bytes = 800 * 1024)
+        touch(parent, "Bonus Game/UnityPlayer.dll", bytes = 4096)
+
+        val result = discoverIn(sdcard, launcher, bin, sibling)
+
+        val byRoot = result.games.associateBy { it.rootDir.name }
+        assertEquals(setOf("Collection", "Bonus Game"), byRoot.keys)
+        assertEquals(2, byRoot.getValue("Collection").exes.size)
+        assertEquals(1, byRoot.getValue("Bonus Game").exes.size)
+    }
+
+    @Test
+    fun installersWineSystemFoldersAndToolsStayOutOfGames() = runBlocking {
+        val sdcard = tmp.newFolder("sdcard")
+        val games = File(sdcard, "Games")
+        val osuInstall = touch(games, "osu-setup/osu!install.exe", bytes = 3 * 1024 * 1024)
+        val heaven = touch(games, "bench/installers/Unigine_Heaven-4.0.exe", bytes = 9 * 1024 * 1024)
+        val loader = touch(games, "Tool/steamclient_loader_x64.exe", bytes = 2 * 1024 * 1024)
+        val winExe = touch(sdcard, "Winlator/drive_c/windows/system32/notepad.exe", bytes = 1024 * 1024)
+        val wow = touch(sdcard, "Prefix/syswow64/cmd.exe", bytes = 1024 * 1024)
+        val programFiles = touch(sdcard, "Winlator/drive_c/Program Files/Celeste/Celeste.exe", bytes = 2 * 1024 * 1024)
+
+        val result = discoverIn(sdcard, osuInstall, heaven, loader, winExe, wow, programFiles)
+
+        assertEquals(listOf("Celeste.exe"), result.games.map { it.primaryExe.name })
+        val otherNames = result.others.map { it.primaryExe.name }.toSet()
+        assertEquals(setOf("osu!install.exe", "Unigine_Heaven-4.0.exe", "steamclient_loader_x64.exe"), otherNames)
+    }
+
+    @Test
+    fun aHiddenGameFolderHidesEveryExeInsideIt() = runBlocking {
+        val sdcard = tmp.newFolder("sdcard")
+        val dir = File(sdcard, "Games/Dual")
+        val a = touch(dir, "Dual.exe", bytes = 2 * 1024 * 1024)
+        val b = touch(dir, "tools/DualEditor.exe", bytes = 2 * 1024 * 1024)
+        val state =
+            DiscoveryState(
+                seeded = true,
+                scanWholeDevice = true,
+                hiddenRoots = listOf(HiddenRootEntry(dir.canonicalPath, "Dual")),
+            )
+
+        val result = discoverIn(sdcard, a, b, state = state)
+
+        assertTrue(result.games.isEmpty())
+        assertTrue(result.others.isEmpty())
+    }
+
+    @Test
+    fun olderStoreFilesWithoutHiddenRootsStillLoad() {
+        val file = File(tmp.root, "library-discovery.json")
+        file.writeText(
+            """{"seeded":true,"pinnedFolders":["/sdcard/Games"],"hiddenExes":[{"path":"/sdcard/a.exe","displayName":"A"}]}""",
+        )
+        val state = DiscoveryStore(file).state.value
+        assertTrue(state.seeded)
+        assertTrue(state.hiddenRoots.isEmpty())
+        assertEquals("/sdcard/a.exe", state.hiddenExes.single().path)
+        assertTrue(state.hides("/sdcard/a.exe"))
+    }
+
+    @Test
+    fun legacyGameIniTitlesDecodeFromShiftJisAndGbk() {
+        val japanese = "Title=ゆめにっき\r\n".toByteArray(charset("Shift_JIS"))
+        val chinese = "Title=仙剑奇侠传\r\n".toByteArray(charset("GBK"))
+        assertTrue(LocalGameDiscovery.decodeLegacyText(japanese).contains("ゆめにっき"))
+        assertTrue(LocalGameDiscovery.decodeLegacyText(chinese).contains("仙剑奇侠传"))
+        assertTrue(LocalGameDiscovery.decodeLegacyText("Title=Alpha".toByteArray()).contains("Alpha"))
     }
 }

@@ -48,6 +48,10 @@ internal data class SessionSpec(
     val iconPath: String? = null,
     /** Host executable path (used to locate an optional offline cover/poster image). */
     val exePath: String? = null,
+    /** Host path of [build.amphora.sdk.session.LaunchExtras.executableOverride], when one ran instead of the game. */
+    val executableOverride: String? = null,
+    /** [build.amphora.sdk.session.LaunchExtras.auxiliary]: no play time or last-played credit. */
+    val auxiliary: Boolean = false,
     val logFile: String,
     val recordFile: String,
     val lockFile: String,

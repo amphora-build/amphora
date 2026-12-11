@@ -690,7 +690,7 @@ private fun PrefixRow(info: PrefixInfo, games: List<Game>) {
         detailMono = true,
         trailing = {
             when {
-                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Warn)
+                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Info)
                 !info.initialized -> StatusPill(stringResource(R.string.pill_not_built), Tone.Neutral)
             }
         },

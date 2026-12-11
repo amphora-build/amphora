@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,8 +37,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -241,4 +250,44 @@ public fun Modifier.focusableClick(
             onLongClick = onLongClick?.let { long -> { AmphoraHaptics.confirm(view).also { long() } } },
             onClick = onClick,
         )
+}
+
+/**
+ * A focus stop that reacts only to keys (gamepad A, Enter, D-pad center), never to touch: lets a
+ * list row be one controller target whose A runs [onActivate] while touch keeps using the row's
+ * own buttons. Children that should not be separate focus stops opt out with
+ * `focusProperties { canFocus = false }` and stay tappable.
+ */
+public fun Modifier.keyActivatable(
+    shape: Shape,
+    enabled: Boolean = true,
+    onActivateLabel: String? = null,
+    onActivate: () -> Unit,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val view = LocalView.current
+    this
+        .focusRing(interaction, shape)
+        .semantics {
+            role = Role.Button
+            onClick(label = onActivateLabel) {
+                if (enabled) onActivate()
+                enabled
+            }
+        }.onKeyEvent { event ->
+            val confirm =
+                event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter ||
+                    event.key == Key.ButtonA
+            when {
+                !enabled || !confirm -> false
+                event.type == KeyEventType.KeyUp -> {
+                    AmphoraHaptics.tick(view)
+                    onActivate()
+                    true
+                }
+                else -> true
+            }
+        }.focusable(enabled, interaction)
 }

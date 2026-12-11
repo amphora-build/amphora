@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:59874b2a45dcaba409e3e625f4b6ac8f080ee2e305b9d743f8bab6471637f5ba
+sha256:739be36129b583559c29eb36bb6e3bf5353efbc4e2de09003f9e084518c1aa2d
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -1244,9 +1244,7 @@ public final class build.amphora.sdk.library.GameLibrary {
 }
 public final class build.amphora.sdk.library.GameLibrary$Companion {
   public build.amphora.sdk.library.GameLibrary$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
-  public final java.lang.Long detectAppId(java.io.File, java.io.File);
   public final java.lang.String suggestTitle(java.io.File);
-  public static java.lang.Long detectAppId$default(build.amphora.sdk.library.GameLibrary$Companion, java.io.File, java.io.File, int, java.lang.Object);
 }
 public final class build.amphora.sdk.library.LibraryFile {
   public boolean equals(java.lang.Object);
@@ -1401,11 +1399,13 @@ public final class build.amphora.sdk.logs.LogStore$Companion {
 }
 public final class build.amphora.sdk.session.EndedSession {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.session.EndedSession(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem);
-  public build.amphora.sdk.session.EndedSession(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.session.EndedSession(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, java.lang.String, boolean);
+  public build.amphora.sdk.session.EndedSession(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final boolean component10();
   public final boolean component6();
+  public final boolean getAuxiliary();
   public final boolean getReachedDesktop();
-  public final build.amphora.sdk.session.EndedSession copy(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem);
+  public final build.amphora.sdk.session.EndedSession copy(java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, java.lang.String, boolean);
   public final build.amphora.sdk.session.SessionProblem component8();
   public final build.amphora.sdk.session.SessionProblem getProblem();
   public final java.io.File component7();
@@ -1413,6 +1413,8 @@ public final class build.amphora.sdk.session.EndedSession {
   public final java.lang.String component1();
   public final java.lang.String component2();
   public final java.lang.String component3();
+  public final java.lang.String component9();
+  public final java.lang.String getExecutableOverride();
   public final java.lang.String getGameId();
   public final java.lang.String getId();
   public final java.lang.String getTitle();
@@ -1423,16 +1425,18 @@ public final class build.amphora.sdk.session.EndedSession {
   public final long getStartedAt();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.session.EndedSession copy$default(build.amphora.sdk.session.EndedSession, java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, int, java.lang.Object);
+  public static build.amphora.sdk.session.EndedSession copy$default(build.amphora.sdk.session.EndedSession, java.lang.String, java.lang.String, java.lang.String, long, long, boolean, java.io.File, build.amphora.sdk.session.SessionProblem, java.lang.String, boolean, int, java.lang.Object);
 }
 public final class build.amphora.sdk.session.LaunchExtras {
   public boolean equals(java.lang.Object);
   public build.amphora.sdk.session.LaunchExtras();
-  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>, boolean);
+  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, boolean, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.session.LaunchExtras(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>, boolean, boolean);
   public final boolean component7();
+  public final boolean component8();
+  public final boolean getAuxiliary();
   public final boolean getPreferVirtualGamepad();
-  public final build.amphora.sdk.session.LaunchExtras copy(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>, boolean);
+  public final build.amphora.sdk.session.LaunchExtras copy(java.io.File, java.util.List<java.lang.String>, java.io.File, java.util.Map<java.lang.String, java.lang.String>, java.util.Set<java.lang.String>, java.util.List<build.amphora.sdk.session.LaunchRegistryEntry>, boolean, boolean);
   public final java.io.File component1();
   public final java.io.File component3();
   public final java.io.File getExecutableOverride();
@@ -1447,7 +1451,7 @@ public final class build.amphora.sdk.session.LaunchExtras {
   public final java.util.Set<java.lang.String> getRedactedEnvKeys();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.session.LaunchExtras copy$default(build.amphora.sdk.session.LaunchExtras, java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, boolean, int, java.lang.Object);
+  public static build.amphora.sdk.session.LaunchExtras copy$default(build.amphora.sdk.session.LaunchExtras, java.io.File, java.util.List, java.io.File, java.util.Map, java.util.Set, java.util.List, boolean, boolean, int, java.lang.Object);
   public static final build.amphora.sdk.session.LaunchExtras$Companion Companion;
 }
 public final class build.amphora.sdk.session.LaunchExtras$Companion {
@@ -1578,8 +1582,11 @@ public final class build.amphora.sdk.session.LaunchTarget$Tool implements build.
 }
 public final class build.amphora.sdk.session.LiveSession {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.session.LiveSession(java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File);
-  public final build.amphora.sdk.session.LiveSession copy(java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File);
+  public build.amphora.sdk.session.LiveSession(java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, java.lang.String, boolean);
+  public build.amphora.sdk.session.LiveSession(java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final boolean component10();
+  public final boolean getAuxiliary();
+  public final build.amphora.sdk.session.LiveSession copy(java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, java.lang.String, boolean);
   public final build.amphora.sdk.session.SessionPhase component6();
   public final build.amphora.sdk.session.SessionPhase getPhase();
   public final int component4();
@@ -1590,7 +1597,9 @@ public final class build.amphora.sdk.session.LiveSession {
   public final java.lang.String component2();
   public final java.lang.String component3();
   public final java.lang.String component7();
+  public final java.lang.String component9();
   public final java.lang.String getDesktop();
+  public final java.lang.String getExecutableOverride();
   public final java.lang.String getGameId();
   public final java.lang.String getId();
   public final java.lang.String getTitle();
@@ -1598,7 +1607,7 @@ public final class build.amphora.sdk.session.LiveSession {
   public final long getStartedAt();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.session.LiveSession copy$default(build.amphora.sdk.session.LiveSession, java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, int, java.lang.Object);
+  public static build.amphora.sdk.session.LiveSession copy$default(build.amphora.sdk.session.LiveSession, java.lang.String, java.lang.String, java.lang.String, int, long, build.amphora.sdk.session.SessionPhase, java.lang.String, java.io.File, java.lang.String, boolean, int, java.lang.Object);
 }
 public final class build.amphora.sdk.session.RegistryHive extends java.lang.Enum<build.amphora.sdk.session.RegistryHive> {
   public static build.amphora.sdk.session.RegistryHive valueOf(java.lang.String);

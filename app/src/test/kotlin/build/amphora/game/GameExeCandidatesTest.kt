@@ -46,6 +46,35 @@ class GameExeCandidatesTest {
     }
 
     @Test
+    fun `classifyRole matches whole words, not substrings`() {
+        assertEquals(ExeRole.Primary, GameExeScanner.classifyRole("Observer"))
+        assertEquals(ExeRole.Primary, GameExeScanner.classifyRole("Toolbox Hero"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("OpenRA.Server"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("OpenRA.Utility"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("GameConfig"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("REDlauncher"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("steamclient_loader_x64"))
+        assertEquals(ExeRole.Utility, GameExeScanner.classifyRole("osu!install"))
+    }
+
+    @Test
+    fun `an auxiliary run never suggests switching executables`() {
+        val ended =
+            EndedSession(
+                id = "s1",
+                title = "Game",
+                gameId = "g1",
+                startedAt = 0L,
+                endedAt = 3_000L,
+                reachedDesktop = true,
+                logFile = File(temp.root, "s1.log"),
+                problem = SessionProblem.AppCrash,
+                auxiliary = true,
+            )
+        assertFalse(GameExeScanner.shouldSuggestExeSwitch(ended, otherCandidatesCount = 3))
+    }
+
+    @Test
     fun `shouldSuggestExeSwitch fires on quick exit or crash, but defers to MissingDll and MissingMono`() {
         val base =
             EndedSession(

@@ -14,4 +14,6 @@ dependencies {
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.foundation)
     api(libs.androidx.compose.material3)
+    // BackHandler for sheets; kept off the public API surface.
+    implementation(libs.androidx.activity.compose)
 }

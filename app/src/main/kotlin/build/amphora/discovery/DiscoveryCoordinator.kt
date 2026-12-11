@@ -11,17 +11,21 @@ import build.amphora.sdk.library.Game
 import build.amphora.system.StorageAccess
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 data class DiscoverySnapshot(
     val scanning: Boolean = false,
@@ -36,7 +40,9 @@ data class DiscoverySnapshot(
 
 /**
  * Coordinates [DiscoveryStore] and [LocalGameDiscovery] across Home, Import, Folders, and Hidden
- * screens. Caches PE header inspections in memory and coalesces concurrent scans.
+ * screens. Runs at most one scan at a time (a request during a scan queues exactly one rescan),
+ * keeps PE header inspections in `cacheDir/discovery-pe-cache.json`, and filters every published
+ * snapshot against the latest hide/exclude state and library.
  */
 class DiscoveryCoordinator(
     private val app: Application,
@@ -44,71 +50,73 @@ class DiscoveryCoordinator(
     private val plugins: () -> PluginHost,
     private val scope: CoroutineScope,
 ) {
-    val store: DiscoveryStore = DiscoveryStore(File(app.filesDir, "library-discovery.json"))
+    val store: DiscoveryStore = DiscoveryStore(File(app.filesDir, "library-discovery.json"), scope)
     val config: StateFlow<DiscoveryState> get() = store.state
 
     private val _snapshot = MutableStateFlow(DiscoverySnapshot())
     val snapshot: StateFlow<DiscoverySnapshot> = _snapshot.asStateFlow()
 
+    private val peCacheFile = File(app.cacheDir, "discovery-pe-cache.json")
     private val peCache = ConcurrentHashMap<String, PeCacheEntry>()
-    private val scanMutex = Mutex()
-    private var lastScanFinishedAt = 0L
+    private var peCacheLoaded = false
 
-    /** Runs a scan if none ran within [minIntervalMs], safe to call on every screen resume. */
+    private val scanning = AtomicBoolean(false)
+    private val rescanRequested = AtomicBoolean(false)
+
+    @Volatile private var lastScanFinishedAt = 0L
+
+    /** Whether the last finished scan could read shared storage; a change makes it stale at once. */
+    @Volatile private var scannedWithAccess = false
+
+    /**
+     * Scans unless one finished within [minIntervalMs] with the same storage access as now; safe
+     * to call on every screen resume.
+     */
     fun refreshIfStale(minIntervalMs: Long = DEFAULT_STALE_MS) {
-        val now = System.currentTimeMillis()
-        if (_snapshot.value.hasScanned && now - lastScanFinishedAt < minIntervalMs) return
-        refresh(force = false)
+        val fresh =
+            _snapshot.value.hasScanned &&
+                scannedWithAccess == StorageAccess.granted() &&
+                System.currentTimeMillis() - lastScanFinishedAt < minIntervalMs
+        if (!fresh) refresh()
     }
 
-    /** Triggers an asynchronous local discovery scan (coalescing concurrent calls). */
-    fun refresh(force: Boolean = true) {
+    /** Starts a scan, or queues one rescan behind the running one so it sees the newest state. */
+    fun refresh() {
+        rescanRequested.set(true)
+        if (!scanning.compareAndSet(false, true)) return
         scope.launch {
-            runScan(force)
+            try {
+                while (rescanRequested.getAndSet(false)) scanOnce()
+            } finally {
+                scanning.set(false)
+            }
+            // A request that landed between the loop's last check and the reset above.
+            if (rescanRequested.get()) refresh()
         }
     }
 
-    suspend fun runScan(force: Boolean = true) {
-        if (!force && _snapshot.value.hasScanned &&
-            System.currentTimeMillis() - lastScanFinishedAt < DEFAULT_STALE_MS
-        ) {
-            return
-        }
-        scanMutex.withLock {
-            if (!force && _snapshot.value.hasScanned &&
-                System.currentTimeMillis() - lastScanFinishedAt < DEFAULT_STALE_MS
-            ) {
-                return
-            }
-            _snapshot.update { it.copy(scanning = true) }
-            try {
-                val hasStorage = StorageAccess.granted()
-                val localized = AmphoraLocale.wrap(app)
-                val roots = StorageRoots.list(localized, sdk.sideloadDir)
-                val internalRoot = roots.firstOrNull { it.kind == StorageRoot.Kind.Internal }?.dir
-                val existingGames = sdk.library.games.value.orEmpty()
-                val managedIds = runCatching { plugins().managedGames.value.keys }.getOrDefault(emptySet())
-                val localGames = existingGames.filterNot { it.id in managedIds }
+    private suspend fun scanOnce() {
+        _snapshot.update { it.copy(scanning = true) }
+        try {
+            val hasStorage = StorageAccess.granted()
+            val roots = StorageRoots.list(AmphoraLocale.wrap(app), sdk.sideloadDir)
+            val internalRoot = roots.firstOrNull { it.kind == StorageRoot.Kind.Internal }?.dir
+            // Until the library has loaded, every installed game would look new.
+            val existingGames = sdk.library.games.filterNotNull().first()
+            val managedIds = runCatching { plugins().managedGames.value.keys }.getOrDefault(emptySet())
+            val localGames = existingGames.filterNot { it.id in managedIds }
+            val privateDirs = listOfNotNull(app.dataDir, app.filesDir, app.cacheDir, app.noBackupFilesDir)
+            val storageRootDirs = roots.filter { it.kind != StorageRoot.Kind.Sideload }.map { it.dir }
 
+            val result =
                 withContext(Dispatchers.IO) {
-                    store.ensureSeeded(internalRoot, localGames)
-                }
-
-                val currentState = store.state.value
-                val privateDirs =
-                    listOfNotNull(
-                        app.dataDir,
-                        app.filesDir,
-                        app.cacheDir,
-                        app.noBackupFilesDir,
-                    )
-                val storageRootDirs =
-                    roots.filter { it.kind != StorageRoot.Kind.Sideload }.map { it.dir }
-
-                val result =
-                    withContext(Dispatchers.IO) {
-                        LocalGameDiscovery.discover(
-                            state = if (hasStorage) currentState else currentState.copy(scanWholeDevice = false),
+                    store.ensureSeeded(internalRoot, localGames, privateDirs)
+                    loadPeCache()
+                    val before = peCache.toMap()
+                    val state = store.state.value
+                    LocalGameDiscovery
+                        .discover(
+                            state = if (hasStorage) state else state.copy(scanWholeDevice = false),
                             existingGames = existingGames,
                             privateAppDirs = privateDirs,
                             sideloadDir = sdk.sideloadDir,
@@ -116,116 +124,159 @@ class DiscoveryCoordinator(
                             queryIndex = { if (hasStorage) MediaStoreExeQuery.query(app) else emptyList() },
                             inspect = { file -> sdk.library.inspect(file) },
                             peCache = peCache,
-                        )
-                    }
-                val finishedAt = System.currentTimeMillis()
-                lastScanFinishedAt = finishedAt
-                val seen = store.state.value.seenRoots
-                val unseen = result.games.count { it.rootCanonicalPath !in seen }
-                _snapshot.value =
+                        ).also { if (peCache != before) savePeCache() }
+                }
+            val finishedAt = System.currentTimeMillis()
+            lastScanFinishedAt = finishedAt
+            scannedWithAccess = hasStorage
+            _snapshot.value =
+                filtered(
                     DiscoverySnapshot(
                         scanning = false,
                         hasScanned = true,
                         games = result.games,
                         others = result.others,
-                        unseenCount = unseen,
                         folderStats = result.folderStats,
                         timing = result.timing,
                         scannedAt = finishedAt,
-                    )
-                Log.i(
-                    TAG,
-                    "scan games=${result.games.size} others=${result.others.size} unseen=$unseen " +
-                        "index=${result.timing.indexQueryMs}ms supp=${result.timing.supplementalScanMs}ms " +
-                        "total=${result.timing.totalMs}ms",
+                    ),
                 )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "local discovery scan failed", e)
-                _snapshot.update { it.copy(scanning = false, hasScanned = true) }
+            Log.i(
+                TAG,
+                "scan games=${result.games.size} others=${result.others.size} " +
+                    "unseen=${_snapshot.value.unseenCount} index=${result.timing.indexQueryMs}ms " +
+                    "supp=${result.timing.supplementalScanMs}ms total=${result.timing.totalMs}ms",
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "local discovery scan failed", e)
+            _snapshot.update { it.copy(scanning = false, hasScanned = true) }
+        }
+    }
+
+    private fun loadPeCache() {
+        if (peCacheLoaded) return
+        peCacheLoaded = true
+        runCatching {
+            if (peCacheFile.isFile) {
+                peCache.putAll(
+                    cacheJson.decodeFromString(peCacheSerializer, peCacheFile.readText()),
+                )
             }
+        }.onFailure { Log.w(TAG, "PE cache unreadable, starting fresh: ${it.message}") }
+    }
+
+    private fun savePeCache() {
+        val entries = peCache.entries.toList()
+        val kept = if (entries.size > MAX_PE_CACHE) entries.takeLast(MAX_PE_CACHE) else entries
+        runCatching {
+            peCacheFile.parentFile?.mkdirs()
+            val tmp = File(peCacheFile.parentFile, "${peCacheFile.name}.tmp")
+            tmp.writeText(cacheJson.encodeToString(peCacheSerializer, kept.associate { it.key to it.value }))
+            if (!tmp.renameTo(peCacheFile)) tmp.delete()
         }
     }
 
     /** Clears the home "Add ●N" badge once the user opens the Discover tab. */
     fun markCurrentGamesSeen() {
         val roots = _snapshot.value.games.map { it.rootCanonicalPath }
-        if (roots.isNotEmpty()) {
-            store.markRootsSeen(roots)
-        }
+        if (roots.isNotEmpty()) store.markRootsSeen(roots)
         _snapshot.update { it.copy(unseenCount = 0) }
     }
 
-    /** Hides every executable in a discovered group from future scans. */
+    /** Hides a discovered game: its whole folder, or just the exe for a loose one. */
     fun hideGroup(group: DiscoveredGroup, reason: HideReason = HideReason.Ignored) {
-        val entries =
-            if (group.isLoose) {
-                listOf(Triple(group.primaryExe.file, group.title, reason))
-            } else {
-                group.exes.map { exe ->
-                    val label = if (exe.canonicalPath == group.primaryExe.canonicalPath) group.title else exe.name
-                    Triple(exe.file, label, reason)
-                }
-            }
-        store.hideExes(entries)
-        pruneSnapshot()
-    }
-
-    /** Records a single executable path as hidden (e.g. after removing a local game). */
-    fun hideExe(file: File, displayName: String, reason: HideReason) {
-        store.hideExe(file, displayName, reason)
-        pruneSnapshot()
-    }
-
-    /** Clears a hidden exe entry if the user explicitly adds it back via browsing or external launch. */
-    fun onExeExplicitlyAdded(file: File) {
-        val canon = canonicalPathOf(file)
-        if (store.state.value.hiddenExes.any { canonicalPathOf(File(it.path)) == canon }) {
-            store.restoreExe(canon)
+        if (group.isLoose) {
+            store.hideExe(group.primaryExe.canonicalPath, group.title, reason)
+        } else {
+            store.hideRoot(group.rootCanonicalPath, group.title, reason)
         }
         pruneSnapshot()
     }
 
-    fun excludeFolder(dir: File) {
-        store.excludeFolder(dir)
+    /** Undoes [hideGroup]. */
+    fun restoreGroup(group: DiscoveredGroup) {
+        if (group.isLoose) {
+            store.restoreExe(
+                group.primaryExe.canonicalPath,
+            )
+        } else {
+            store.restoreRoot(group.rootCanonicalPath)
+        }
+        refresh()
+    }
+
+    /**
+     * Keeps a just-removed local game out of discovery (it would otherwise reappear as "new"): its
+     * folder, or only its exe when it sat loose in a shared folder such as `Download/`.
+     */
+    fun hideRemovedGame(game: Game) {
+        val roots = StorageRoots.list(AmphoraLocale.wrap(app), sdk.sideloadDir)
+        val storageCanons = roots.filter {
+            it.kind != StorageRoot.Kind.Sideload
+        }.map { canonicalPathOf(it.dir) }.toSet()
+        val sideloadCanon = sdk.sideloadDir?.let(::canonicalPathOf)
+        val dir = canonicalPathOf(game.directory)
+        if (LocalGameDiscovery.isLooseContainerPath(dir, storageCanons, sideloadCanon)) {
+            store.hideExe(canonicalPathOf(File(game.exePath)), game.title, HideReason.RemovedGame)
+        } else {
+            store.hideRoot(dir, game.title, HideReason.RemovedGame)
+        }
+        pruneSnapshot()
+    }
+
+    /** Clears hide records covering an exe the user explicitly adds via browsing or external launch. */
+    fun onExeExplicitlyAdded(file: File) {
+        store.forgetHidesOf(canonicalPathOf(file))
+        pruneSnapshot()
+    }
+
+    fun excludeFolder(canon: String) {
+        store.excludeFolder(canon)
         pruneSnapshot()
     }
 
     fun pinFolder(dir: File): Boolean {
-        val added = store.pinFolder(dir)
-        refresh(force = true)
+        val added = store.pinFolder(canonicalPathOf(dir))
+        refresh()
         return added
     }
 
-    fun unpinFolder(path: String) {
-        store.unpinFolder(path)
-        refresh(force = true)
+    fun unpinFolder(canon: String) {
+        store.unpinFolder(canon)
+        refresh()
     }
 
     fun setScanWholeDevice(enabled: Boolean) {
         store.setScanWholeDevice(enabled)
-        refresh(force = true)
+        refresh()
     }
 
-    fun restoreExe(path: String) {
-        store.restoreExe(path)
-        refresh(force = true)
+    fun restoreExe(canon: String) {
+        store.restoreExe(canon)
+        refresh()
     }
 
-    fun restoreAllExes() {
-        store.restoreAllExes()
-        refresh(force = true)
+    fun restoreRoot(canon: String) {
+        store.restoreRoot(canon)
+        refresh()
     }
 
-    fun restoreFolder(path: String) {
-        store.restoreFolder(path)
-        refresh(force = true)
+    /** Unhides every hidden game folder and loose executable. */
+    fun restoreAllHidden() {
+        store.restoreAllHidden()
+        refresh()
+    }
+
+    fun restoreFolder(canon: String) {
+        store.restoreFolder(canon)
+        refresh()
     }
 
     fun restoreAllFolders() {
         store.restoreAllFolders()
-        refresh(force = true)
+        refresh()
     }
 
     /** Formats a raw filesystem path into a readable storage breadcrumb (e.g. `内部存储 / Games / Foo`). */
@@ -237,42 +288,38 @@ class DiscoveryCoordinator(
         return if (rel.isEmpty()) root.label else "${root.label} / ${rel.replace(File.separatorChar.toString(), " / ")}"
     }
 
-    /** Synchronously drops newly hidden/excluded/installed entries from the live snapshot for 0 ms UI feedback. */
-    private fun pruneSnapshot() {
+    /** Drops newly hidden/excluded/installed entries from the live snapshot for immediate UI feedback. */
+    fun pruneSnapshot() {
+        _snapshot.update(::filtered)
+    }
+
+    /** [snap] minus what the latest store state hides and what the library already holds. */
+    private fun filtered(snap: DiscoverySnapshot): DiscoverySnapshot {
         val state = store.state.value
-        val hiddenPaths = state.hiddenExes.map { canonicalPathOf(File(it.path)) }.toSet()
-        val excludedPrefixes = state.excludedFolders.map { canonicalPathOf(File(it.path)) }
-        val installedExes = sdk.library.games.value.orEmpty().map { canonicalPathOf(File(it.exePath)) }.toSet()
-        val seen = state.seenRoots
+        val installed = sdk.library.games.value.orEmpty().map { it.exePath }.toSet()
 
-        fun keepGroup(group: DiscoveredGroup): Boolean {
-            if (excludedPrefixes.any { isPathInside(group.rootCanonicalPath, it) }) return false
-            if (group.exes.all { it.canonicalPath in hiddenPaths || it.canonicalPath in installedExes }) return false
-            return true
+        fun keep(group: DiscoveredGroup): Boolean {
+            // Any of a game folder's exes in the library means the game is.
+            if (group.exes.any { it.canonicalPath in installed }) return false
+            if (!group.isLoose && state.hides(group.rootCanonicalPath)) return false
+            return !group.exes.all { state.hides(it.canonicalPath) }
         }
 
-        _snapshot.update { snap ->
-            val nextGames = snap.games.filter(::keepGroup)
-            val nextOthers = snap.others.filter(::keepGroup)
-            val pinnedCanons = state.pinnedFolders.map { canonicalPathOf(File(it)) }
-            val nextStats =
-                pinnedCanons.associateWith { pinned ->
-                    FolderScanStat(
-                        gameCount = nextGames.count { isPathInside(it.rootCanonicalPath, pinned) },
-                        otherCount = nextOthers.count { isPathInside(it.primaryExe.canonicalPath, pinned) },
-                    )
-                }
-            snap.copy(
-                games = nextGames,
-                others = nextOthers,
-                unseenCount = nextGames.count { it.rootCanonicalPath !in seen },
-                folderStats = nextStats,
-            )
-        }
+        val games = snap.games.filter(::keep)
+        val others = snap.others.filter(::keep)
+        return snap.copy(
+            games = games,
+            others = others,
+            unseenCount = games.count { it.rootCanonicalPath !in state.seenRoots },
+            folderStats = LocalGameDiscovery.folderStats(state.pinnedFolders.distinct(), games, others),
+        )
     }
 
     private companion object {
         const val TAG = "AmphoraDiscovery"
         const val DEFAULT_STALE_MS = 30_000L
+        const val MAX_PE_CACHE = 5_000
+        val cacheJson = Json { ignoreUnknownKeys = true }
+        val peCacheSerializer = MapSerializer(String.serializer(), PeCacheEntry.serializer())
     }
 }

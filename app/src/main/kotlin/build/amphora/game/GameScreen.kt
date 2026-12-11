@@ -246,15 +246,12 @@ private fun GameContent(
     val showQuickExitBanner by produceState(initialValue = false, ended?.id, game.exePath) {
         val e = ended
         value =
-            when {
-                e == null -> false
-                !e.reachedDesktop || e.problem != null -> true
-                e.seconds < 15L ->
-                    withContext(Dispatchers.IO) {
-                        GameExeScanner.scan(game, graph.sdk.library::inspect).any { !it.isCurrent }
-                    }
-                else -> false
-            }
+            e != null &&
+            (
+                !e.reachedDesktop ||
+                    e.problem != null ||
+                    GameExeScanner.quickExitSuggested(e, game, graph.sdk.library::inspect)
+                )
     }
 
     val exportLauncher =
@@ -1403,7 +1400,7 @@ private fun prefixSection(
             }
             when {
                 info == null -> Unit
-                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Warn)
+                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Info)
                 info.initialized -> StatusPill(stringResource(R.string.pill_ready), Tone.Ok)
                 else -> StatusPill(stringResource(R.string.pill_not_created), Tone.Neutral)
             }
@@ -1460,7 +1457,7 @@ private fun PrefixBody(
             Text(
                 baseDesc + if (shared) stringResource(R.string.prefix_desc_shared, game.prefixId) else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (info.stale) colors.warn else colors.textMuted,
+                color = colors.textMuted,
             )
             Spacer(Modifier.height(12.dp))
             FlowRow(

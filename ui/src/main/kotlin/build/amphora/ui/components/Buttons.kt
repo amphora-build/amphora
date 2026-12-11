@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 public enum class ButtonKind {
@@ -53,6 +56,9 @@ public enum class ButtonSize { Large, Regular, Compact }
 /**
  * Amphora's button. One component with a [kind] instead of four lookalikes,
  * so emphasis is a parameter that reviews can see.
+ *
+ * A positive [badge] draws a count pill after the label; [badgeDescription] is what
+ * accessibility services announce for it (defaults to the bare number).
  */
 @Composable
 public fun AmphoraButton(
@@ -64,6 +70,7 @@ public fun AmphoraButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     badge: Int = 0,
+    badgeDescription: String? = null,
 ) {
     val colors = build.amphora.ui.theme.Amphora.colors
     val view = LocalView.current
@@ -139,6 +146,12 @@ public fun AmphoraButton(
                     if (kind == ButtonKind.Primary) AmphoraHaptics.confirm(view) else AmphoraHaptics.tick(view)
                     onClick()
                 },
+            ).then(
+                if (badge > 0) {
+                    Modifier.semantics { stateDescription = badgeDescription ?: badge.toString() }
+                } else {
+                    Modifier
+                },
             ).padding(padding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -170,6 +183,7 @@ public fun AmphoraButton(
             ) {
                 Text(
                     text = if (badge > 99) "99+" else badge.toString(),
+                    modifier = Modifier.clearAndSetSemantics {},
                     style = build.amphora.ui.theme.Amphora.type.monoSmall,
                     color = if (enabled) badgeFg else colors.textFaint,
                     maxLines = 1,

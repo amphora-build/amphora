@@ -124,6 +124,21 @@ class SessionFinalizerTest {
     }
 
     @Test
+    fun `finalize credits no play time for an auxiliary run`() = runTest {
+        val library = GameLibrary(paths, Dispatchers.IO, this) { _, _ -> }
+        val game = addGame(library)
+        val spec = spec(gameId = game.id).copy(executableOverride = "/sdcard/Games/X/Config.exe", auxiliary = true)
+        val ended =
+            finalizer(this, io = EmptyCoroutineContext, library = library, shaderCloudMode = { "off" })
+                .finalize(record(spec))
+        advanceUntilIdle()
+        assertEquals(0L, library.find(game.id)!!.playSeconds)
+        assertNull(library.find(game.id)!!.lastPlayedAt)
+        assertTrue(ended.auxiliary)
+        assertEquals("/sdcard/Games/X/Config.exe", ended.executableOverride)
+    }
+
+    @Test
     fun `finalize runs the upload inline when scheduling is unavailable`() = runTest {
         val library = GameLibrary(paths, Dispatchers.IO, this) { _, _ -> }
         val game = addGame(library)

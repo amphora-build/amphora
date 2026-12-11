@@ -278,6 +278,7 @@ public class RedistManager internal constructor(
                     executableOverride = installerFile,
                     args = mode.args,
                     workingDirOverride = cacheDir,
+                    auxiliary = true,
                 )
             RedistInstallMode.DirectXSelfExtractor -> {
                 val bat = File(cacheDir, "install_${pack.id}.bat")
@@ -297,6 +298,7 @@ public class RedistManager internal constructor(
                 LaunchExtras(
                     executableOverride = bat,
                     workingDirOverride = cacheDir,
+                    auxiliary = true,
                 )
             }
             is RedistInstallMode.CabDll -> {
@@ -321,6 +323,7 @@ public class RedistManager internal constructor(
                 LaunchExtras(
                     executableOverride = bat,
                     workingDirOverride = cacheDir,
+                    auxiliary = true,
                 )
             }
         }

@@ -149,7 +149,7 @@ private fun HeroSpecColumn(
         HeroSpecRow(
             stringResource(R.string.library_spec_prefix),
             prefixValue,
-            valueColor = if (prefix?.stale == true) colors.warn else colors.text,
+            valueColor = colors.text,
         )
         HeroSpecRow(stringResource(R.string.library_spec_arch), RunProfile.arch(game))
     }

@@ -3,13 +3,17 @@ package build.amphora.discovery
 import android.content.Context
 import android.provider.MediaStore
 import android.util.Log
-import build.amphora.files.suggestGameTitle
 import build.amphora.game.ExeRole
 import build.amphora.game.GameExeScanner
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.library.GameLibrary
 import build.amphora.sdk.library.PeArch
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -19,6 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 data class IndexedExe(val file: File, val sizeBytes: Long, val modifiedEpochSec: Long)
 
 /** Cached PE header inspection keyed by `(sizeBytes, modifiedEpochSec)`. */
+@Serializable
 data class PeCacheEntry(val sizeBytes: Long, val modifiedEpochSec: Long, val arch: PeArch?)
 
 /** One ranked PE executable belonging to a [DiscoveredGroup]. */
@@ -120,9 +125,13 @@ object MediaStoreExeQuery {
  */
 object LocalGameDiscovery {
     private const val PINNED_MAX_DEPTH = 4
-    private const val PINNED_MAX_ENTRIES = 800
     private const val SIDELOAD_MAX_DEPTH = 2
-    private const val SIDELOAD_MAX_ENTRIES = 200
+
+    /** Entries one top-level subfolder of a scanned folder may visit: one huge game cannot starve its siblings. */
+    private const val PINNED_BUDGET_PER_DIR = 400
+    private const val SIDELOAD_BUDGET_PER_DIR = 200
+    private const val SCAN_MAX_TOP_ENTRIES = 1_000
+    private const val SCAN_MAX_TOP_DIRS = 200
     private const val CONFIDENT_SCORE_THRESHOLD = 18
     private const val MIN_STANDALONE_GAME_BYTES = 256 * 1024L
 
@@ -154,6 +163,22 @@ object LocalGameDiscovery {
             "sideload",
             "amphora",
         )
+
+    /**
+     * Subfolders that belong to the game above them (engine, binaries, data): a group rooted in one
+     * merges into its parent. Any other subfolder holding a confident game stays its own game.
+     */
+    private val helperDirNames =
+        setOf(
+            "game", "boot", "bin", "bin32", "bin64", "binaries", "system", "data", "engine", "launcher",
+            "client", "retail", "shipping", "release", "x64", "x86", "win64", "win32", "common",
+        )
+
+    /** Windows system folders (Wine prefixes, Winlator images): never games. */
+    private val systemDirSegments = setOf("system32", "syswow64", "winsxs", ".wine", "imagefs")
+
+    /** Children of `drive_c` that hold Windows itself, not installed programs. */
+    private val driveCSystemDirs = setOf("windows", "users", "programdata")
 
     private val noiseDirSegments =
         setOf(
@@ -256,9 +281,8 @@ object LocalGameDiscovery {
         val totalStart = System.nanoTime()
 
         val privatePrefixes = privateAppDirs.map(::canonicalPathOf)
-        val excludedPrefixes = state.excludedFolders.map { canonicalPathOf(File(it.path)) }
-        val hiddenPaths = state.hiddenExes.map { canonicalPathOf(File(it.path)) }.toSet()
-        val pinnedCanons = state.pinnedFolders.map { canonicalPathOf(File(it)) }.distinct()
+        val excludedPrefixes = state.excludedFolders.map { it.path }
+        val pinnedCanons = state.pinnedFolders.distinct()
         val storageCanons = storageRootDirs.map(::canonicalPathOf).toSet()
         val sideloadCanon = sideloadDir?.let(::canonicalPathOf)
 
@@ -286,60 +310,49 @@ object LocalGameDiscovery {
             if (excludedPrefixes.any { isPathInside(pinned, it) }) continue
             val dir = File(pinned)
             if (dir.isDirectory) {
-                scanBounded(dir, PINNED_MAX_DEPTH, PINNED_MAX_ENTRIES, excludedPrefixes, rawByCanon)
+                scanBounded(dir, PINNED_MAX_DEPTH, PINNED_BUDGET_PER_DIR, excludedPrefixes, rawByCanon)
             }
         }
-        if (sideloadDir != null && sideloadDir.isDirectory && sideloadCanon != null) {
+        if (sideloadCanon != null && File(sideloadCanon).isDirectory) {
             if (excludedPrefixes.none { isPathInside(sideloadCanon, it) }) {
-                scanBounded(sideloadDir, SIDELOAD_MAX_DEPTH, SIDELOAD_MAX_ENTRIES, excludedPrefixes, rawByCanon)
+                scanBounded(
+                    File(sideloadCanon),
+                    SIDELOAD_MAX_DEPTH,
+                    SIDELOAD_BUDGET_PER_DIR,
+                    excludedPrefixes,
+                    rawByCanon,
+                )
             }
         }
         val supplementalScanMs = (System.nanoTime() - suppStart) / 1_000_000L
 
         // 3. Filter candidates and run cached PE inspection.
-        data class VerifiedExe(
-            val file: File,
-            val canon: String,
-            val rootDir: File,
-            val rootCanon: String,
-            val sizeBytes: Long,
-            val arch: PeArch,
-        )
-
         val verified = ArrayList<VerifiedExe>()
         for ((canon, row) in rawByCanon) {
             if (privatePrefixes.any { isPathInside(canon, it) }) continue
-            if (excludedPrefixes.any { isPathInside(canon, it) }) continue
             if (!state.scanWholeDevice) {
                 val insidePinned = pinnedCanons.any { isPathInside(canon, it) }
                 val insideSideload = sideloadCanon != null && isPathInside(canon, sideloadCanon)
                 if (!insidePinned && !insideSideload) continue
             }
-            if (canon in hiddenPaths) continue
+            if (state.hides(canon)) continue
             if (canon in existingExePaths) continue
 
             val file = row.file
             if (!file.isFile) continue
             if (GameExeScanner.isNoiseExe(file.nameWithoutExtension)) continue
-            if (hasNoiseDirSegment(file)) continue
+            if (isNoisePath(canon)) continue
 
             val inferredRoot = Game.inferRoot(file)
             val rootCanon = canonicalPathOf(inferredRoot)
-            if (rootCanon in existingRoots) continue
+            // Siblings of an installed exe, or its engine subfolders, are that same game.
+            if (existingRoots.any { owned -> rootCanon == owned || isHelperChild(rootCanon, owned) }) continue
 
             val size = if (row.sizeBytes > 0L) row.sizeBytes else file.length()
             val mod = if (row.modifiedEpochSec > 0L) row.modifiedEpochSec else file.lastModified() / 1000L
             val arch = inspectCached(file, canon, size, mod, peCache, inspect) ?: continue
 
-            verified +=
-                VerifiedExe(
-                    file = file,
-                    canon = canon,
-                    rootDir = inferredRoot,
-                    rootCanon = rootCanon,
-                    sizeBytes = size,
-                    arch = arch,
-                )
+            verified += VerifiedExe(file, canon, inferredRoot, rootCanon, size, arch)
         }
 
         // 4. Separate loose executables in generic containers from dedicated game directories.
@@ -353,105 +366,49 @@ object LocalGameDiscovery {
             }
         }
 
-        // 5. Merge parent-child game directories (e.g. `ffxiv/` + `ffxiv/game/`, depth <= 2)
-        //    so split launcher + engine-subdir layouts present as one single game card.
+        // 5. A folder holding two or more games of its own (confident or already installed) is a
+        //    collection, not a game: its own executables are loose, its subfolders stay separate.
+        val confidentRoots =
+            groupedByRoot.filter { (root, items) -> buildGroup(root, items)?.isConfidentGame == true }.keys +
+                existingRoots
+        val containers =
+            groupedByRoot.keys.filter { root ->
+                confidentRoots.count { it != root && isPathInside(it, root) && relativeDepth(it, root) in 1..2 } >= 2
+            }
+        for (container in containers) groupedByRoot.remove(container)?.let(looseExes::addAll)
+
+        // 6. Merge a subfolder into the game above it (e.g. `ffxiv/` + `ffxiv/game/`, depth <= 2) only
+        //    when it is that game's engine/binary folder or holds no confident game of its own.
         val sortedRoots = groupedByRoot.keys.sortedBy { it.count { c -> c == File.separatorChar } }
         val mergedByRoot = LinkedHashMap<String, MutableList<VerifiedExe>>()
+        val mergedChildren = HashMap<String, MutableSet<String>>()
         for (root in sortedRoots) {
             val items = groupedByRoot[root].orEmpty()
             val ancestor =
-                mergedByRoot.keys.firstOrNull { candidateParent ->
-                    isPathInside(root, candidateParent) &&
-                        relativeDepth(root, candidateParent) in 1..2
+                mergedByRoot.keys.firstOrNull { parent ->
+                    isPathInside(root, parent) &&
+                        relativeDepth(root, parent) in 1..2 &&
+                        (root !in confidentRoots || isHelperChild(root, parent))
                 }
             if (ancestor != null) {
-                mergedByRoot[ancestor]?.addAll(items)
+                mergedByRoot.getValue(ancestor).addAll(items)
+                mergedChildren.getOrPut(ancestor) { HashSet() } += root
             } else {
                 mergedByRoot[root] = items.toMutableList()
             }
         }
 
-        // Drop any merged root that actually belongs to an already-installed game (e.g. child was installed).
-        val existingParentMatch =
-            existingGames
-                .map { canonicalPathOf(it.directory) }
-                .filterNot { isLooseContainerPath(it, storageCanons, sideloadCanon) }
+        // An installed game in a merged-in subfolder means the whole group is that game.
         mergedByRoot.keys.removeAll { root ->
-            existingParentMatch.any { owned ->
-                owned == root || (isPathInside(owned, root) && relativeDepth(owned, root) in 1..2)
-            }
+            existingRoots.any { owned -> owned in mergedChildren[root].orEmpty() || isHelperChild(owned, root) }
         }
 
-        // 6. Score executables within each group and classify confident games vs others.
+        // 7. Score executables within each group and classify confident games vs others.
         val games = ArrayList<DiscoveredGroup>()
         val others = ArrayList<DiscoveredGroup>()
-
         for ((rootCanon, entries) in mergedByRoot) {
-            val rootDir = File(rootCanon)
-            val rootChildrenLower =
-                rootDir.listFiles()?.map { it.name.lowercase(Locale.ROOT) }?.toSet().orEmpty()
-            val scored =
-                entries.map { entry ->
-                    val rel =
-                        entry.canon
-                            .removePrefix(rootCanon)
-                            .trimStart(File.separatorChar)
-                            .ifEmpty { entry.file.name }
-                    val role = GameExeScanner.classifyRole(entry.file.nameWithoutExtension)
-                    val lang = GameExeScanner.detectLanguageTag(entry.file.nameWithoutExtension)
-                    val score =
-                        scoreCandidate(
-                            file = entry.file,
-                            relativePath = rel,
-                            rootDir = rootDir,
-                            rootChildrenLower = rootChildrenLower,
-                            sizeBytes = entry.sizeBytes,
-                            role = role,
-                            languageTag = lang,
-                        )
-                    DiscoveredExe(
-                        file = entry.file,
-                        canonicalPath = entry.canon,
-                        relativePath = rel,
-                        sizeBytes = entry.sizeBytes,
-                        arch = entry.arch,
-                        role = role,
-                        languageTag = lang,
-                        score = score,
-                        isRecommended = false,
-                    )
-                }.sortedWith(
-                    compareByDescending<DiscoveredExe> { it.score }
-                        .thenBy { it.role.ordinal }
-                        .thenBy { it.relativePath.count { c -> c == File.separatorChar } }
-                        .thenByDescending { it.sizeBytes }
-                        .thenBy { it.name.lowercase(Locale.ROOT) },
-                )
-            if (scored.isEmpty()) continue
-            val ranked = scored.mapIndexed { index, exe -> exe.copy(isRecommended = index == 0) }
-            val best = ranked.first()
-            val looksInstaller = installerHintRe.containsMatchIn(best.file.nameWithoutExtension)
-            val hasStructureSignal = best.score >= CONFIDENT_SCORE_THRESHOLD
-            val standaloneBigGame =
-                best.role == ExeRole.Primary &&
-                    !looksInstaller &&
-                    best.sizeBytes >= MIN_STANDALONE_GAME_BYTES
-            val confident =
-                best.role == ExeRole.Primary &&
-                    !looksInstaller &&
-                    (hasStructureSignal || standaloneBigGame)
-            val group =
-                DiscoveredGroup(
-                    rootDir = rootDir,
-                    rootCanonicalPath = rootCanon,
-                    title = inferGroupTitle(best.file, rootDir),
-                    exes = ranked,
-                    primaryExe = best,
-                    confidence = best.score,
-                    isConfidentGame = confident,
-                    isLoose = false,
-                )
-            if (confident) games += group else others += group
+            val group = buildGroup(rootCanon, entries) ?: continue
+            if (group.isConfidentGame) games += group else others += group
         }
 
         // Loose executables in generic storage containers always land in `others`.
@@ -474,7 +431,7 @@ object LocalGameDiscovery {
                 DiscoveredGroup(
                     rootDir = entry.file.parentFile ?: entry.rootDir,
                     rootCanonicalPath = entry.canon,
-                    title = suggestGameTitle(entry.file),
+                    title = GameLibrary.suggestTitle(entry.file),
                     exes = listOf(exe),
                     primaryExe = exe,
                     confidence = 0,
@@ -490,14 +447,8 @@ object LocalGameDiscovery {
         )
         others.sortBy { it.title.lowercase(Locale.ROOT) }
 
-        // 7. Compute per-pinned-folder counts for the Folders tab.
-        val folderStats =
-            pinnedCanons.associateWith { pinned ->
-                FolderScanStat(
-                    gameCount = games.count { isPathInside(it.rootCanonicalPath, pinned) },
-                    otherCount = others.count { isPathInside(it.primaryExe.canonicalPath, pinned) },
-                )
-            }
+        // 8. Compute per-pinned-folder counts for the Folders tab.
+        val folderStats = folderStats(pinnedCanons, games, others)
 
         val totalMs = (System.nanoTime() - totalStart) / 1_000_000L
         return DiscoveryResult(
@@ -508,44 +459,162 @@ object LocalGameDiscovery {
         )
     }
 
+    /** Per-pinned-folder game / other-program counts for the Folders tab. */
+    internal fun folderStats(
+        pinnedCanons: List<String>,
+        games: List<DiscoveredGroup>,
+        others: List<DiscoveredGroup>,
+    ): Map<String, FolderScanStat> = pinnedCanons.associateWith { pinned ->
+        FolderScanStat(
+            gameCount = games.count { isPathInside(it.rootCanonicalPath, pinned) },
+            otherCount = others.count { isPathInside(it.primaryExe.canonicalPath, pinned) },
+        )
+    }
+
+    private data class VerifiedExe(
+        val file: File,
+        val canon: String,
+        val rootDir: File,
+        val rootCanon: String,
+        val sizeBytes: Long,
+        val arch: PeArch,
+    )
+
+    /** Ranks [entries] under [rootCanon] and decides whether they look like one confident game. */
+    private fun buildGroup(rootCanon: String, entries: List<VerifiedExe>): DiscoveredGroup? {
+        if (entries.isEmpty()) return null
+        val rootDir = File(rootCanon)
+        val rootChildrenLower = rootDir.listFiles()?.map { it.name.lowercase(Locale.ROOT) }?.toSet().orEmpty()
+        val ranked =
+            entries
+                .map { entry ->
+                    val rel =
+                        entry.canon
+                            .removePrefix(rootCanon)
+                            .trimStart(File.separatorChar)
+                            .ifEmpty { entry.file.name }
+                    val role = GameExeScanner.classifyRole(entry.file.nameWithoutExtension)
+                    val lang = GameExeScanner.detectLanguageTag(entry.file.nameWithoutExtension)
+                    DiscoveredExe(
+                        file = entry.file,
+                        canonicalPath = entry.canon,
+                        relativePath = rel,
+                        sizeBytes = entry.sizeBytes,
+                        arch = entry.arch,
+                        role = role,
+                        languageTag = lang,
+                        score = scoreCandidate(
+                            entry.file,
+                            rel,
+                            rootDir,
+                            rootChildrenLower,
+                            entry.sizeBytes,
+                            role,
+                            lang,
+                        ),
+                        isRecommended = false,
+                    )
+                }.sortedWith(
+                    compareByDescending<DiscoveredExe> { it.score }
+                        .thenBy { it.role.ordinal }
+                        .thenBy { it.relativePath.count { c -> c == File.separatorChar } }
+                        .thenByDescending { it.sizeBytes }
+                        .thenBy { it.name.lowercase(Locale.ROOT) },
+                ).mapIndexed { index, exe -> exe.copy(isRecommended = index == 0) }
+        val best = ranked.first()
+        val installer = looksInstaller(best, rootDir)
+        val hasStructureSignal = best.score >= CONFIDENT_SCORE_THRESHOLD
+        val standaloneBigGame = best.sizeBytes >= MIN_STANDALONE_GAME_BYTES
+        val confident = best.role == ExeRole.Primary && !installer && (hasStructureSignal || standaloneBigGame)
+        return DiscoveredGroup(
+            rootDir = rootDir,
+            rootCanonicalPath = rootCanon,
+            title = inferGroupTitle(best.file, rootDir),
+            exes = ranked,
+            primaryExe = best,
+            confidence = best.score,
+            isConfidentGame = confident,
+            isLoose = false,
+        )
+    }
+
+    /** Installers and their folders (`osu!install.exe`, `installers/`, `foo-installer/`) are never games. */
+    private fun looksInstaller(best: DiscoveredExe, rootDir: File): Boolean {
+        val stem = best.file.nameWithoutExtension
+        if (installerHintRe.containsMatchIn(stem) || stem.lowercase(Locale.ROOT).contains("install")) return true
+        val dirs = best.relativePath.lowercase(Locale.ROOT).split(File.separatorChar).dropLast(1) +
+            rootDir.name.lowercase(Locale.ROOT)
+        return dirs.any { it.contains("install") }
+    }
+
+    /** True when [child] sits in an engine / binary subfolder of [parent] (`ffxiv/game`, `Foo/Foo_Data`). */
+    private fun isHelperChild(child: String, parent: String): Boolean {
+        if (child == parent || !isPathInside(child, parent) || relativeDepth(child, parent) !in 1..2) return false
+        val first = child.removePrefix(parent).trimStart(File.separatorChar).substringBefore(File.separatorChar)
+        val lower = first.lowercase(Locale.ROOT)
+        return lower in helperDirNames || lower.endsWith("_data")
+    }
+
+    /**
+     * Shallow scan of [root]: files at its top level, then each top-level subfolder crawled
+     * breadth-first to [maxDepth] with its own [budgetPerDir] of entries. Skips media, save and
+     * engine data folders (`*_Data`) and Windows system folders.
+     */
     private fun scanBounded(
         root: File,
         maxDepth: Int,
-        maxEntries: Int,
+        budgetPerDir: Int,
+        excludedPrefixes: List<String>,
+        out: MutableMap<String, IndexedExe>,
+    ) {
+        val top = root.listFiles() ?: return
+        var dirs = 0
+        for (child in top.take(SCAN_MAX_TOP_ENTRIES)) {
+            if (child.name.startsWith('.')) continue
+            if (child.isDirectory) {
+                if (maxDepth < 1 || !enterable(child, excludedPrefixes) || dirs++ >= SCAN_MAX_TOP_DIRS) continue
+                crawl(child, maxDepth, budgetPerDir, excludedPrefixes, out)
+            } else {
+                addExe(child, out)
+            }
+        }
+    }
+
+    private fun crawl(
+        start: File,
+        maxDepth: Int,
+        budget: Int,
         excludedPrefixes: List<String>,
         out: MutableMap<String, IndexedExe>,
     ) {
         val queue = ArrayDeque<Pair<File, Int>>()
-        queue.add(root to 0)
+        queue.add(start to 1)
         var visited = 0
-        while (queue.isNotEmpty() && visited < maxEntries) {
+        while (queue.isNotEmpty() && visited < budget) {
             val (dir, depth) = queue.removeFirst()
             val children = dir.listFiles() ?: continue
             for (child in children) {
-                visited++
-                if (visited > maxEntries) break
-                val name = child.name
-                if (name.startsWith('.')) continue
+                if (++visited > budget) break
+                if (child.name.startsWith('.')) continue
                 if (child.isDirectory) {
-                    if (depth >= maxDepth) continue
-                    val lower = name.lowercase(Locale.ROOT)
-                    if (lower in supplementalSkipDirs) continue
-                    val childCanon = canonicalPathOf(child)
-                    if (excludedPrefixes.any { isPathInside(childCanon, it) }) continue
-                    queue.add(child to (depth + 1))
-                } else if (child.isFile && name.endsWith(".exe", ignoreCase = true)) {
-                    val canon = canonicalPathOf(child)
-                    if (canon !in out) {
-                        out[canon] =
-                            IndexedExe(
-                                file = child,
-                                sizeBytes = child.length(),
-                                modifiedEpochSec = child.lastModified() / 1000L,
-                            )
-                    }
+                    if (depth < maxDepth && enterable(child, excludedPrefixes)) queue.add(child to (depth + 1))
+                } else {
+                    addExe(child, out)
                 }
             }
         }
+    }
+
+    // Paths under a canonical root are already canonical; no per-entry canonicalPath syscall.
+    private fun enterable(dir: File, excludedPrefixes: List<String>): Boolean {
+        val lower = dir.name.lowercase(Locale.ROOT)
+        if (lower in supplementalSkipDirs || lower in systemDirSegments || lower.endsWith("_data")) return false
+        return excludedPrefixes.none { isPathInside(dir.path, it) }
+    }
+
+    private fun addExe(file: File, out: MutableMap<String, IndexedExe>) {
+        if (!file.name.endsWith(".exe", ignoreCase = true) || file.path in out || !file.isFile) return
+        out[file.path] = IndexedExe(file, file.length(), file.lastModified() / 1000L)
     }
 
     private suspend fun inspectCached(
@@ -654,23 +723,19 @@ object LocalGameDiscovery {
             readQuickDirTitle(dir)?.let { return it }
         }
         val rootName = rootDir.name.trim()
-        val genericDirs =
-            looseContainerNames + setOf("bin", "bin32", "bin64", "binaries", "win32", "win64", "x64", "x86", "game")
-        val suggestedFromExe = suggestGameTitle(primaryExe)
+        val genericDirs = looseContainerNames + helperDirNames
+        val suggestedFromExe = GameLibrary.suggestTitle(primaryExe)
         val stemLower = primaryExe.nameWithoutExtension.lowercase(Locale.ROOT)
-        val genericStem =
-            stemLower in setOf("game", "main", "start", "play", "client", "app", "nw", "siglusengine", "bgi", "krkr")
-        return if (genericStem && rootName.isNotEmpty() && rootName.lowercase(Locale.ROOT) !in genericDirs) {
-            cleanFolderDisplayName(rootName)
-        } else if (rootName.isNotEmpty() &&
-            rootName.lowercase(Locale.ROOT) !in genericDirs &&
-            rootName.any { Character.isIdeographic(it.code) } &&
-            !suggestedFromExe.any { Character.isIdeographic(it.code) }
-        ) {
-            // Preserve Chinese/Japanese folder title when the executable itself has an ASCII engine/short name.
-            cleanFolderDisplayName(rootName)
-        } else {
-            suggestedFromExe
+        // Engine-named executables say nothing about the game.
+        val genericStem = stemLower in setOf("nw", "siglusengine", "bgi", "krkr", "rpg_rt")
+        val usableRoot = rootName.isNotEmpty() && rootName.lowercase(Locale.ROOT) !in genericDirs
+        return when {
+            genericStem && usableRoot -> GameLibrary.suggestTitle(File(rootDir, "game.exe"))
+            // Keep a Chinese/Japanese folder title when the exe itself has an ASCII engine/short name.
+            usableRoot &&
+                rootName.any { Character.isIdeographic(it.code) } &&
+                !suggestedFromExe.any { Character.isIdeographic(it.code) } -> rootName
+            else -> suggestedFromExe
         }
     }
 
@@ -690,12 +755,12 @@ object LocalGameDiscovery {
                 if (!title.isNullOrBlank() && title.length in 2..120) return title
             }
         }
-        // RPG Maker XP/VX/Ace: Game.ini
+        // RPG Maker XP/VX/Ace: Game.ini, usually Shift_JIS or GBK rather than UTF-8.
         val ini = File(dir, "Game.ini")
         if (ini.isFile && ini.length() in 4L..16_384L) {
             val title =
                 runCatching {
-                    ini.readLines().firstNotNullOfOrNull { line ->
+                    decodeLegacyText(ini.readBytes()).lineSequence().firstNotNullOfOrNull { line ->
                         gameIniTitleRe.find(line)?.groupValues?.getOrNull(1)?.trim()
                     }
                 }.getOrNull()
@@ -704,30 +769,55 @@ object LocalGameDiscovery {
         return null
     }
 
-    private fun cleanFolderDisplayName(raw: String): String {
-        val cleaned = raw.trim()
-        if (cleaned.any { Character.isIdeographic(it.code) } || cleaned.contains(' ')) return cleaned
-        return cleaned
-            .split('_', '-')
-            .filter { it.isNotEmpty() }
-            .joinToString(" ") { word ->
-                if (word.any { it.isUpperCase() }) word else word.replaceFirstChar { it.uppercaseChar() }
-            }.ifEmpty { cleaned }
+    /**
+     * Decodes legacy game metadata: strict UTF-8 first, then Shift_JIS when it decodes cleanly into
+     * kana without half-width katakana (the usual artifact of GBK read as Shift_JIS), else GB18030.
+     */
+    internal fun decodeLegacyText(bytes: ByteArray): String {
+        val body =
+            if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() &&
+                bytes[2] == 0xBF.toByte()
+            ) {
+                bytes.copyOfRange(3, bytes.size)
+            } else {
+                bytes
+            }
+        strictDecode(body, Charsets.UTF_8)?.let { return it }
+        val sjis = strictDecode(body, charsetOrNull("Shift_JIS"))
+        val looksJapanese =
+            sjis != null && sjis.any { it in '\u3040'..'\u30FF' } && sjis.none { it in '\uFF61'..'\uFF9F' }
+        if (looksJapanese) return sjis
+        return strictDecode(body, charsetOrNull("GB18030")) ?: sjis ?: String(body, Charsets.ISO_8859_1)
     }
 
-    private fun isLooseContainerPath(canonDir: String, storageCanons: Set<String>, sideloadCanon: String?): Boolean {
+    private fun charsetOrNull(name: String): Charset? = runCatching { Charset.forName(name) }.getOrNull()
+
+    private fun strictDecode(bytes: ByteArray, charset: Charset?): String? {
+        charset ?: return null
+        return runCatching {
+            charset
+                .newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull()
+    }
+
+    internal fun isLooseContainerPath(canonDir: String, storageCanons: Set<String>, sideloadCanon: String?): Boolean {
         if (canonDir == "/" || canonDir in storageCanons || canonDir == sideloadCanon) return true
         val name = File(canonDir).name.lowercase(Locale.ROOT)
         return name in looseContainerNames
     }
 
-    private fun hasNoiseDirSegment(file: File): Boolean {
-        var cur = file.parentFile
-        var hops = 0
-        while (cur != null && hops < 6) {
-            if (cur.name.lowercase(Locale.ROOT) in noiseDirSegments) return true
-            cur = cur.parentFile
-            hops++
+    /** Redistributables, installers' payloads, Wine prefixes' Windows folders and Winlator images. */
+    private fun isNoisePath(canon: String): Boolean {
+        val segments = canon.lowercase(Locale.ROOT).split(File.separatorChar).dropLast(1)
+        segments.forEachIndexed { i, segment ->
+            if (segment in noiseDirSegments || segment in systemDirSegments) return true
+            val next = segments.getOrNull(i + 1) ?: return@forEachIndexed
+            if (segment == "drive_c" && next in driveCSystemDirs) return true
+            if (segment == "lib" && next == "wine") return true
         }
         return false
     }

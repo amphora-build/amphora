@@ -3,6 +3,7 @@ package build.amphora.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.scale
 import java.io.File
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -71,7 +72,7 @@ public fun loadLocalArtBitmap(exePath: String, kind: LocalArtKind): Bitmap? {
 public fun extractCoverPalette(bitmap: Bitmap): CoverPalette? {
     val sample =
         if (bitmap.width > 24 || bitmap.height > 24) {
-            Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+            bitmap.scale(24, 24)
         } else {
             bitmap
         }

@@ -8,9 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.Uri
 import androidx.core.net.toUri
-import build.amphora.files.suggestGameTitle
 import build.amphora.sdk.library.AddResult
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.library.GameLibrary
 import build.amphora.sdk.session.LaunchTarget
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -141,7 +141,9 @@ object ExternalLaunch {
                                     )
                                     null
                                 } else {
-                                    val displayName = suggestGameTitle(file).ifBlank { file.name.ifBlank { canon } }
+                                    val displayName = GameLibrary.suggestTitle(file).ifBlank {
+                                        file.name.ifBlank { canon }
+                                    }
                                     graph.requestExternalAddConfirmation(
                                         PendingExternalAdd(
                                             file = File(canon),

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,12 +36,13 @@ import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.discovery.ExcludedFolderEntry
-import build.amphora.discovery.HiddenExeEntry
 import build.amphora.discovery.HideReason
 import build.amphora.files.StorageRoots
 import build.amphora.sdk.library.Game
+import build.amphora.shell.PageTabsShortcut
 import build.amphora.shell.Screen
 import build.amphora.shell.rememberNow
+import build.amphora.shell.stepFrom
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
@@ -50,6 +53,7 @@ import build.amphora.ui.components.IconTile
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.keyActivatable
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
 import java.io.File
@@ -75,7 +79,18 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
     val pluginNames = remember(plugins) { plugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } } }
     val storageRoots = remember(context) { StorageRoots.list(context, graph.sdk.sideloadDir) }
     val hiddenGames = remember(allGames) { allGames.orEmpty().filter { it.hidden } }
-    val hiddenExes = discoveryConfig.hiddenExes
+    // Hidden discoveries: whole game folders and loose executables, newest first.
+    val hiddenExes =
+        remember(discoveryConfig.hiddenRoots, discoveryConfig.hiddenExes) {
+            (
+                discoveryConfig.hiddenRoots.map {
+                    HiddenDiscovery(it.path, it.displayName, it.reason, it.hiddenAt, isFolder = true)
+                } +
+                    discoveryConfig.hiddenExes.map {
+                        HiddenDiscovery(it.path, it.displayName, it.reason, it.hiddenAt, isFolder = false)
+                    }
+                ).sortedByDescending { it.hiddenAt }
+        }
     val excludedFolders = discoveryConfig.excludedFolders
 
     var tab by rememberSaveable {
@@ -88,6 +103,7 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
         )
     }
     var autoPicked by rememberSaveable { mutableStateOf(initialTab != 0) }
+    PageTabsShortcut { delta -> tab = HiddenTab.entries.stepFrom(tab, delta) }
     LaunchedEffect(allGames, hiddenGames.size, hiddenExes.size, excludedFolders.size) {
         if (!autoPicked && allGames != null) {
             autoPicked = true
@@ -127,7 +143,7 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                                     )
                                 }
                             HiddenTab.Exes -> {
-                                graph.discovery.restoreAllExes()
+                                graph.discovery.restoreAllHidden()
                                 graph.messages.show(
                                     graph.string(R.string.msg_hidden_exes_restored_all),
                                     Message.Tone.Ok,
@@ -209,10 +225,10 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                                     onOpen = { onOpenGame(game.id) },
                                     onRestore = {
                                         scope.launch {
-                                            graph.sdk.library.setHidden(game.id, false)
+                                            val error = graph.sdk.library.setHidden(game.id, false)
                                             graph.messages.show(
-                                                graph.string(R.string.msg_game_unhidden, game.title),
-                                                Message.Tone.Ok,
+                                                error ?: graph.string(R.string.msg_game_unhidden, game.title),
+                                                if (error == null) Message.Tone.Ok else Message.Tone.Warn,
                                             )
                                         }
                                     },
@@ -238,7 +254,7 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                         Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
                             hiddenExes.forEachIndexed { index, entry ->
                                 if (index > 0) Hairline()
-                                val parent = File(entry.path).parent.orEmpty()
+                                val parent = if (entry.isFolder) entry.path else File(entry.path).parent.orEmpty()
                                 val friendlyParent =
                                     if (parent.isNotEmpty()) {
                                         graph.discovery.friendlyPath(parent, storageRoots)
@@ -250,7 +266,11 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                                     friendlyParent = friendlyParent,
                                     now = now,
                                     onRestore = {
-                                        graph.discovery.restoreExe(entry.path)
+                                        if (entry.isFolder) {
+                                            graph.discovery.restoreRoot(entry.path)
+                                        } else {
+                                            graph.discovery.restoreExe(entry.path)
+                                        }
                                         graph.messages.show(
                                             graph.string(R.string.msg_hidden_exe_restored, entry.displayName),
                                             Message.Tone.Ok,
@@ -357,32 +377,45 @@ private fun HiddenGameRow(
     }
 }
 
+/** A hidden discovery: a whole game folder or a loose executable. */
+private data class HiddenDiscovery(
+    val path: String,
+    val displayName: String,
+    val reason: HideReason,
+    val hiddenAt: Long,
+    val isFolder: Boolean,
+)
+
 @Composable
-private fun HiddenExeRow(entry: HiddenExeEntry, friendlyParent: String, now: Long, onRestore: () -> Unit) {
+private fun HiddenExeRow(entry: HiddenDiscovery, friendlyParent: String, now: Long, onRestore: () -> Unit) {
     val colors = Amphora.colors
-    val reasonLabel =
-        stringResource(
-            when (entry.reason) {
-                HideReason.RemovedGame -> R.string.hidden_reason_removed
-                HideReason.Ignored -> R.string.hidden_reason_ignored
-            },
-        )
-    val exeName = File(entry.path).name
+    val exeName = if (entry.isFolder) "" else File(entry.path).name
     val meta =
         buildList {
             if (!exeName.equals(entry.displayName, ignoreCase = true) && exeName.isNotEmpty()) {
                 add(exeName)
             }
             add(friendlyParent)
-            add(reasonLabel)
             if (entry.hiddenAt > 0L) add(formatAgo(entry.hiddenAt, now))
         }.joinToString(" · ")
+    // A removed game's saves went with it: say so before it is restored to discoveries.
+    val reason =
+        stringResource(
+            when (entry.reason) {
+                HideReason.RemovedGame -> R.string.hidden_reason_removed
+                HideReason.Ignored -> R.string.hidden_reason_ignored
+            },
+        )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .keyActivatable(MaterialTheme.shapes.small, onActivate = onRestore)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconTile(Icons.Outlined.Description)
+        IconTile(if (entry.isFolder) Icons.Outlined.Folder else Icons.Outlined.Description)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 entry.displayName,
@@ -398,11 +431,19 @@ private fun HiddenExeRow(entry: HiddenExeEntry, friendlyParent: String, now: Lon
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (entry.reason == HideReason.RemovedGame) colors.warn else colors.textFaint,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Spacer(Modifier.width(4.dp))
         AmphoraButton(
             stringResource(R.string.hidden_btn_restore),
             onClick = onRestore,
+            modifier = Modifier.focusProperties { canFocus = false },
             kind = ButtonKind.Secondary,
             size = ButtonSize.Compact,
             icon = Icons.Outlined.Restore,

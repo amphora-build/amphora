@@ -29,14 +29,14 @@
 | **输入与搜索** | `TextInput`、`SearchField`、`Modifier.clearFocusOnKeyboardDismiss()` | **严禁在 `:app` 里直接写裸 `BasicTextField`**。所有搜索栏统一用 `SearchField`，所有文本输入必须带 `clearFocusOnKeyboardDismiss()` |
 | **按钮与操作** | `AmphoraButton`（`Primary` / `Secondary` / `Ghost` / `Danger`，支持可选 `badge` 角标，`Compact` 高 `36dp`）、`IconAction`（外框 `36dp` / 触控 `48dp`） | 顶栏图标操作一律用 `IconAction`（与同行 `Compact` 按钮 `36dp` 视觉齐平），避免手搓不同尺寸的 `IconButton` |
 | **切换与筛选** | `Segmented`（2–4 项同级互斥切换，内置弹簧滑块）、`Chip`（横向多选/频道/开关）、`AmphoraSwitch` | `Segmented` 只用于 2–4 项固定维度（如排序、配置档位），**禁止用来承接可扩展的动态列表（如插件来源）**；占满一整行的页签 / 档位传 `stretch = true` 均分，不要只给容器 `fillMaxWidth` 而让选项挤在左侧 |
-| **容器与列表** | `Backdrop`、`Panel`、`SectionHeader`、`ListRow`、`Hairline`、`EmptyState`、`AmphoraSideSheet` | 列表区块标题统一 `SectionHeader`；辅助预览/操作用 `AmphoraSideSheet` |
+| **容器与列表** | `Backdrop`、`Panel`、`SectionHeader`、`ListRow`、`Hairline`、`EmptyState`、`AmphoraSideSheet` | 列表区块标题统一 `SectionHeader`；辅助预览/操作用 `AmphoraSideSheet`（内置判空 `BackHandler`、初始焦点与 `focusGroup` 出口拦截，B 键只关面板不穿透到底层） |
 | **封面与状态** | `GameCover(aspectRatio = ...)`、`GameCoverBackdrop`、`StatusPill`、`StatusDot`、`Tag`、`ProgressTrack`、`Readout`、`KeyValueRow` | 竖版游戏库卡片默认 `3f / 4f`，商店来源卡片按 Steam 头图原比例 `460f / 215f`，不裁掉 Logo；禁止在 `:app` 复制 `GameCover` 占位/暗角实现。`Readout` 标签用原大小写（`Wine`、`GPU`），宽面板里的 `KeyValueRow` 传 `labelWidth` 让值紧跟键名，不推到屏幕另一侧 |
 | **封面卡片** | `CoverCard`、`CoverBadge`、`CoverCardSkeleton` | 游戏库 / 商店网格统一用 `CoverCard`（封面槽 + 固定高页脚 + 状态描边）；安装 / 价格等状态走页脚 `metaTone`（“● 已安装”），不压在封面 Logo 上；封面上的文字标签一律 `CoverBadge`（暗玻璃底），禁止手写 `canvas.copy(alpha=…)` 底色；首屏加载用同比例 `CoverCardSkeleton` 占位，不留空白进度条。`GameCover` 对横竖错配的商店图自动羽化长边并叠暗角，不出现硬接缝 |
 | **布局** | `MasonryColumns` | 宽屏多面板页（系统页）用瀑布流两栏：面板依次落入较短的一栏，展开任一面板后两栏底边仍接近，不用手工拆分左右栏 |
 | **横幅与折叠** | `Callout`、`DisclosurePanel`、`InlineDisclosure` | 运行中会话、权限、设备不支持、启动失败等提示统一 `Callout`（语气描边 + 图标/状态灯 + 平板单行动作）；页面级次要详情统一 `DisclosurePanel`（`iconTint` 标危险区）；已在面板内的哈希 / 版本 / 路径用 `InlineDisclosure`（“详情 ⌄”），避免嵌套边框。路径、命令放 `CodeWell(wrap = true)`，不混在正文里断行 |
 | **对话框与菜单** | `AmphoraDialog`、`AmphoraMenu` / `AmphoraMenuItem` / `AmphoraMenuLabel` / `AmphoraMenuDivider` | 对话框正文超高自动滚动、动作按钮在窄屏自动换行（主操作放最后）；锚定弹出菜单禁止直接用 M3 `DropdownMenu`；选项标记（推荐 / 默认）放 `AmphoraMenuItem(trailing = …)`。页头次要操作（重命名、快捷方式、复制、重新加载）收进 `…` 溢出菜单，主操作独占强调色 |
 | **触觉与动效** | `AmphoraHaptics`、`Modifier.pressScale(...)`、`rememberAnimatorScale()`、`scaledMs()` | 卡片点击统一用 `Modifier.pressScale`，禁止散写 `collectIsPressedAsState` + `graphicsLayer` |
-| **焦点（手柄 / 键盘）** | `Modifier.focusRing(...)`、`Modifier.focusableClick(shape)`；`pressScale` / `Panel(onClick)` / `ListRow(onClick)` / `Chip` / `Segmented` 已内置 | 所有自定义可点击区域用 `focusableClick(shape)` 代替裸 `clickable`，保证 D-pad 焦点有陶橙描边；卡片焦点外扩 3dp 并微放大 1.03，不遮挡封面；描边两侧带 1dp 画布色光晕，暖色封面上依然清晰。`AmphoraSwitch` 已内置焦点环 |
+| **焦点（手柄 / 键盘）** | `Modifier.focusRing(...)`、`Modifier.focusableClick(shape)`、`Modifier.keyActivatable(shape)`；`pressScale` / `Panel(onClick)` / `ListRow(onClick)` / `Chip` / `Segmented` 已内置 | 所有自定义可点击区域用 `focusableClick(shape)` 代替裸 `clickable`，保证 D-pad 焦点有陶橙描边；需要「手柄整行单焦点（A 主操作 / X 菜单）但触屏只点行尾按钮防误触」的行统一用 `keyActivatable(shape)` + 内部控件 `canFocus = false`。页内 `Segmented` 页签通过 `PageTabsShortcut` 显式接管 `LB/RB`；提示条有操作时 `View`（`BUTTON_SELECT`）直接触发撤销 |
 
 ---
 

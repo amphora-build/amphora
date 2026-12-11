@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +56,7 @@ import build.amphora.Message
 import build.amphora.R
 import build.amphora.discovery.DiscoveredGroup
 import build.amphora.files.StorageRoots
+import build.amphora.game.ExeRole
 import build.amphora.game.GameExeScanner
 import build.amphora.game.LaunchOptionsSheet
 import build.amphora.plugins.DownloadsSideSheet
@@ -149,6 +151,8 @@ fun LibraryScreen(
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var quick by remember { mutableStateOf<QuickTarget?>(null) }
     var launchOptionsGame by remember { mutableStateOf<Game?>(null) }
+    // One add at a time from the empty-library discovery panel: repeated taps never double-add.
+    var emptyAdding by remember { mutableStateOf(false) }
     val openQuick: (Game) -> Unit = { game ->
         val source = sourceOf(game.id)
         quick = QuickTarget(game, source?.label, source?.cover)
@@ -173,10 +177,16 @@ fun LibraryScreen(
         if (listState.isScrollInProgress) focusManager.clearFocus()
     }
 
+    // A quick exit with other candidates in the folder gets the same switch offer as the game page.
+    val quickExit by produceState(false, ui.ended?.id, allGames) {
+        val ended = ui.ended
+        val game = ended?.gameId?.let { id -> allGames.orEmpty().firstOrNull { it.id == id } }
+        value = game != null && GameExeScanner.quickExitSuggested(ended, game) { graph.sdk.library.inspect(it) }
+    }
     // Downgrade normal (exit-0) session exits from a sticky banner to a dismissible toast with Log action.
     val normalEnded =
         (ui.session as? SessionState.Idle)?.let { ui.ended }
-            ?.takeIf { it.reachedDesktop && it.problem == null }
+            ?.takeIf { it.reachedDesktop && it.problem == null && !quickExit }
     // A game's normal end is told by the spotlight it returns to (that game, "just ended", with its
     // log one tap away); only tools, which have no spotlight, still get a toast.
     val endedInSpotlight = normalEnded?.takeIf { ended -> games.orEmpty().any { it.id == ended.gameId } }
@@ -313,7 +323,7 @@ fun LibraryScreen(
                         }
                     }
                 is SessionState.Idle ->
-                    ui.ended?.takeIf { !it.reachedDesktop || it.problem != null }?.let { ended ->
+                    ui.ended?.takeIf { !it.reachedDesktop || it.problem != null || quickExit }?.let { ended ->
                         item(key = "ended:${ended.id}", contentType = "ended") {
                             EndedSessionBanner(
                                 ended,
@@ -390,14 +400,39 @@ fun LibraryScreen(
                                         )
                                     },
                                 )
-                            discovery.games.isNotEmpty() && allGames.orEmpty().isEmpty() ->
+                            // Every game is hidden: not "no games", and the way back is one tap.
+                            allGames.orEmpty().isNotEmpty() ->
+                                Panel(Modifier.fillMaxWidth()) {
+                                    EmptyState(
+                                        icon = Icons.Outlined.VisibilityOff,
+                                        title = stringResource(R.string.library_all_hidden_title),
+                                        detail = pluralStringResource(
+                                            R.plurals.library_all_hidden_detail,
+                                            allGames.orEmpty().size,
+                                            allGames.orEmpty().size,
+                                        ),
+                                        action = {
+                                            AmphoraButton(
+                                                stringResource(R.string.library_all_hidden_action),
+                                                onClick = onOpenHidden,
+                                                kind = ButtonKind.Primary,
+                                                icon = Icons.Outlined.VisibilityOff,
+                                            )
+                                        },
+                                    )
+                                }
+                            discovery.games.isNotEmpty() ->
                                 EmptyDiscoveryPanel(
                                     groups = discovery.games,
+                                    busy = emptyAdding,
                                     onAddOne = { group ->
+                                        if (emptyAdding) return@EmptyDiscoveryPanel
+                                        emptyAdding = true
                                         scope.launch {
                                             when (
                                                 val res = graph.sdk.library.add(
                                                     group.primaryExe.file,
+                                                    rootDir = if (group.isLoose) null else group.rootDir,
                                                     title = group.title,
                                                 )
                                             ) {
@@ -415,27 +450,73 @@ fun LibraryScreen(
                                                         Message.Tone.Warn,
                                                     )
                                             }
+                                            emptyAdding = false
                                         }
                                     },
                                     onAddAll = {
+                                        if (emptyAdding) return@EmptyDiscoveryPanel
+                                        emptyAdding = true
                                         scope.launch {
-                                            var count = 0
-                                            for (group in discovery.games) {
-                                                if (graph.sdk.library.add(
+                                            val added = ArrayList<String>()
+                                            var failed = 0
+                                            for (group in discovery.games.filter { it.isConfidentGame }) {
+                                                when (
+                                                    val res = graph.sdk.library.add(
                                                         group.primaryExe.file,
+                                                        rootDir = if (group.isLoose) null else group.rootDir,
                                                         title = group.title,
-                                                    ) is AddResult.Added
+                                                    )
                                                 ) {
-                                                    graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
-                                                    count++
+                                                    is AddResult.Added -> {
+                                                        graph.discovery.onExeExplicitlyAdded(group.primaryExe.file)
+                                                        added += res.game.id
+                                                    }
+                                                    is AddResult.AlreadyAdded -> Unit
+                                                    is AddResult.Rejected -> failed++
                                                 }
                                             }
-                                            if (count > 0) {
-                                                graph.messages.show(
-                                                    graph.plural(R.plurals.import_msg_added_all, count, count),
-                                                    Message.Tone.Ok,
-                                                )
-                                            }
+                                            emptyAdding = false
+                                            val text =
+                                                when {
+                                                    added.isEmpty() && failed == 0 -> return@launch
+                                                    added.isEmpty() ->
+                                                        graph.plural(
+                                                            R.plurals.import_msg_add_all_failed,
+                                                            failed,
+                                                            failed,
+                                                        )
+                                                    failed > 0 ->
+                                                        graph.plural(
+                                                            R.plurals.import_msg_added_some,
+                                                            added.size,
+                                                            added.size,
+                                                            failed,
+                                                        )
+                                                    else -> graph.plural(
+                                                        R.plurals.import_msg_added_all,
+                                                        added.size,
+                                                        added.size,
+                                                    )
+                                                }
+                                            graph.messages.show(
+                                                text = text,
+                                                tone = if (failed > 0) Message.Tone.Warn else Message.Tone.Ok,
+                                                actionLabel =
+                                                if (added.isEmpty()) {
+                                                    null
+                                                } else {
+                                                    graph.string(
+                                                        R.string.btn_undo_count,
+                                                        added.size,
+                                                    )
+                                                },
+                                                onAction = {
+                                                    graph.scope.launch {
+                                                        added.forEach { graph.sdk.library.remove(it) }
+                                                        graph.discovery.refresh()
+                                                    }
+                                                },
+                                            )
                                         }
                                     },
                                     onOpenImport = onAddGame,
@@ -461,7 +542,10 @@ fun LibraryScreen(
                     val spotlightEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id }
                     val promo =
                         lastOneShot?.takeIf { p ->
+                            // Only a real play session of a primary exe: never a config tool's run.
                             spotlightEnded != null &&
+                                !spotlightEnded.auxiliary &&
+                                GameExeScanner.classifyRole(p.exe.nameWithoutExtension) == ExeRole.Primary &&
                                 spotlightEnded.seconds >= 60L &&
                                 p.sessionId == spotlightEnded.id &&
                                 p.gameId == spotlight.id &&
@@ -726,6 +810,8 @@ private fun LibraryHeader(
                 kind = ButtonKind.Secondary,
                 icon = Icons.Outlined.Add,
                 badge = newDiscoveryCount,
+                badgeDescription =
+                pluralStringResource(R.plurals.library_add_badge_description, newDiscoveryCount, newDiscoveryCount),
             )
         }
         if (showSearch && compact) search(Modifier.fillMaxWidth())
@@ -735,6 +821,7 @@ private fun LibraryHeader(
 @Composable
 private fun EmptyDiscoveryPanel(
     groups: List<DiscoveredGroup>,
+    busy: Boolean,
     onAddOne: (DiscoveredGroup) -> Unit,
     onAddAll: () -> Unit,
     onOpenImport: () -> Unit,
@@ -756,13 +843,17 @@ private fun EmptyDiscoveryPanel(
                 color = colors.text,
                 modifier = Modifier.weight(1f),
             )
-            AmphoraButton(
-                stringResource(R.string.import_btn_add_all, groups.size),
-                onClick = onAddAll,
-                kind = ButtonKind.Primary,
-                size = ButtonSize.Compact,
-                icon = Icons.Outlined.Add,
-            )
+            val confident = groups.count { it.isConfidentGame }
+            if (confident >= 2) {
+                AmphoraButton(
+                    stringResource(R.string.import_btn_add_all, confident),
+                    onClick = onAddAll,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Add,
+                    enabled = !busy,
+                )
+            }
         }
         groups.take(5).forEachIndexed { idx, group ->
             if (idx > 0) Hairline()
@@ -794,6 +885,7 @@ private fun EmptyDiscoveryPanel(
                     kind = ButtonKind.Secondary,
                     size = ButtonSize.Compact,
                     icon = Icons.Outlined.Add,
+                    enabled = !busy,
                 )
             }
         }

@@ -179,6 +179,7 @@
     <string name="amphora_err_library_busy_remove">会话运行中，无法移除游戏</string>
     <string name="amphora_err_library_busy_retarget">会话运行中，无法更换主程序</string>
     <string name="amphora_err_exe_already_owned">该程序已属于「%1$s」</string>
+    <string name="amphora_err_game_missing">该游戏已不在游戏库中</string>
     <string name="amphora_err_file_not_found">找不到 %1$s</string>
     <string name="amphora_err_session_already_starting">另一个会话正在启动</string>
     <string name="amphora_err_runtime_removed">运行时已被移除</string>

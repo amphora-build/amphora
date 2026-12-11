@@ -34,6 +34,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import build.amphora.R
 import build.amphora.ui.components.Hairline
 import build.amphora.ui.theme.Amphora
@@ -63,6 +64,21 @@ object ControllerInput {
     private var quickOwner: Any? = null
     private var quickAction: (() -> Unit)? = null
 
+    /** An action a controller key runs while it is on screen (the toast's Undo), with its label. */
+    class HeldAction(val label: String, val run: () -> Unit)
+
+    /** The visible toast's action, run by View / Select so Undo never needs touch or focus. */
+    val messageAction = MutableStateFlow<HeldAction?>(null)
+
+    /** Page-local tab strips, innermost last: LB / RB step these before the app's own tabs. */
+    private val pageTabs = ArrayList<Pair<Any, (Int) -> Unit>>()
+
+    /** [owner] (a resumed screen with tabs) takes LB / RB as [step] (-1 / +1); null withdraws it. */
+    fun registerPageTabs(owner: Any, step: ((Int) -> Unit)?) {
+        pageTabs.removeAll { it.first === owner }
+        if (step != null) pageTabs += owner to step
+    }
+
     /** [owner] (a focused game card) offers [action] on X; null withdraws its offer. */
     fun offerQuick(owner: Any, action: (() -> Unit)?) {
         if (action != null) {
@@ -78,10 +94,25 @@ object ControllerInput {
     /** Returns true when [event] was a shell shortcut and is consumed. */
     fun onKey(event: AndroidKeyEvent): Boolean {
         if (event.fromController()) active.value = true
-        if (event.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_X) {
-            val action = quickAction ?: return false
-            if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) action()
-            return true
+        val firstDown = event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0
+        when (event.keyCode) {
+            AndroidKeyEvent.KEYCODE_BUTTON_X -> {
+                val action = quickAction ?: return false
+                if (firstDown) action()
+                return true
+            }
+            AndroidKeyEvent.KEYCODE_BUTTON_SELECT -> {
+                val held = messageAction.value ?: return false
+                if (firstDown) held.run()
+                return true
+            }
+            AndroidKeyEvent.KEYCODE_BUTTON_L1, AndroidKeyEvent.KEYCODE_BUTTON_R1 -> {
+                val step = pageTabs.lastOrNull()?.second
+                if (step != null) {
+                    if (firstDown) step(if (event.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_L1) -1 else 1)
+                    return true
+                }
+            }
         }
         val shortcut = event.shellShortcut() ?: return false
         if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) shortcuts.tryEmit(shortcut)
@@ -112,7 +143,12 @@ private fun AndroidKeyEvent.shellShortcut(): ShellShortcut? = when (keyCode) {
  * (the first touch hides it again) so it never floats over scrollable footer text or rows.
  */
 @Composable
-internal fun ControllerHints(visible: Boolean, modifier: Modifier = Modifier, quick: Boolean = false) {
+internal fun ControllerHints(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    quick: Boolean = false,
+    held: String? = null,
+) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -137,6 +173,7 @@ internal fun ControllerHints(visible: Boolean, modifier: Modifier = Modifier, qu
                 Hint("LB RB", stringResource(R.string.hint_switch_tab))
                 Hint("A", stringResource(R.string.hint_select))
                 if (quick) Hint("X", stringResource(R.string.hint_quick))
+                if (held != null) Hint("View", held)
                 Hint("B", stringResource(R.string.hint_back))
                 Hint("Y", stringResource(R.string.hint_search))
             }
@@ -171,4 +208,24 @@ fun Modifier.quickActionTarget(onQuick: () -> Unit): Modifier = composed {
     val current by rememberUpdatedState(onQuick)
     DisposableEffect(owner) { onDispose { ControllerInput.offerQuick(owner, null) } }
     onFocusChanged { state -> ControllerInput.offerQuick(owner, if (state.hasFocus) ({ current() }) else null) }
+}
+
+/**
+ * Lets LB / RB step this screen's own tabs (a [build.amphora.ui.components.Segmented] strip) while
+ * the screen is resumed, ahead of the app's tabs; screens without one leave LB / RB to the shell.
+ */
+@Composable
+fun PageTabsShortcut(enabled: Boolean = true, onStep: (Int) -> Unit) {
+    val owner = remember { Any() }
+    val current by rememberUpdatedState(onStep)
+    LifecycleResumeEffect(owner, enabled) {
+        if (enabled) ControllerInput.registerPageTabs(owner) { current(it) }
+        onPauseOrDispose { ControllerInput.registerPageTabs(owner, null) }
+    }
+}
+
+/** The entry [delta] steps from [current], wrapping around like the app's tabs. */
+fun <T> List<T>.stepFrom(current: T, delta: Int): T {
+    val index = indexOf(current).coerceAtLeast(0)
+    return this[((index + delta) % size + size) % size]
 }

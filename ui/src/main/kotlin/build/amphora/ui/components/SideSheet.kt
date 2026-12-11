@@ -1,5 +1,7 @@
 package build.amphora.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -11,6 +13,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -35,8 +38,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -48,6 +56,9 @@ import kotlinx.coroutines.launch
 /**
  * Right-anchored side sheet with spring motion and live finger-tracking swipe-to-dismiss.
  * Shared by the Settings Inspector (`:app`) and the in-session Quick Access Menu (`:sdk`).
+ *
+ * While [visible], Back (gamepad B) dismisses the sheet instead of the screen beneath it, and
+ * directional focus stays inside the sheet so a controller never lands on the scrimmed page.
  */
 @Composable
 public fun AmphoraSideSheet(
@@ -69,10 +80,21 @@ public fun AmphoraSideSheet(
     val flingVelocityPx = with(density) { 820.dp.toPx() }
     val widthPx = with(density) { (width ?: 400.dp).toPx() }
 
+    // Hosts without a back dispatcher (e.g. a bare ComposeView) keep their own Back handling.
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(enabled = visible, onBack = onDismiss)
+    }
+
+    val sheetFocus = remember { FocusRequester() }
+    var focusInside by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) {
             crossedThreshold = false
             dragOffset.snapTo(0f)
+            // Content may pick its own first focus; otherwise pull focus onto the sheet's first item.
+            withFrameNanos {}
+            withFrameNanos {}
+            if (!focusInside) runCatching { sheetFocus.requestFocus() }
         }
     }
 
@@ -145,6 +167,12 @@ public fun AmphoraSideSheet(
                             }
                         },
                     )
+                    .focusRequester(sheetFocus)
+                    .onFocusChanged { focusInside = it.hasFocus }
+                    .focusProperties { onExit = { cancelFocusChange() } }
+                    .focusGroup()
+                    // Swallows taps on the sheet body without becoming a focus stop itself.
+                    .focusProperties { canFocus = false }
                     .clickable(remember { MutableInteractionSource() }, indication = null) {},
                 contentPadding = contentPadding,
                 content = content,

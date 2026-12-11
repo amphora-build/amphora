@@ -185,6 +185,8 @@ internal class SessionPlanner(
                 backgroundPause = config.backgroundPause,
                 iconPath = game?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
                 exePath = game?.exePath,
+                executableOverride = extras.executableOverride?.path,
+                auxiliary = extras.auxiliary,
                 logFile = paths.log(id).path,
                 recordFile = paths.currentSession.path,
                 lockFile = paths.sessionLock.path,

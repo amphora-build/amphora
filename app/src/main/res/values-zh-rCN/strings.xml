@@ -72,6 +72,14 @@
     <string name="playtime_hours_minutes">%1$d 小时 %2$d 分</string>
     <string name="library_section_games">游戏</string>
     <string name="library_empty_title">还没有游戏</string>
+    <string name="library_all_hidden_title">所有游戏均已隐藏</string>
+    <plurals name="library_all_hidden_detail">
+        <item quantity="other">游戏库里的 %1$d 个游戏都已隐藏，可在“已隐藏”里恢复。</item>
+    </plurals>
+    <string name="library_all_hidden_action">查看已隐藏</string>
+    <plurals name="library_add_badge_description">
+        <item quantity="other">发现 %1$d 个新游戏</item>
+    </plurals>
     <string name="library_empty_detail">选一个 .exe 加进来。游戏文件留在原处，amphora 只记路径，运行时把它的目录挂成 D: 盘。</string>
     <string name="library_section_tools">Wine 工具</string>
     <string name="library_section_try_engine">快速体验引擎</string>
@@ -207,7 +215,7 @@
     <string name="game_kv_size">大小</string>
     <string name="game_appid_missing">没找到 steam_appid.txt</string>
     <string name="game_kv_added">加入于</string>
-    <string name="pill_rebuild">需重建</string>
+    <string name="pill_rebuild">下次启动自动更新</string>
     <string name="pill_ready">就绪</string>
     <string name="pill_not_created">未创建</string>
     <string name="pill_not_built">未建立</string>
@@ -434,6 +442,7 @@
     <string name="settings_live_session_notice">「%1$s」正在运行，改动将在下次启动生效</string>
     <string name="settings_changed_msg">已修改「%1$s」</string>
     <string name="btn_undo">撤销</string>
+    <string name="btn_undo_count">撤销 %1$d 个</string>
     <string name="session_ended_ok_snackbar">「%1$s」已结束（%2$s）</string>
     <string name="kv_template">模板</string>
     <string name="system_template_pending">第一次启动时由 Wine 生成，约半分钟</string>
@@ -874,26 +883,32 @@
     <plurals name="import_msg_added_all">
         <item quantity="other">已添加 %1$d 个游戏到游戏库</item>
     </plurals>
+    <plurals name="import_msg_added_some">
+        <item quantity="other">已添加 %1$d 个游戏 · %2$d 个失败</item>
+    </plurals>
+    <plurals name="import_msg_add_all_failed">
+        <item quantity="other">%1$d 个游戏添加失败</item>
+    </plurals>
     <string name="import_msg_hidden_game">已隐藏「%1$s」，不再出现在新发现</string>
     <string name="import_msg_hidden_exe">已隐藏 %1$s</string>
     <string name="import_msg_excluded_folder">已停止扫描「%1$s」</string>
     <string name="import_msg_folder_pinned">已添加文件夹「%1$s」</string>
     <string name="import_msg_folder_already_pinned">「%1$s」已在文件夹列表中</string>
-    <string name="hidden_tab_games">游戏</string>
-    <string name="hidden_tab_games_count">游戏 · %1$d</string>
-    <string name="hidden_tab_exes">程序</string>
-    <string name="hidden_tab_exes_count">程序 · %1$d</string>
+    <string name="hidden_tab_games">游戏库</string>
+    <string name="hidden_tab_games_count">游戏库 · %1$d</string>
+    <string name="hidden_tab_exes">新发现</string>
+    <string name="hidden_tab_exes_count">新发现 · %1$d</string>
     <string name="hidden_tab_folders">文件夹</string>
     <string name="hidden_tab_folders_count">文件夹 · %1$d</string>
-    <string name="hidden_exes_empty_title">没有已隐藏的程序</string>
-    <string name="hidden_exes_empty_detail">在新发现里隐藏的程序，以及从游戏库移除的本机游戏会收在这里。</string>
+    <string name="hidden_exes_empty_title">没有已隐藏的新发现</string>
+    <string name="hidden_exes_empty_detail">在新发现里隐藏的游戏和程序，以及从游戏库移除的本机游戏会收在这里。</string>
     <string name="hidden_folders_empty_title">没有已排除的文件夹</string>
     <string name="hidden_folders_empty_detail">设置为「不再扫描」的目录会收在这里，随时可以恢复扫描。</string>
-    <string name="hidden_reason_removed">已移除的游戏</string>
+    <string name="hidden_reason_removed">已从游戏库移除（存档已删除）· 恢复后重新出现在新发现</string>
     <string name="hidden_reason_ignored">手动隐藏</string>
     <string name="hidden_reason_excluded_folder">不再扫描</string>
     <string name="msg_hidden_exe_restored">已恢复 %1$s 到新发现</string>
-    <string name="msg_hidden_exes_restored_all">已恢复全部隐藏程序</string>
+    <string name="msg_hidden_exes_restored_all">已恢复全部隐藏的新发现</string>
     <string name="msg_hidden_folder_restored">已恢复扫描「%1$s」</string>
     <string name="msg_hidden_folders_restored_all">已恢复全部已排除文件夹</string>
     <string name="library_btn_promote_exe">设 %1$s 为主程序</string>

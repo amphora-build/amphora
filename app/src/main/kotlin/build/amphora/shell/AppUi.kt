@@ -190,9 +190,19 @@ fun AmphoraAppUi() {
         graph.messages.events.collect { message ->
             snackbar.currentSnackbarData?.dismiss()
             launch {
-                val result = snackbar.showSnackbar(ToneVisuals(message))
-                if (result == SnackbarResult.ActionPerformed) {
-                    message.onAction?.invoke()
+                // View / Select performs the toast's action while it shows (see ControllerInput).
+                val held =
+                    message.actionLabel?.let { label ->
+                        ControllerInput.HeldAction(label) { snackbar.currentSnackbarData?.performAction() }
+                    }
+                if (held != null) ControllerInput.messageAction.value = held
+                try {
+                    val result = snackbar.showSnackbar(ToneVisuals(message))
+                    if (result == SnackbarResult.ActionPerformed) {
+                        message.onAction?.invoke()
+                    }
+                } finally {
+                    if (held != null) ControllerInput.messageAction.compareAndSet(held, null)
                 }
             }
         }
@@ -232,6 +242,7 @@ fun AmphoraAppUi() {
     val focusManager = LocalFocusManager.current
     val controllerActive by ControllerInput.active.collectAsStateWithLifecycle()
     val quickAvailable by ControllerInput.quickAvailable.collectAsStateWithLifecycle()
+    val heldAction by ControllerInput.messageAction.collectAsStateWithLifecycle()
     val searchRequests = remember { MutableSharedFlow<Unit>(replay = 1) }
     val currentOnTab = rememberUpdatedState(onTab)
     val tabFocus = remember { Tab.entries.associateWith { FocusRequester() } }
@@ -321,6 +332,7 @@ fun AmphoraAppUi() {
                                 ControllerHints(
                                     visible = showHints,
                                     quick = quickAvailable,
+                                    held = heldAction?.label,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }

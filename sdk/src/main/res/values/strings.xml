@@ -185,6 +185,7 @@
     <string name="amphora_err_library_busy_remove">Cannot remove game while a session is running</string>
     <string name="amphora_err_library_busy_retarget">Cannot change executable while a session is running</string>
     <string name="amphora_err_exe_already_owned">Executable is already used by %1$s</string>
+    <string name="amphora_err_game_missing">Game is no longer in the library</string>
     <string name="amphora_err_file_not_found">File not found: %1$s</string>
     <string name="amphora_err_session_already_starting">Another session is already starting</string>
     <string name="amphora_err_runtime_removed">Runtime was removed</string>

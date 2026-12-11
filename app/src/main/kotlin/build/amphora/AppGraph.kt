@@ -498,7 +498,9 @@ class Launcher(
         scope.launch {
             // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
             //    depotcore still hold their CM connection before handing off to dockhost).
-            if (target is LaunchTarget.Play && canFlood) {
+            // Auxiliary runs (config tools, installers) touch no saves: no cloud sync either way.
+            val auxiliary = extras?.auxiliary == true
+            if (target is LaunchTarget.Play && canFlood && !auxiliary) {
                 val keepGoing = runPreLaunchCloudSync(target.game, active)
                 if (!keepGoing) {
                     covered.cancel()
@@ -559,6 +561,7 @@ class Launcher(
                             prepared.extras.args + extras.args
                         },
                         env = prepared.extras.env + extras.env,
+                        auxiliary = extras.auxiliary,
                         preferVirtualGamepad =
                         prepared.extras.preferVirtualGamepad || extras.preferVirtualGamepad || preferVirtualGamepad,
                     )
@@ -590,6 +593,7 @@ class Launcher(
                     val overrideExe = extras?.executableOverride
                     if (playGame != null &&
                         overrideExe != null &&
+                        !auxiliary &&
                         !plugins().managedGames.value.containsKey(playGame.id)
                     ) {
                         _lastOneShot.value = OneShotPromotion(result.sessionId, playGame.id, overrideExe)
@@ -599,7 +603,7 @@ class Launcher(
                     if (prepared != null ||
                         (playGame != null && plugins().managedGames.value.containsKey(playGame.id))
                     ) {
-                        watchSessionEnd(result.sessionId, playGame, prepared)
+                        watchSessionEnd(result.sessionId, playGame, prepared, syncSaves = !auxiliary)
                     }
                     result.warnings.forEach { messages.show(it, Message.Tone.Warn) }
                     if (active != null) {
@@ -691,7 +695,12 @@ class Launcher(
         return true
     }
 
-    private fun watchSessionEnd(sdkSessionId: String, game: Game?, prepared: PreparedPluginLaunch?) {
+    private fun watchSessionEnd(
+        sdkSessionId: String,
+        game: Game?,
+        prepared: PreparedPluginLaunch?,
+        syncSaves: Boolean = true,
+    ) {
         scope.launch {
             try {
                 // First wait briefly for the session to appear Live (or already have ended with this id).
@@ -714,7 +723,7 @@ class Launcher(
             } finally {
                 withContext(NonCancellable) {
                     if (prepared != null) cleanupPrepared(prepared)
-                    if (game != null) runPostExitCloudSync(game)
+                    if (game != null && syncSaves) runPostExitCloudSync(game)
                 }
             }
         }

@@ -151,7 +151,10 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
     private val heroGame: StateFlow<Game?> =
         combine(orderedGames, sdk.sessions.state, spotlight) { games, session, picked ->
             spotlightOf(games?.filterNot { it.hidden }, (session as? SessionState.Live)?.session?.gameId, picked)
-        }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.prefixId == b?.prefixId }
+        }.distinctUntilChanged { a, b ->
+            // A retargeted exe changes the hero's run profile even though the id stays.
+            a?.id == b?.id && a?.prefixId == b?.prefixId && a?.exePath == b?.exePath && a?.exeSha256 == b?.exeSha256
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val heroSettings: StateFlow<ResolvedSettings?> =

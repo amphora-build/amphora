@@ -207,42 +207,12 @@ fun AddGameScreen(
                         canRunX86 = canRunX86,
                         pickFolder = pickFolder,
                         onOpen = model::open,
-                        onAdd = { exe -> model.add(exe, suggestGameTitle(exe), onOpenGame = onAdded) },
+                        onAdd = { exe -> model.add(exe, onOpenGame = onAdded) },
                         onShow = onAdded,
                     )
             }
         }
     }
-}
-
-/** Suggests a human-readable title when importing an exe (stripping arch/build noise or using a clean parent folder). */
-internal fun suggestGameTitle(exe: File): String {
-    val rawStem = exe.nameWithoutExtension
-    val cleanedStem =
-        rawStem
-            .replace(
-                Regex("(?i)(?:[-_\\s]+(win64|win32|x64|x86|shipping|client|launcher|voxygen|dx11|dx12|vk|cn))+$"),
-                "",
-            )
-            .trim()
-    val genericStems = setOf("game", "main", "start", "launcher", "client", "app", "bin", "run")
-    val parent = exe.parentFile?.name.orEmpty()
-    val genericDirs =
-        setOf("", "bin", "bin64", "win64", "win32", "x64", "x86", "download", "downloads", "games", "sideload", "0")
-    val candidate =
-        if (cleanedStem.lowercase() in genericStems && parent.lowercase() !in genericDirs) {
-            parent
-        } else {
-            cleanedStem.ifEmpty { rawStem }
-        }
-    // Keep CJK or already-spaced titles as-is; clean snake_case / kebab-case ASCII names.
-    if (candidate.any { Character.isIdeographic(it.code) } || candidate.contains(' ')) return candidate
-    return candidate
-        .split('_', '-')
-        .filter { it.isNotEmpty() }
-        .joinToString(" ") { word ->
-            if (word.any { it.isUpperCase() }) word else word.replaceFirstChar { it.uppercaseChar() }
-        }.ifEmpty { rawStem }
 }
 
 /** "$ Internal Storage / Games / Foo": every segment but the last is a shortcut back up. */
