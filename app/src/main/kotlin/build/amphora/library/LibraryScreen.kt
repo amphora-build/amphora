@@ -78,6 +78,7 @@ import build.amphora.shell.LocalSearchRequests
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
 import build.amphora.shell.gridItems
+import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.shell.rememberNow
 import build.amphora.system.StorageAccess
@@ -119,6 +120,7 @@ fun LibraryScreen(
     onAddGame: () -> Unit,
     onOpenStore: () -> Unit,
     onOpenLog: (String) -> Unit,
+    onOpenGameSettings: (String) -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val model = viewModel { LibraryViewModel(graph) }
@@ -147,6 +149,11 @@ fun LibraryScreen(
     var notifDismissed by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var quick by remember { mutableStateOf<QuickTarget?>(null) }
+    val openQuick: (Game) -> Unit = { game ->
+        val source = sourceOf(game.id)
+        quick = QuickTarget(game, source?.label, source?.cover)
+    }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasNotifications = granted || hasNotificationPermission(context)
@@ -361,7 +368,7 @@ fun LibraryScreen(
                             }
                         }
                     } else {
-                        gameGrid(matches, layout, ui.liveGameId, sourceOf, onOpenGame)
+                        gameGrid(matches, layout, ui.liveGameId, sourceOf, onOpenGame, openQuick)
                     }
                 }
                 else -> {
@@ -380,6 +387,7 @@ fun LibraryScreen(
                             justEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id },
                             onOpenLog = onOpenLog,
                             height = stageHeight,
+                            onMore = { openQuick(spotlight) },
                         )
                     }
                     val recent = ui.recent
@@ -393,6 +401,7 @@ fun LibraryScreen(
                                     artworkOf = { rememberGameArtwork(it, sourceOf(it.id)?.cover) },
                                     onSelect = model::spotlight,
                                     onOpen = onOpenGame,
+                                    onQuick = openQuick,
                                     capsuleWidth = shelfCapsuleWidth(layout.width),
                                 )
                             }
@@ -420,7 +429,7 @@ fun LibraryScreen(
                             compact = !layout.wide,
                         )
                     }
-                    gameGrid(shown, layout, ui.liveGameId, sourceOf, onOpenGame)
+                    gameGrid(shown, layout, ui.liveGameId, sourceOf, onOpenGame, openQuick)
                 }
             }
 
@@ -489,6 +498,16 @@ fun LibraryScreen(
             onOpenGame = onOpenGame,
             onDismiss = { downloadsSheetOpen = false },
             width = if (Amphora.compact) null else 440.dp,
+        )
+        GameQuickActions(
+            target = quick,
+            running = quick?.game?.id != null && quick?.game?.id == ui.liveGameId,
+            canLaunch = ui.canLaunch,
+            onDismiss = { quick = null },
+            onPlay = { game -> gate.request(LaunchTarget.Play(game), null) },
+            onResume = model::resume,
+            onOpen = onOpenGame,
+            onOpenSettings = onOpenGameSettings,
         )
     }
 }
@@ -663,6 +682,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.gameGrid(
     liveGameId: String?,
     sourceOf: (String) -> GameSource?,
     onOpenGame: (String) -> Unit,
+    onQuick: (Game) -> Unit,
 ) {
     val compact = layout.width < 600.dp
     gridItems(
@@ -677,6 +697,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.gameGrid(
             source = sourceOf(game.id),
             running = liveGameId == game.id,
             onOpen = { onOpenGame(game.id) },
+            onQuick = { onQuick(game) },
         )
     }
 }
@@ -703,7 +724,7 @@ private fun formatCardPlaytime(seconds: Long): String = when {
 }
 
 @Composable
-private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: () -> Unit) {
+private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: () -> Unit, onQuick: () -> Unit) {
     val colors = Amphora.colors
     val now by rememberNow(periodMillis = 60_000)
     val artwork = rememberGameArtwork(game, source?.cover)
@@ -720,6 +741,9 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
         meta = meta,
         edge = if (running) colors.ok.copy(alpha = 0.55f) else null,
         onClickLabel = stringResource(R.string.library_open_game, game.title),
+        onLongClick = onQuick,
+        onLongClickLabel = stringResource(R.string.library_more_actions, game.title),
+        modifier = Modifier.quickActionTarget(onQuick),
     ) { coverShape ->
         GameCover(
             seed = game.id,

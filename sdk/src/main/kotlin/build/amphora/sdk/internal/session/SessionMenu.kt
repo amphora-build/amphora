@@ -56,6 +56,7 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.AmphoraSwitch
 import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Chip
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.Hairline
@@ -468,9 +469,24 @@ private fun InlineControlRow(label: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun QuickControlBlock(label: String, content: @Composable () -> Unit) {
+private fun QuickControlBlock(
+    label: String,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        SectionLabel(label)
+        if (trailing == null) {
+            SectionLabel(label)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SectionLabel(label)
+                trailing()
+            }
+        }
         content()
     }
 }
@@ -595,6 +611,12 @@ private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
                             label = { it.label },
                         )
                     }
+                    AmphoraButton(
+                        stringResource(R.string.amphora_menu_customize_layout),
+                        onClick = actions::editOverlayLayout,
+                        size = ButtonSize.Compact,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -700,7 +722,17 @@ private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
 
     Hairline()
 
-    QuickControlBlock(stringResource(R.string.amphora_menu_quick_keys)) {
+    QuickControlBlock(
+        label = stringResource(R.string.amphora_menu_quick_keys),
+        trailing = {
+            AmphoraButton(
+                stringResource(R.string.amphora_btn_keyboard),
+                onClick = actions::keyboard,
+                icon = OverlayIcons.Keyboard,
+                size = ButtonSize.Compact,
+            )
+        },
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -726,13 +758,6 @@ private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
             }
         }
     }
-
-    AmphoraButton(
-        stringResource(R.string.amphora_btn_keyboard),
-        onClick = actions::keyboard,
-        icon = OverlayIcons.Keyboard,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 private fun overlayModeLabel(context: Context, mode: VirtualOverlayMode): String = context.getString(

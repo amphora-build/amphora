@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,12 +67,14 @@ import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.shell.launchAnchor
+import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberNow
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.GameCover
 import build.amphora.ui.components.GameCoverBackdrop
+import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
@@ -117,6 +124,18 @@ internal fun SpotlightBackdrop(
     headerBand: Dp,
     scrollPx: Float,
     modifier: Modifier = Modifier,
+) = SpotlightBackdrop(game.id, game.title, artwork, height, headerBand, scrollPx, modifier)
+
+/** [SpotlightBackdrop] for anything with art (a store's featured game): [seed] keys the crossfade. */
+@Composable
+internal fun SpotlightBackdrop(
+    seed: String,
+    title: String,
+    artwork: GameArtwork,
+    height: Dp,
+    headerBand: Dp,
+    scrollPx: Float,
+    modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
     BoxWithConstraints(
@@ -139,9 +158,22 @@ internal fun SpotlightBackdrop(
             },
     ) {
         val wide = maxWidth >= 600.dp
-        val artWidth = if (wide) maxWidth * 0.64f else maxWidth
+        // A title-less hero is made to sit under chrome: it spans the whole stage, header included.
+        val hero = artwork.hero != null
+        val artWidth = if (wide && !hero) maxWidth * 0.64f else maxWidth
+        val artHeight = when {
+            wide && hero -> height
+            wide -> height - ART_TOP_INSET
+            hero -> headerBand + artWidth * COMPACT_ART_FRACTION
+            else -> artWidth * COMPACT_ART_FRACTION
+        }
+        val artTop = when {
+            hero -> 0.dp
+            wide -> ART_TOP_INSET
+            else -> headerBand
+        }
         AnimatedContent(
-            targetState = game.id,
+            targetState = seed,
             transitionSpec = { fadeIn(tween(360)) togetherWith fadeOut(tween(240)) },
             label = "spotlight-backdrop",
         ) { id ->
@@ -149,16 +181,17 @@ internal fun SpotlightBackdrop(
                 GameCoverBackdrop(
                     seed = id,
                     palette = artwork.palette,
-                    art = artwork.cover,
+                    art = artwork.stageArt,
                     modifier = Modifier.matchParentSize(),
                 )
                 SpotlightArt(
-                    game = game,
+                    seed = id,
+                    title = title,
                     artwork = artwork,
                     wide = wide,
                     width = artWidth,
-                    height = if (wide) height - ART_TOP_INSET else artWidth * COMPACT_ART_FRACTION,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = if (wide) ART_TOP_INSET else headerBand),
+                    height = artHeight,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = artTop),
                 )
             }
         }
@@ -206,14 +239,20 @@ internal fun SpotlightBanner(
     modifier: Modifier = Modifier,
     justEnded: EndedSession? = null,
     onOpenLog: (String) -> Unit = {},
+    onMore: () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
         val wide = maxWidth >= 600.dp
-        Box(Modifier.widthIn(max = if (wide) maxWidth * 0.58f else maxWidth).padding(bottom = 8.dp)) {
+        Box(
+            Modifier
+                .widthIn(max = if (wide) maxWidth * 0.58f else maxWidth)
+                .padding(bottom = 8.dp)
+                .quickActionTarget(onMore),
+        ) {
             SpotlightText(
                 game,
                 sourceLabel,
-                hasArtTitle = artwork.cover != null,
+                artwork,
                 resolved,
                 running,
                 canLaunch,
@@ -223,6 +262,7 @@ internal fun SpotlightBanner(
                 onResume,
                 justEnded,
                 onOpenLog,
+                onMore,
             )
         }
     }
@@ -230,7 +270,15 @@ internal fun SpotlightBanner(
 
 /** The key art: the store cover (or the generated sleeve) feathered into the stage. */
 @Composable
-private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width: Dp, height: Dp, modifier: Modifier) {
+private fun SpotlightArt(
+    seed: String,
+    title: String,
+    artwork: GameArtwork,
+    wide: Boolean,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier,
+) {
     Box(
         modifier
             .width(width)
@@ -238,7 +286,8 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
                 drawContent()
-                if (wide) {
+                val hero = artwork.hero != null
+                if (wide && !hero) {
                     drawRect(
                         Brush.horizontalGradient(0.0f to Color.Transparent, 0.40f to Color.Black),
                         blendMode = BlendMode.DstIn,
@@ -246,7 +295,7 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
                 }
                 drawRect(
                     Brush.verticalGradient(
-                        0.0f to Color.Transparent,
+                        0.0f to if (hero) Color.Black else Color.Transparent,
                         0.16f to Color.Black,
                         0.62f to Color.Black,
                         1.0f to Color.Transparent,
@@ -256,10 +305,10 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
             },
     ) {
         GameCover(
-            seed = game.id,
-            title = game.title,
+            seed = seed,
+            title = title,
             icon = artwork.icon,
-            cover = artwork.cover,
+            cover = artwork.stageArt,
             palette = artwork.palette,
             shape = RectangleShape,
             bordered = false,
@@ -273,7 +322,7 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
 private fun SpotlightText(
     game: Game,
     sourceLabel: String?,
-    hasArtTitle: Boolean,
+    artwork: GameArtwork,
     resolved: ResolvedSettings?,
     running: Boolean,
     canLaunch: Boolean,
@@ -283,6 +332,7 @@ private fun SpotlightText(
     onResume: () -> Unit,
     justEnded: EndedSession?,
     onOpenLog: (String) -> Unit,
+    onMore: () -> Unit,
 ) {
     val colors = Amphora.colors
     val now by rememberNow(periodMillis = 60_000)
@@ -308,18 +358,7 @@ private fun SpotlightText(
             )
             if (sourceLabel != null) Tag(sourceLabel, tone = Tone.Accent)
         }
-        // Store art carries its own logo; the text title steps down a size so the two never compete.
-        Text(
-            game.title,
-            style = when {
-                !wide -> MaterialTheme.typography.headlineSmall
-                hasArtTitle -> MaterialTheme.typography.headlineMedium
-                else -> MaterialTheme.typography.headlineLarge
-            },
-            color = colors.text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        StageTitle(game.title, artwork, wide)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(meta, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
             if (wide) {
@@ -376,6 +415,11 @@ private fun SpotlightText(
                     icon = Icons.AutoMirrored.Outlined.Article,
                 )
             }
+            IconAction(
+                Icons.Outlined.MoreHoriz,
+                stringResource(R.string.library_more_actions, game.title),
+                onClick = onMore,
+            )
         }
     }
 }
@@ -397,7 +441,7 @@ private fun spotlightSpec(game: Game, resolved: ResolvedSettings?): String {
 }
 
 @Composable
-private fun formatSpotlightPlaytime(seconds: Long): String {
+internal fun formatSpotlightPlaytime(seconds: Long): String {
     val mins = seconds / 60L
     return when {
         mins < 1L -> stringResource(R.string.playtime_less_than_min)
@@ -418,6 +462,7 @@ internal fun RecentShelf(
     artworkOf: @Composable (Game) -> GameArtwork,
     onSelect: (String) -> Unit,
     onOpen: (String) -> Unit,
+    onQuick: (Game) -> Unit,
     capsuleWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -456,6 +501,7 @@ internal fun RecentShelf(
                 width = capsuleWidth,
                 onFocus = { onSelect(game.id) },
                 onClick = { if (game.id == selectedId) onOpen(game.id) else onSelect(game.id) },
+                onQuick = { onQuick(game) },
             )
         }
     }
@@ -469,6 +515,7 @@ private fun ShelfCapsule(
     width: Dp,
     onFocus: () -> Unit,
     onClick: () -> Unit,
+    onQuick: () -> Unit,
 ) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.medium
@@ -483,9 +530,12 @@ private fun ShelfCapsule(
                     alpha = 0.72f + 0.28f * lift
                 }
                 .onFocusChanged { if (it.isFocused) onFocus() }
+                .quickActionTarget(onQuick)
                 .focusableClick(
                     shape,
                     onClickLabel = stringResource(R.string.library_open_game, game.title),
+                    onLongClick = onQuick,
+                    onLongClickLabel = stringResource(R.string.library_more_actions, game.title),
                     onClick = onClick,
                 )
                 .border(
@@ -520,3 +570,89 @@ private fun ShelfCapsule(
 /** Shelf tiles: about four and a half across, so the row reads as browsable at a glance. */
 internal fun shelfCapsuleWidth(contentWidth: Dp): Dp =
     if (contentWidth < 600.dp) 168.dp else (contentWidth / 4.6f).coerceIn(176.dp, 232.dp)
+
+/**
+ * A stage's title: the game's transparent logo when it has one (console style, the mark is the
+ * title), else the name in type. Store covers already print their logo, so next to one the name
+ * steps down a size rather than compete with it.
+ */
+@Composable
+internal fun StageTitle(title: String, artwork: GameArtwork, wide: Boolean, modifier: Modifier = Modifier) {
+    val logo = artwork.logo
+    if (logo != null) {
+        Image(
+            bitmap = logo,
+            contentDescription = title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            modifier = modifier
+                .padding(vertical = 4.dp)
+                .heightIn(max = if (wide) 96.dp else 64.dp)
+                .widthIn(max = if (wide) 380.dp else 260.dp),
+        )
+        return
+    }
+    Text(
+        title,
+        style = when {
+            !wide -> MaterialTheme.typography.headlineSmall
+            artwork.cover != null && artwork.hero == null -> MaterialTheme.typography.headlineMedium
+            else -> MaterialTheme.typography.headlineLarge
+        },
+        color = Amphora.colors.text,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/**
+ * A non-game page's stage text (a store front's featured game, the store hub's latest install):
+ * eyebrow and [tags], title, byline and [actions], bottom-left over a [SpotlightBackdrop]. Wide
+ * stages are [height] tall; compact ones clear [artBand] first and flow.
+ */
+@Composable
+internal fun ShowcaseStage(
+    eyebrow: String,
+    title: String,
+    byline: String?,
+    wide: Boolean,
+    height: Dp,
+    artBand: Dp,
+    tags: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = Amphora.colors
+    val content = @Composable {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(eyebrow.overlineCase(), style = Amphora.type.overline, color = colors.textMuted)
+                tags()
+            }
+            Text(
+                title,
+                style = if (wide) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!byline.isNullOrEmpty()) {
+                Text(byline, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                actions()
+            }
+        }
+    }
+    if (wide) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
+            Box(Modifier.widthIn(max = maxWidth * 0.56f).padding(bottom = 8.dp)) { content() }
+        }
+    } else {
+        Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(artBand))
+            content()
+        }
+    }
+}

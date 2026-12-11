@@ -176,7 +176,6 @@
     <string name="game_title_fallback">游戏</string>
     <string name="game_missing_title">这个游戏不在游戏库里了</string>
     <string name="game_missing_detail">可能已在别处移除。</string>
-    <string name="game_overline">游戏</string>
     <string name="game_action_rename">重命名</string>
     <string name="game_btn_settings">设置</string>
     <plurals name="game_btn_settings_count">
@@ -753,4 +752,23 @@
     <string name="hint_select">选择</string>
     <string name="hint_back">返回</string>
     <string name="hint_search">搜索</string>
+    <string name="hint_quick">快捷操作</string>
+    <string name="quick_title">快捷操作</string>
+    <string name="quick_section_tuning">本游戏</string>
+    <plurals name="quick_overrides">
+        <item quantity="other">已修改 %1$d 项</item>
+    </plurals>
+    <string name="quick_fps">帧率</string>
+    <string name="quick_resolution">分辨率</string>
+    <string name="quick_touch">触控</string>
+    <string name="quick_all_settings">全部游戏设置</string>
+    <string name="quick_all_settings_detail">画面、Direct3D、输入、Wine 等</string>
+    <string name="quick_cloud_sync">同步云存档</string>
+    <string name="quick_cloud_sync_detail">开玩前先拉取最新存档</string>
+    <string name="quick_cloud_syncing">同步中…</string>
+    <string name="quick_applies_next">修改会在下次启动游戏时生效。</string>
+    <string name="library_more_actions">%1$s 的更多操作</string>
+    <string name="catalog_featured">精选</string>
+    <string name="store_showcase_installed">最近安装</string>
+    <string name="store_showcase_open">打开 %1$s</string>
 </resources>

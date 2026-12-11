@@ -3,13 +3,17 @@ package build.amphora.shell
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -148,6 +152,16 @@ private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, 
     Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph, SystemRoute),
 }
 
+/** +1 when navigation moves to a later tab, -1 to an earlier one, 0 within a tab or outside them. */
+private fun tabDirection(from: NavDestination, to: NavDestination): Int {
+    val a = from.tab() ?: return 0
+    val b = to.tab() ?: return 0
+    return b.ordinal.compareTo(a.ordinal)
+}
+
+private const val TAB_IN_MS = 300
+private const val TAB_OUT_MS = 140
+
 /** The tab a destination belongs to; null for screens outside the tabs (logs). */
 private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destination ->
     when {
@@ -213,6 +227,7 @@ fun AmphoraAppUi() {
     var floodProgress by remember { mutableFloatStateOf(0f) }
     val focusManager = LocalFocusManager.current
     val controllerActive by ControllerInput.active.collectAsStateWithLifecycle()
+    val quickAvailable by ControllerInput.quickAvailable.collectAsStateWithLifecycle()
     val searchRequests = remember { MutableSharedFlow<Unit>(replay = 1) }
     val currentOnTab = rememberUpdatedState(onTab)
     val tabFocus = remember { Tab.entries.associateWith { FocusRequester() } }
@@ -294,6 +309,7 @@ fun AmphoraAppUi() {
                                 }
                                 ControllerHints(
                                     visible = showHints,
+                                    quick = quickAvailable,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -347,8 +363,23 @@ private fun AppNavHost(nav: NavHostController) {
     NavHost(
         navController = nav,
         startDestination = LibraryGraph,
-        enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 28 } },
-        exitTransition = { fadeOut(tween(160)) },
+        // Tabs stack like the rail that picks them: the next tab rises from below (the previous one
+        // settles from above) with a slight scale; pushes inside a tab keep the sideways drift.
+        enterTransition = {
+            when (val dir = tabDirection(initialState.destination, targetState.destination)) {
+                0 -> fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 28 }
+                else ->
+                    fadeIn(tween(TAB_IN_MS, delayMillis = TAB_OUT_MS / 2)) +
+                        slideInVertically(tween(TAB_IN_MS, easing = EaseOutCubic)) { dir * it / 22 } +
+                        scaleIn(tween(TAB_IN_MS, easing = EaseOutCubic), initialScale = 0.985f)
+            }
+        },
+        exitTransition = {
+            when (val dir = tabDirection(initialState.destination, targetState.destination)) {
+                0 -> fadeOut(tween(160))
+                else -> fadeOut(tween(TAB_OUT_MS)) + slideOutVertically(tween(TAB_OUT_MS)) { -dir * it / 48 }
+            }
+        },
         popEnterTransition = { fadeIn(tween(220)) },
         popExitTransition = { fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { it / 28 } },
     ) {
@@ -359,6 +390,7 @@ private fun AppNavHost(nav: NavHostController) {
                     onAddGame = { nav.navigate(AddGameRoute) },
                     onOpenStore = { nav.openTab(Tab.Store) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
+                    onOpenGameSettings = { nav.navigate(GameSettingsRoute(it)) },
                 )
             }
             composable<GameRoute> { entry ->

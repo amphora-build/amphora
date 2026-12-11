@@ -186,7 +186,6 @@
     <string name="game_title_fallback">Game</string>
     <string name="game_missing_title">This game is no longer in the library</string>
     <string name="game_missing_detail">It may have been removed elsewhere.</string>
-    <string name="game_overline">Game</string>
     <string name="game_action_rename">Rename</string>
     <string name="game_btn_settings">Settings</string>
     <plurals name="game_btn_settings_count">
@@ -792,4 +791,24 @@
     <string name="hint_select">Select</string>
     <string name="hint_back">Back</string>
     <string name="hint_search">Search</string>
+    <string name="hint_quick">Quick actions</string>
+    <string name="quick_title">Quick actions</string>
+    <string name="quick_section_tuning">This game</string>
+    <plurals name="quick_overrides">
+        <item quantity="one">%1$d changed</item>
+        <item quantity="other">%1$d changed</item>
+    </plurals>
+    <string name="quick_fps">Frame rate</string>
+    <string name="quick_resolution">Resolution</string>
+    <string name="quick_touch">Touch</string>
+    <string name="quick_all_settings">All game settings</string>
+    <string name="quick_all_settings_detail">Graphics, Direct3D, input, Wine and more</string>
+    <string name="quick_cloud_sync">Sync cloud saves</string>
+    <string name="quick_cloud_sync_detail">Pull the newest saves before you play</string>
+    <string name="quick_cloud_syncing">Syncing…</string>
+    <string name="quick_applies_next">Changes apply the next time the game starts.</string>
+    <string name="library_more_actions">More actions for %1$s</string>
+    <string name="catalog_featured">Featured</string>
+    <string name="store_showcase_installed">Recently installed</string>
+    <string name="store_showcase_open">Open %1$s</string>
 </resources>

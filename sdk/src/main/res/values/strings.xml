@@ -544,4 +544,11 @@
     <string name="amphora_menu_controls_screen">Virtual Controls</string>
     <string name="amphora_menu_controls_input">Input</string>
     <string name="amphora_menu_kbm_wheel_count">%1$d-slot wheel</string>
+    <string name="amphora_menu_customize_layout">Customize layout</string>
+    <string name="amphora_layout_title">Customize layout</string>
+    <string name="amphora_layout_hint">Drag a control to move it; pinch to resize.</string>
+    <string name="amphora_layout_hint_selected">Drag to move · pinch or −/+ to resize</string>
+    <string name="amphora_layout_reset">Reset to default</string>
+    <string name="amphora_layout_cancel">Cancel</string>
+    <string name="amphora_layout_save">Save</string>
 </resources>

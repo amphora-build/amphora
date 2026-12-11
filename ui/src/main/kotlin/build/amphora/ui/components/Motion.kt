@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,6 +17,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
@@ -48,8 +50,11 @@ public fun Modifier.pressScale(
     onClickLabel: String? = null,
     role: Role? = null,
     focusShape: Shape? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ): Modifier = composed {
     val animatorScale = rememberAnimatorScale()
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -71,12 +76,14 @@ public fun Modifier.pressScale(
             scaleY = scale
         }
         .focusRing(interaction, focusShape ?: MaterialTheme.shapes.large, outset = 3.dp)
-        .clickable(
+        .combinedClickable(
             interactionSource = interaction,
             indication = null,
             enabled = enabled,
             onClickLabel = onClickLabel,
             role = role,
+            onLongClickLabel = onLongClickLabel,
+            onLongClick = onLongClick?.let { long -> { AmphoraHaptics.confirm(view).also { long() } } },
             onClick = onClick,
         )
 }

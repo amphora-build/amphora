@@ -8,23 +8,35 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val LOCAL_COVER_NAMES = listOf(
-    "cover.png",
-    "cover.jpg",
-    "cover.jpeg",
-    "cover.webp",
-    "poster.png",
-    "poster.jpg",
-    "poster.jpeg",
-    "poster.webp",
-)
+private val IMAGE_EXTENSIONS = listOf("png", "jpg", "jpeg", "webp")
 private val BIN_SUBDIRS = setOf("bin", "bin64", "win64", "win32", "x64", "x86", "binaries")
+
+/**
+ * The offline artwork shapes a game folder can carry, by the names launchers already use
+ * (Steam's `library_hero` / `logo`, Playnite's `background`, ES-DE's `marquee`).
+ */
+public enum class LocalArtKind(internal val stems: List<String>, internal val maxDim: Int) {
+    /** Box art / capsule. */
+    Cover(listOf("cover", "poster"), 720),
+
+    /** Wide key art without a title, for full-bleed stages. */
+    Hero(listOf("hero", "library_hero", "background"), 1920),
+
+    /** The title mark, a transparent PNG drawn over a hero. */
+    Logo(listOf("logo", "clearlogo", "marquee"), 960),
+}
 
 /**
  * Looks for an offline `cover` or `poster` image next to [exePath] (or its parent when
  * the executable lives inside a standard `bin`/`Win64` subdirectory), downsampled to <= 720px.
  */
-public fun loadLocalCoverBitmap(exePath: String): Bitmap? {
+public fun loadLocalCoverBitmap(exePath: String): Bitmap? = loadLocalArtBitmap(exePath, LocalArtKind.Cover)
+
+/**
+ * Looks for an offline image of [kind] next to [exePath] (or its parent when the executable lives
+ * inside a standard `bin`/`Win64` subdirectory), downsampled to the kind's maximum dimension.
+ */
+public fun loadLocalArtBitmap(exePath: String, kind: LocalArtKind): Bitmap? {
     val exeDir = File(exePath).parentFile ?: return null
     val dirs = buildList {
         add(exeDir)
@@ -36,8 +48,10 @@ public fun loadLocalCoverBitmap(exePath: String): Bitmap? {
         }
     }
     val file = dirs.firstNotNullOfOrNull { dir ->
-        LOCAL_COVER_NAMES.firstNotNullOfOrNull { name ->
-            File(dir, name).takeIf { it.isFile && it.canRead() && it.length() in 1L..20_000_000L }
+        kind.stems.firstNotNullOfOrNull { stem ->
+            IMAGE_EXTENSIONS.firstNotNullOfOrNull { ext ->
+                File(dir, "$stem.$ext").takeIf { it.isFile && it.canRead() && it.length() in 1L..20_000_000L }
+            }
         }
     } ?: return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -45,7 +59,7 @@ public fun loadLocalCoverBitmap(exePath: String): Bitmap? {
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-    while (maxDim / sample > 720) sample *= 2
+    while (maxDim / sample > kind.maxDim) sample *= 2
     return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 

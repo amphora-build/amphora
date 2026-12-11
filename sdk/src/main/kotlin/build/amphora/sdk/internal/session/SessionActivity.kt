@@ -76,6 +76,7 @@ internal class SessionActivity : ComponentActivity() {
     private lateinit var gamepadLayer: ComposeView
     private lateinit var kbmLeftDock: ComposeView
     private lateinit var kbmRightDock: ComposeView
+    private lateinit var layoutEditor: ComposeView
     private lateinit var menuHandle: ComposeView
     private lateinit var overlayHost: OverlayHostLayout
     private lateinit var overlay: ComposeView
@@ -130,6 +131,7 @@ internal class SessionActivity : ComponentActivity() {
 
         surface = SurfaceHost(this)
         uxPrefs = SessionUxPrefs.of(this)
+        OverlayLayouts.attach(uxPrefs)
         hudXFraction = uxPrefs.hudXFraction
         hudYFraction = uxPrefs.hudYFraction
         // Layer 1: Non-interactive full-screen hints and trackpad virtual cursor.
@@ -252,6 +254,19 @@ internal class SessionActivity : ComponentActivity() {
                 }
             }
 
+        // Layer 2c: the layout editor, over every control while the player arranges them.
+        layoutEditor =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                isVisible = false
+                setContent {
+                    val editing by OverlayLayouts.editing.collectAsStateWithLifecycle()
+                    editing?.let { target -> AmphoraTheme { OverlayLayoutEditor(target) } }
+                }
+            }
+        attachKbmDockLayout(kbmLeftDock, KBM_LEFT_SLOT, pivotRight = false)
+        attachKbmDockLayout(kbmRightDock, KBM_RIGHT_SLOT, pivotRight = true)
+
         // Layer 2.5: Draggable, auto-dimming top-edge pull handle (independent small touch view
         // so Layer 1 stays 100% touch-passthrough while giving touch users a clear, thumb-safe trigger).
         menuHandleFraction = uxPrefs.menuHandleFraction
@@ -340,6 +355,7 @@ internal class SessionActivity : ComponentActivity() {
             kbmRightDock,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
         )
+        root.addView(layoutEditor, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(
             menuHandle,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL),
@@ -363,7 +379,9 @@ internal class SessionActivity : ComponentActivity() {
             windowInsets
         }
 
-        onBackPressedDispatcher.addCallback(this) { SessionHost.toggleMenu() }
+        onBackPressedDispatcher.addCallback(this) {
+            if (OverlayLayouts.editing.value != null) OverlayLayouts.cancel() else SessionHost.toggleMenu()
+        }
         SessionHost.attach(surface) { closeActivity() }
 
         if (!SessionHost.active && spec != null) {
@@ -380,6 +398,15 @@ internal class SessionActivity : ComponentActivity() {
                 val leavingBoot = lastStage?.booting == true && ui?.stage == Stage.Running
                 lastStage = ui?.stage
                 syncOverlayVisibility(ui, leavingBoot)
+            }
+        }
+        lifecycleScope.launch {
+            OverlayLayouts.editing.collect { syncOverlayVisibility(SessionHost.ui.value, leavingBoot = false) }
+        }
+        lifecycleScope.launch {
+            OverlayLayouts.layout(LayoutTarget.Kbm).collect { layout ->
+                applyKbmDockLayout(kbmLeftDock, layout[KBM_LEFT_SLOT])
+                applyKbmDockLayout(kbmRightDock, layout[KBM_RIGHT_SLOT])
             }
         }
         lifecycleScope.launch {
@@ -447,6 +474,17 @@ internal class SessionActivity : ComponentActivity() {
             override fun setGamepadScale(scale: GamepadScale) = SessionHost.setGamepadScale(scale)
 
             override fun setGamepadOpacity(opacity: GamepadOpacity) = SessionHost.setGamepadOpacity(opacity)
+
+            override fun editOverlayLayout() {
+                val ui = SessionHost.ui.value ?: return
+                val target = when (ui.overlayMode) {
+                    VirtualOverlayMode.Gamepad -> LayoutTarget.Gamepad
+                    VirtualOverlayMode.Kbm -> LayoutTarget.Kbm
+                    VirtualOverlayMode.Off -> return
+                }
+                SessionHost.closeMenu()
+                OverlayLayouts.begin(target)
+            }
 
             override fun sendShortcutKey(keyCode: Int, metaState: Int) {
                 SessionHost.closeMenu()
@@ -576,8 +614,11 @@ internal class SessionActivity : ComponentActivity() {
                     }
             }
         }
+        val editing = OverlayLayouts.editing.value
+        if (layoutEditor.isVisible != (editing != null)) layoutEditor.isVisible = editing != null
         val hudVisible =
-            ui?.stage == Stage.Running &&
+            editing == null &&
+                ui?.stage == Stage.Running &&
                 ui.hud != HudMode.Off &&
                 activeFloodColor == null &&
                 !ui.trackpadGuideVisible
@@ -603,7 +644,7 @@ internal class SessionActivity : ComponentActivity() {
         if (kbmRightDock.isVisible != kbmVisible) {
             kbmRightDock.isVisible = kbmVisible
         }
-        val handleVisible = ui?.stage == Stage.Running && !visible && ui.menuHandleVisible
+        val handleVisible = ui?.stage == Stage.Running && !visible && ui.menuHandleVisible && editing == null
         if (menuHandle.isVisible != handleVisible) {
             if (handleVisible) {
                 menuHandleDimJob?.cancel()
@@ -630,6 +671,35 @@ internal class SessionActivity : ComponentActivity() {
             }
         }
         syncPointerCapture()
+    }
+
+    /**
+     * A KBM dock follows its layout slot with view transforms (the docks are wrap-content views,
+     * so moving them inside their own composition would clip), scaling about its screen corner so
+     * it stays docked to the edge; its built-in box is reported to the editor on every layout.
+     */
+    private fun attachKbmDockLayout(dock: ComposeView, slot: String, pivotRight: Boolean) {
+        dock.addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+            view.pivotX = if (pivotRight) (right - left).toFloat() else 0f
+            view.pivotY = (bottom - top).toFloat()
+            OverlayLayouts.reportBounds(
+                slot,
+                SlotBounds(
+                    androidx.compose.ui.geometry.Rect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()),
+                    pivotX = if (pivotRight) 1f else 0f,
+                    pivotY = 1f,
+                ),
+            )
+        }
+    }
+
+    private fun applyKbmDockLayout(dock: ComposeView, transform: SlotTransform?) {
+        val t = transform ?: SlotTransform()
+        val density = resources.displayMetrics.density
+        dock.translationX = t.dx * density
+        dock.translationY = t.dy * density
+        dock.scaleX = t.scale
+        dock.scaleY = t.scale
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -999,3 +1069,6 @@ private class OverlayHostLayout(context: Context) : FrameLayout(context) {
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean =
         if (interceptTouches) super.onInterceptTouchEvent(ev) else false
 }
+
+private const val KBM_LEFT_SLOT = "kbm.left"
+private const val KBM_RIGHT_SLOT = "kbm.right"

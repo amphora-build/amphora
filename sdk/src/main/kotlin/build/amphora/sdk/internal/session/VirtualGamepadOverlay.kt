@@ -104,22 +104,32 @@ internal fun VirtualGamepadOverlay(
             horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
             verticalAlignment = Alignment.Top,
         ) {
-            TriggerButton("LT", unitDp, palette) { pressed -> pad.setLeftTrigger(pressed) }
-            BumperButton("LB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_LB, pressed) }
+            TriggerButton("LT", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "lt")) { pressed ->
+                pad.setLeftTrigger(pressed)
+            }
+            BumperButton("LB", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "lb")) { pressed ->
+                pad.setButton(SessionGamepad.BTN_LB, pressed)
+            }
         }
         Row(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = u(7f)),
             horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
             verticalAlignment = Alignment.Top,
         ) {
-            BumperButton("RB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_RB, pressed) }
-            TriggerButton("RT", unitDp, palette) { pressed -> pad.setRightTrigger(pressed) }
+            BumperButton("RB", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "rb")) { pressed ->
+                pad.setButton(SessionGamepad.BTN_RB, pressed)
+            }
+            TriggerButton("RT", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "rt")) { pressed ->
+                pad.setRightTrigger(pressed)
+            }
         }
 
         // Left thumb arc: D-pad stacked cleanly above floating Left Analog Stick + L3
         VirtualDpad(
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = u(3f), bottom = u(26.5f)),
+            modifier = Modifier.align(
+                Alignment.BottomStart,
+            ).padding(start = u(3f), bottom = u(26.5f)).layoutSlot(LayoutTarget.Gamepad, "dpad"),
             size = u(18f),
             onDirection = { hx, hy -> pad.setHat(hx, hy) },
         )
@@ -127,7 +137,9 @@ internal fun VirtualGamepadOverlay(
             label = "L",
             floating = true,
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = u(0.5f), bottom = u(0.5f)),
+            modifier = Modifier.align(
+                Alignment.BottomStart,
+            ).padding(start = u(0.5f), bottom = u(0.5f)).layoutSlot(LayoutTarget.Gamepad, "lstick"),
             size = u(24.5f),
             labelDp = unitDp * 1.8f,
             onVector = { nx, ny -> pad.setLeftStick(nx, ny) },
@@ -136,7 +148,9 @@ internal fun VirtualGamepadOverlay(
             unitDp = unitDp,
             palette = palette,
             widthU = 6.4f,
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = u(26f), bottom = u(2f)),
+            modifier = Modifier.align(
+                Alignment.BottomStart,
+            ).padding(start = u(26f), bottom = u(2f)).layoutSlot(LayoutTarget.Gamepad, "l3"),
             onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) },
         ) { color -> PadLabel("L3", unitDp * 1.7f, color, palette) }
 
@@ -144,14 +158,18 @@ internal fun VirtualGamepadOverlay(
         AbxyDiamond(
             unitDp = unitDp,
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(1f), bottom = u(14f)),
+            modifier = Modifier.align(
+                Alignment.BottomEnd,
+            ).padding(end = u(1f), bottom = u(14f)).layoutSlot(LayoutTarget.Gamepad, "abxy"),
             onButton = { bit, pressed -> pad.setButton(bit, pressed) },
         )
         VirtualAnalogStick(
             label = "R",
             floating = false,
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(23.5f), bottom = u(0.5f)),
+            modifier = Modifier.align(
+                Alignment.BottomEnd,
+            ).padding(end = u(23.5f), bottom = u(0.5f)).layoutSlot(LayoutTarget.Gamepad, "rstick"),
             size = u(21.5f),
             labelDp = unitDp * 1.8f,
             onVector = { nx, ny -> pad.setRightStick(nx, ny) },
@@ -160,7 +178,9 @@ internal fun VirtualGamepadOverlay(
             unitDp = unitDp,
             palette = palette,
             widthU = 6.4f,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = u(10f), bottom = u(2f)),
+            modifier = Modifier.align(
+                Alignment.BottomEnd,
+            ).padding(end = u(10f), bottom = u(2f)).layoutSlot(LayoutTarget.Gamepad, "r3"),
             onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) },
         ) { color -> PadLabel("R3", unitDp * 1.7f, color, palette) }
 
@@ -173,12 +193,14 @@ internal fun VirtualGamepadOverlay(
                 unitDp = unitDp,
                 palette = palette,
                 widthU = 6.4f,
+                modifier = Modifier.layoutSlot(LayoutTarget.Gamepad, "view"),
                 onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) },
             ) { color -> ViewGlyph(color, Modifier.size(u(2.6f))) }
             PillButton(
                 unitDp = unitDp,
                 palette = palette,
                 widthU = 6.4f,
+                modifier = Modifier.layoutSlot(LayoutTarget.Gamepad, "menu"),
                 onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) },
             ) { color -> MenuGlyph(color, Modifier.size(u(2.6f))) }
         }
@@ -317,23 +339,35 @@ private fun FaceButton(
 }
 
 @Composable
-private fun TriggerButton(label: String, unitDp: Float, palette: OverlayPalette, onPressed: (Boolean) -> Unit) {
+private fun TriggerButton(
+    label: String,
+    unitDp: Float,
+    palette: OverlayPalette,
+    modifier: Modifier = Modifier,
+    onPressed: (Boolean) -> Unit,
+) {
     val top = (3.2f * unitDp).dp
     val bottom = (1.4f * unitDp).dp
     VirtualPadButton(
         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
         palette = palette,
-        modifier = Modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
+        modifier = modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
         onPressed = onPressed,
     ) { pressed -> PadLabel(label, unitDp * 1.9f, if (pressed) palette.accent else palette.label, palette) }
 }
 
 @Composable
-private fun BumperButton(label: String, unitDp: Float, palette: OverlayPalette, onPressed: (Boolean) -> Unit) {
+private fun BumperButton(
+    label: String,
+    unitDp: Float,
+    palette: OverlayPalette,
+    modifier: Modifier = Modifier,
+    onPressed: (Boolean) -> Unit,
+) {
     VirtualPadButton(
         shape = RoundedCornerShape((1.6f * unitDp).dp),
         palette = palette,
-        modifier = Modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
+        modifier = modifier.size(width = (SHOULDER_WIDTH_U * unitDp).dp, height = (SHOULDER_HEIGHT_U * unitDp).dp),
         onPressed = onPressed,
     ) { pressed -> PadLabel(label, unitDp * 1.9f, if (pressed) palette.accent else palette.label, palette) }
 }

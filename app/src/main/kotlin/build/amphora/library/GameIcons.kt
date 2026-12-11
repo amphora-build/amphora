@@ -16,18 +16,28 @@ import androidx.compose.ui.graphics.asImageBitmap
 import build.amphora.LocalAppGraph
 import build.amphora.sdk.library.Game
 import build.amphora.ui.components.CoverPalette
+import build.amphora.ui.components.LocalArtKind
 import build.amphora.ui.components.extractCoverPalette
-import build.amphora.ui.components.loadLocalCoverBitmap
+import build.amphora.ui.components.loadLocalArtBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Decoded artwork & matte palette cached per game. */
+/**
+ * Decoded artwork & matte palette cached per game. [hero] (wide key art without a title) and
+ * [logo] (transparent title mark) are optional: stages prefer "hero + logo" when both shapes are
+ * there and fall back to [cover] + title text otherwise.
+ */
 @Immutable
 data class GameArtwork(
     val icon: ImageBitmap? = null,
     val cover: ImageBitmap? = null,
     val palette: CoverPalette? = null,
-)
+    val hero: ImageBitmap? = null,
+    val logo: ImageBitmap? = null,
+) {
+    /** The best wide art for a full-bleed stage. */
+    val stageArt: ImageBitmap? get() = hero ?: cover
+}
 
 /** In-memory cache of decoded game artwork + extracted palettes, keyed by game id + exe fingerprint. */
 private object GameArtworkCache {
@@ -43,8 +53,8 @@ private object GameArtworkCache {
 }
 
 /**
- * Loads [game]'s cached/extracted PE icon, optional local `cover`/`poster` image,
- * and icon-harmonized matte [CoverPalette] off the main thread.
+ * Loads [game]'s cached/extracted PE icon, optional local `cover` / `hero` / `logo` images
+ * ([LocalArtKind]), and icon-harmonized matte [CoverPalette] off the main thread.
  */
 @Composable
 fun rememberGameArtwork(game: Game): GameArtwork {
@@ -56,12 +66,16 @@ fun rememberGameArtwork(game: Game): GameArtwork {
         if (artwork != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             val iconBitmap = graph.sdk.library.ensureIcon(game)?.let { BitmapFactory.decodeFile(it.path) }
-            val coverBitmap = loadLocalCoverBitmap(game.exePath)
-            val palette = (coverBitmap ?: iconBitmap)?.let(::extractCoverPalette)
+            val coverBitmap = loadLocalArtBitmap(game.exePath, LocalArtKind.Cover)
+            val heroBitmap = loadLocalArtBitmap(game.exePath, LocalArtKind.Hero)
+            val logoBitmap = loadLocalArtBitmap(game.exePath, LocalArtKind.Logo)
+            val palette = (heroBitmap ?: coverBitmap ?: iconBitmap)?.let(::extractCoverPalette)
             GameArtwork(
                 icon = iconBitmap?.asImageBitmap(),
                 cover = coverBitmap?.asImageBitmap(),
                 palette = palette,
+                hero = heroBitmap?.asImageBitmap(),
+                logo = logoBitmap?.asImageBitmap(),
             )
         }
         GameArtworkCache.put(game, loaded)

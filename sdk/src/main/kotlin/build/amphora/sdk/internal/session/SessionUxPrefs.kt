@@ -59,6 +59,13 @@ internal class SessionUxPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(KEY_TRACKPAD_GUIDE_SHOWN, DEFAULT_TRACKPAD_GUIDE_SHOWN)
         set(value) = prefs.edit { putBoolean(KEY_TRACKPAD_GUIDE_SHOWN, value) }
 
+    /** A custom on-screen control layout ([OverlayLayouts] encoding) under [key], or null for the default. */
+    fun layout(key: String): String? = prefs.getString(key, null)
+
+    fun setLayout(key: String, encoded: String) = prefs.edit {
+        if (encoded.isEmpty()) remove(key) else putString(key, encoded)
+    }
+
     private fun fraction(key: String, default: Float): Float = prefs.getFloat(key, default).coerceIn(0f, 1f)
 
     companion object {

@@ -82,6 +82,9 @@ internal interface OverlayActions {
 
     fun setGamepadOpacity(opacity: GamepadOpacity)
 
+    /** Closes the menu and opens the layout editor for the on-screen controls in use. */
+    fun editOverlayLayout()
+
     fun sendShortcutKey(keyCode: Int, metaState: Int = 0)
 
     fun dismissTrackpadGuide()

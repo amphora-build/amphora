@@ -56,6 +56,8 @@ public fun CoverCard(
     edge: Color? = null,
     dimmed: Boolean = false,
     onClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     cover: @Composable BoxScope.(Shape) -> Unit,
 ) {
     val colors = Amphora.colors
@@ -65,7 +67,13 @@ public fun CoverCard(
     Column(
         modifier
             .fillMaxWidth()
-            .pressScale(onClick = onClick, onClickLabel = onClickLabel, focusShape = shape)
+            .pressScale(
+                onClick = onClick,
+                onClickLabel = onClickLabel,
+                focusShape = shape,
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel,
+            )
             .alpha(if (dimmed) 0.72f else 1f)
             .clip(shape)
             .background(colors.surface)

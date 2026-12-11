@@ -4,28 +4,34 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +52,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.library.GameArtwork
+import build.amphora.library.ShowcaseStage
+import build.amphora.library.SpotlightBackdrop
 import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
+import build.amphora.sdk.library.Game
 import build.amphora.shell.Screen
 import build.amphora.shell.gridItems
 import build.amphora.ui.components.AmphoraButton
@@ -65,7 +78,10 @@ import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Tag
+import build.amphora.ui.components.Tone
+import build.amphora.ui.components.extractCoverPalette
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
 
 /**
@@ -73,6 +89,11 @@ import build.amphora.ui.theme.Amphora
  * install they are running. Nothing is bound until the user enabled a plugin here after
  * comparing its package and signing certificate (17 §5.3).
  */
+/** Screen top padding + the title row and list spacing: where the hub's stage starts. */
+private val HUB_HEADER_BAND = 84.dp
+private val HUB_HEADER_BAND_COMPACT = 70.dp
+private val HUB_STAGE = 220.dp
+
 @Composable
 fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpenGame: (String) -> Unit) {
     val graph = LocalAppGraph.current
@@ -85,125 +106,211 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
         model.refresh()
         onPauseOrDispose {}
     }
+    // The hub's stage: the store game played (or installed) last, so the storefront opens on
+    // something of the player's rather than a list of plugins.
+    val enabledIds = remember(ui.plugins) {
+        ui.plugins.filter { it.trust == TrustStatus.Enabled }.map { it.pluginId }.toSet()
+    }
+    val showcase = remember(ui.games, ui.managed, enabledIds) {
+        ui.games
+            .filter { ui.managed[it.id]?.pluginId in enabledIds }
+            .sortedByDescending { it.lastPlayedAt ?: it.addedAt }
+            .take(4)
+    }
+    val showcaseArt by produceState<Pair<Game, ImageBitmap>?>(null, showcase) {
+        value = showcase.firstNotNullOfOrNull { game ->
+            val record = ui.managed[game.id] ?: return@firstNotNullOfOrNull null
+            graph.pluginArtwork.peekOrDisk(record.pluginId, record.sourceGameId)?.let { game to it }
+        }
+    }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
 
-    Screen(
-        title = stringResource(R.string.tab_store),
-        subtitle = stringResource(R.string.plugins_subtitle),
-        onBack = onBack,
-        actions = {
-            AmphoraButton(
-                stringResource(R.string.btn_refresh),
-                model::refresh,
-                kind = ButtonKind.Secondary,
-                size = ButtonSize.Compact,
-                icon = Icons.Outlined.Refresh,
-                enabled = !ui.refreshing,
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        val headerBand = if (wide) HUB_HEADER_BAND else HUB_HEADER_BAND_COMPACT
+        val artBand = maxWidth * 0.40f - 30.dp
+        val stageScrollPx by remember(listState, density, headerBand) {
+            derivedStateOf {
+                when (listState.firstVisibleItemIndex) {
+                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
+                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
+                    else -> Float.MAX_VALUE
+                }
+            }
+        }
+        val featured = showcaseArt
+        if (featured != null) {
+            val (game, art) = featured
+            val artwork = remember(art) {
+                GameArtwork(cover = art, palette = extractCoverPalette(art.asAndroidBitmap()))
+            }
+            SpotlightBackdrop(
+                seed = game.id,
+                title = game.title,
+                artwork = artwork,
+                height = headerBand + (if (wide) HUB_STAGE else artBand + 120.dp) + 96.dp,
+                headerBand = headerBand,
+                scrollPx = stageScrollPx,
             )
-        },
-    ) { layout ->
-        if (ui.installs.isNotEmpty()) {
-            item(key = "installs") {
-                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
-                    SectionHeader(
-                        stringResource(R.string.plugins_section_installs),
-                        RowInset,
-                    )
-                    ui.installs.forEachIndexed { index, install ->
-                        if (index > 0) Hairline()
-                        InstallRow(
-                            install = install,
-                            title = ui.games.firstOrNull { it.id == install.gameId }?.title ?: install.sourceGameId,
-                            source = ui.pluginName(install.pluginId),
-                            onControl = { model.control(install, it) },
-                            onRetry = { model.retry(install) },
-                            onOpenGame = onOpenGame,
+        }
+        Screen(
+            title = stringResource(R.string.tab_store),
+            // With a stage the hub explains itself; the plugin primer stays for the empty storefront.
+            subtitle = if (featured == null) stringResource(R.string.plugins_subtitle) else null,
+            onBack = onBack,
+            state = listState,
+            actions = {
+                AmphoraButton(
+                    stringResource(R.string.btn_refresh),
+                    model::refresh,
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Refresh,
+                    enabled = !ui.refreshing,
+                )
+            },
+        ) { layout ->
+            featured?.let { (game, _) ->
+                val record = ui.managed[game.id] ?: return@let
+                val store = ui.pluginName(record.pluginId)
+                item(key = "showcase") {
+                    ShowcaseStage(
+                        eyebrow = stringResource(
+                            if (game.lastPlayedAt != null) {
+                                R.string.library_hero_recent
+                            } else {
+                                R.string.store_showcase_installed
+                            },
+                        ),
+                        title = game.title,
+                        byline = game.lastPlayedAt?.let { formatAgo(it) },
+                        wide = layout.wide,
+                        height = HUB_STAGE,
+                        artBand = artBand,
+                        tags = { Tag(store, tone = Tone.Accent) },
+                    ) {
+                        AmphoraButton(
+                            stringResource(R.string.store_showcase_open, store),
+                            onClick = { onOpenCatalog(record.pluginId) },
+                            kind = ButtonKind.Primary,
+                            size = if (layout.wide) ButtonSize.Large else ButtonSize.Regular,
+                            icon = Icons.Outlined.Storefront,
+                        )
+                        AmphoraButton(
+                            stringResource(R.string.library_hero_details),
+                            onClick = { onOpenGame(game.id) },
+                            kind = ButtonKind.Secondary,
+                            size = if (layout.wide) ButtonSize.Large else ButtonSize.Regular,
+                            icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         )
                     }
                 }
             }
-        }
-        if (ui.plugins.isEmpty()) {
-            item(key = "plugins-empty") {
-                Panel(Modifier.fillMaxWidth()) {
-                    if (ui.refreshing) {
-                        ProgressTrack(null, ticks = false, height = 4.dp)
-                    } else {
-                        EmptyState(
-                            Icons.Outlined.Extension,
-                            stringResource(R.string.plugins_empty_title),
-                            detail = stringResource(R.string.plugins_empty_detail),
+            if (ui.installs.isNotEmpty()) {
+                item(key = "installs") {
+                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
+                        SectionHeader(
+                            stringResource(R.string.plugins_section_installs),
+                            RowInset,
                         )
-                    }
-                }
-            }
-        }
-        // The storefront first (one tile per enabled store), then every source's trust and identity.
-        val (enabled, available) = ui.plugins.partition { it.trust == TrustStatus.Enabled }
-        val hueSlots = ui.plugins.map { it.packageName }.sorted()
-        if (enabled.isNotEmpty()) {
-            item(key = "stores-header") { SectionHeader(stringResource(R.string.plugins_section_enabled)) }
-            gridItems(
-                enabled,
-                layout.columns(380.dp, 14.dp),
-                key = { "store:${it.key}" },
-                contentType = "store",
-                spacing = 14.dp,
-            ) { plugin ->
-                StoreTile(
-                    plugin = plugin,
-                    hueSlot = hueSlots.indexOf(plugin.packageName),
-                    games = ui.managedBy(plugin),
-                    onBrowse = { onOpenCatalog(plugin.pluginId) },
-                    onDetails = { inspecting = plugin.key },
-                    onDisable = {
-                        if (ui.managedBy(plugin) > 0) {
-                            disabling = plugin.key
-                        } else {
-                            model.disable(plugin, removeInstalledFiles = false)
+                        ui.installs.forEachIndexed { index, install ->
+                            if (index > 0) Hairline()
+                            InstallRow(
+                                install = install,
+                                title = ui.games.firstOrNull { it.id == install.gameId }?.title ?: install.sourceGameId,
+                                source = ui.pluginName(install.pluginId),
+                                onControl = { model.control(install, it) },
+                                onRetry = { model.retry(install) },
+                                onOpenGame = onOpenGame,
+                            )
                         }
-                    },
+                    }
+                }
+            }
+            if (ui.plugins.isEmpty()) {
+                item(key = "plugins-empty") {
+                    Panel(Modifier.fillMaxWidth()) {
+                        if (ui.refreshing) {
+                            ProgressTrack(null, ticks = false, height = 4.dp)
+                        } else {
+                            EmptyState(
+                                Icons.Outlined.Extension,
+                                stringResource(R.string.plugins_empty_title),
+                                detail = stringResource(R.string.plugins_empty_detail),
+                            )
+                        }
+                    }
+                }
+            }
+            // The storefront first (one tile per enabled store), then every source's trust and identity.
+            val (enabled, available) = ui.plugins.partition { it.trust == TrustStatus.Enabled }
+            val hueSlots = ui.plugins.map { it.packageName }.sorted()
+            if (enabled.isNotEmpty()) {
+                item(key = "stores-header") { SectionHeader(stringResource(R.string.plugins_section_enabled)) }
+                gridItems(
+                    enabled,
+                    layout.columns(380.dp, 14.dp),
+                    key = { "store:${it.key}" },
+                    contentType = "store",
+                    spacing = 14.dp,
+                ) { plugin ->
+                    StoreTile(
+                        plugin = plugin,
+                        hueSlot = hueSlots.indexOf(plugin.packageName),
+                        games = ui.managedBy(plugin),
+                        onBrowse = { onOpenCatalog(plugin.pluginId) },
+                        onDetails = { inspecting = plugin.key },
+                        onDisable = {
+                            if (ui.managedBy(plugin) > 0) {
+                                disabling = plugin.key
+                            } else {
+                                model.disable(plugin, removeInstalledFiles = false)
+                            }
+                        },
+                    )
+                }
+            }
+            // Enabled stores live only as tiles (their identity and Disable sit in each tile's menu);
+            // this list is for sources still waiting to be trusted.
+            listOf(
+                R.string.plugins_section_available to available,
+            ).filter { it.second.isNotEmpty() }.forEach { (titleRes, group) ->
+                item(key = "plugins-$titleRes") {
+                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
+                        SectionHeader(stringResource(titleRes), RowInset) { Tag("${group.size}") }
+                        group.forEachIndexed { index, plugin ->
+                            if (index > 0) Hairline()
+                            PluginRow(
+                                plugin = plugin,
+                                hueSlot = hueSlots.indexOf(plugin.packageName),
+                                games = ui.managedBy(plugin),
+                                onEnable = {
+                                    if (plugin.trust == TrustStatus.SignatureChanged) {
+                                        trusting = plugin.key
+                                    } else {
+                                        plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
+                                    }
+                                },
+                                onDisable = {
+                                    if (ui.managedBy(plugin) > 0) {
+                                        disabling = plugin.key
+                                    } else {
+                                        model.disable(plugin, removeInstalledFiles = false)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "note") {
+                Text(
+                    stringResource(R.string.plugins_security_note),
+                    style = Amphora.type.monoSmall,
+                    color = Amphora.colors.textFaint,
                 )
             }
-        }
-        // Enabled stores live only as tiles (their identity and Disable sit in each tile's menu);
-        // this list is for sources still waiting to be trusted.
-        listOf(
-            R.string.plugins_section_available to available,
-        ).filter { it.second.isNotEmpty() }.forEach { (titleRes, group) ->
-            item(key = "plugins-$titleRes") {
-                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
-                    SectionHeader(stringResource(titleRes), RowInset) { Tag("${group.size}") }
-                    group.forEachIndexed { index, plugin ->
-                        if (index > 0) Hairline()
-                        PluginRow(
-                            plugin = plugin,
-                            hueSlot = hueSlots.indexOf(plugin.packageName),
-                            games = ui.managedBy(plugin),
-                            onEnable = {
-                                if (plugin.trust == TrustStatus.SignatureChanged) {
-                                    trusting = plugin.key
-                                } else {
-                                    plugin.certSha256.firstOrNull()?.let { cert -> model.enable(plugin, cert) }
-                                }
-                            },
-                            onDisable = {
-                                if (ui.managedBy(plugin) > 0) {
-                                    disabling = plugin.key
-                                } else {
-                                    model.disable(plugin, removeInstalledFiles = false)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        item(key = "note") {
-            Text(
-                stringResource(R.string.plugins_security_note),
-                style = Amphora.type.monoSmall,
-                color = Amphora.colors.textFaint,
-            )
         }
     }
 

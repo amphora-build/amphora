@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -56,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,9 +73,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,7 +87,10 @@ import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.library.GameArtwork
 import build.amphora.library.GameStage
+import build.amphora.library.SpotlightBackdrop
+import build.amphora.library.StoreCoverRef
 import build.amphora.library.rememberGameArtwork
+import build.amphora.library.spotlightStageHeight
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.SyncPhase
@@ -107,6 +115,7 @@ import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.shell.ConfirmDialog
+import build.amphora.shell.ContentMaxWidth
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
 import build.amphora.shell.TextPromptDialog
@@ -233,49 +242,59 @@ private fun GameContent(
         }
 
     val configLabel = stringResource(R.string.config_title)
-    val artwork = rememberGameArtwork(game)
-    val ambientColor = remember(game.id, artwork.palette) {
-        (artwork.palette ?: defaultCoverPalette(game.id)).from
-    }
+    val artwork = rememberGameArtwork(game, managed?.let { StoreCoverRef(it.pluginId, it.sourceGameId) })
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
 
-    Box(Modifier.fillMaxSize()) {
-        // Same static 6% top ambient wash as Library for visual continuity.
-        Canvas(Modifier.fillMaxWidth().height(340.dp)) {
-            drawRect(
-                Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to ambientColor.copy(alpha = 0.07f),
-                        0.55f to ambientColor.copy(alpha = 0.03f),
-                        1.0f to Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.28f, 0f),
-                    radius = size.maxDimension * 0.85f,
-                ),
-            )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 600.dp
+        val headerBand = if (compact) DETAIL_HEADER_BAND_COMPACT else DETAIL_HEADER_BAND
+        val contentWidth = minOf(maxWidth, ContentMaxWidth) - (if (compact) 24.dp else 56.dp)
+        val stageHeight = spotlightStageHeight(contentWidth).coerceAtLeast(DETAIL_STAGE_MIN)
+        val artBand = maxWidth * 0.40f - 30.dp
+        val stageScrollPx by remember(listState, density, headerBand) {
+            derivedStateOf {
+                when (listState.firstVisibleItemIndex) {
+                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
+                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
+                    else -> Float.MAX_VALUE
+                }
+            }
         }
+        // The same full-bleed stage as the home spotlight: opening a game keeps its art on screen.
+        SpotlightBackdrop(
+            game = game,
+            artwork = artwork,
+            height = headerBand + (if (compact) artBand + 140.dp else stageHeight) + DETAIL_STAGE_BLEED,
+            headerBand = headerBand,
+            scrollPx = stageScrollPx,
+        )
         Screen(
             title = game.title,
-            overline = stringResource(R.string.game_overline),
-            onBack = onBack,
-            actions = {
-                GameOverflowMenu(
-                    canPinShortcut = canPinShortcut,
-                    onPinShortcut = {
-                        val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
-                        if (ok) {
-                            graph.messages.show(
-                                graph.string(R.string.msg_shortcut_requested, game.title),
-                                build.amphora.Message.Tone.Ok,
-                            )
-                        } else {
-                            graph.messages.show(
-                                graph.string(R.string.msg_shortcut_unsupported),
-                                build.amphora.Message.Tone.Warn,
-                            )
-                        }
-                    },
-                    onRename = { renaming = true },
-                )
+            state = listState,
+            header = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                    Spacer(Modifier.weight(1f))
+                    GameOverflowMenu(
+                        canPinShortcut = canPinShortcut,
+                        onPinShortcut = {
+                            val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
+                            if (ok) {
+                                graph.messages.show(
+                                    graph.string(R.string.msg_shortcut_requested, game.title),
+                                    build.amphora.Message.Tone.Ok,
+                                )
+                            } else {
+                                graph.messages.show(
+                                    graph.string(R.string.msg_shortcut_unsupported),
+                                    build.amphora.Message.Tone.Warn,
+                                )
+                            }
+                        },
+                        onRename = { renaming = true },
+                    )
+                }
             },
         ) { layout ->
             item(key = "hero") {
@@ -290,6 +309,8 @@ private fun GameContent(
                     overrideCount = overrideCount,
                     recommendedFixCount = recommendedFixCount,
                     layout = layout,
+                    stageHeight = stageHeight,
+                    artBand = artBand,
                     model = model,
                     onOpenSettings = onOpenSettings,
                     onOpenLog = onOpenLog,
@@ -437,6 +458,16 @@ private fun GameContent(
 
 private enum class PrefixDanger { Reset, Delete }
 
+/** Screen top padding + the back / overflow row + list spacing: where the stage starts. */
+private val DETAIL_HEADER_BAND = 84.dp
+private val DETAIL_HEADER_BAND_COMPACT = 66.dp
+
+/** The page stage carries readouts and two rows of actions: never shorter than this. */
+private val DETAIL_STAGE_MIN = 292.dp
+
+/** How far the art runs on under the first panels before it has melted into the canvas. */
+private val DETAIL_STAGE_BLEED = 96.dp
+
 @Composable
 private fun Hero(
     game: Game,
@@ -449,6 +480,8 @@ private fun Hero(
     overrideCount: Int,
     recommendedFixCount: Int,
     layout: ScreenLayout,
+    stageHeight: Dp,
+    artBand: Dp,
     model: GameViewModel,
     onOpenSettings: () -> Unit,
     onOpenLog: (String) -> Unit,
@@ -465,7 +498,8 @@ private fun Hero(
         prefix = prefix,
         running = mine != null,
         wide = layout.wide,
-        actionsBelow = true,
+        height = stageHeight,
+        artBand = artBand,
         onSpecClick = onOpenSettings,
         eyebrowTrailing = {
             if (recommendedFixCount > 0) {

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.LocalAppGraph
 import build.amphora.R
@@ -40,14 +41,12 @@ import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.overlineCase
 
-/** Height of the wide stage: the cover, four spec rows and one CTA row, with no dead band. */
-private val StageHeight = 224.dp
-
 /**
- * The game's stage, shared by the Library hero and Game detail so both read as one object:
- * cover, a status eyebrow, optional [title], [body] metadata, [actions], and (wide) the run spec
- * column. Wide stages are a fixed [StageHeight] with the text block centered against the cover;
- * compact stages flow, with [actions] beside the cover or, when [actionsBelow], full width below.
+ * The game page's stage, drawn over a full-bleed [SpotlightBackdrop] like the home spotlight so
+ * the two read as one place: a status eyebrow, the logo or title ([StageTitle]), [body] readouts
+ * and [actions], bottom-left on the art; wide stages pin the run spec as a glass card at the
+ * right. [height] is the wide stage height; compact stages first clear [artBand] (the backdrop's
+ * art strip) and then flow.
  */
 @Composable
 internal fun GameStage(
@@ -57,90 +56,42 @@ internal fun GameStage(
     prefix: PrefixInfo?,
     running: Boolean,
     wide: Boolean,
+    height: Dp,
+    artBand: Dp,
     modifier: Modifier = Modifier,
-    title: String? = null,
-    actionsBelow: Boolean = false,
-    onClick: (() -> Unit)? = null,
-    onClickLabel: String? = null,
     onSpecClick: (() -> Unit)? = null,
     eyebrowTrailing: @Composable RowScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit = {},
     actions: @Composable () -> Unit,
 ) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.large
-    Box(
-        modifier
-            .fillMaxWidth()
-            .then(if (wide) Modifier.height(StageHeight) else Modifier)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.hairlineStrong, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.focusableClick(shape, onClickLabel = onClickLabel, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        GameCoverBackdrop(
-            seed = game.id,
-            palette = artwork.palette,
-            art = artwork.cover,
-            modifier = Modifier.matchParentSize(),
-        )
-        Column(Modifier.fillMaxWidth().padding(if (wide) 16.dp else 12.dp)) {
-            Row(
-                Modifier.fillMaxWidth().then(if (wide) Modifier.fillMaxHeight() else Modifier),
-                horizontalArrangement = Arrangement.spacedBy(if (wide) 24.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GameCover(
-                    seed = game.id,
-                    title = game.title,
-                    icon = artwork.icon,
-                    cover = artwork.cover,
-                    palette = artwork.palette,
-                    modifier = if (wide) Modifier.fillMaxHeight() else Modifier.width(88.dp),
-                )
-                Column(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    StageEyebrow(game, running, eyebrowTrailing)
-                    if (title != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            title,
-                            style =
-                            if (wide) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                            color = colors.text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.height(if (title != null) 4.dp else 10.dp))
-                    body()
-                    if (wide || !actionsBelow) {
-                        Spacer(Modifier.height(if (wide) 18.dp else 10.dp))
-                        actions()
-                    }
-                }
-                if (wide) {
-                    HeroSpecColumn(
-                        game = game,
-                        resolved = resolved,
-                        prefix = prefix,
-                        onClick = onSpecClick,
-                        modifier = Modifier.width(272.dp).fillMaxHeight(),
-                    )
-                }
-            }
-            if (!wide && actionsBelow) {
-                Spacer(Modifier.height(14.dp))
-                actions()
-            }
+    val text = @Composable {
+        StageEyebrow(game, running, eyebrowTrailing)
+        Spacer(Modifier.height(6.dp))
+        StageTitle(game.title, artwork, wide)
+        Spacer(Modifier.height(if (wide) 10.dp else 8.dp))
+        Column { body() }
+        Spacer(Modifier.height(if (wide) 20.dp else 14.dp))
+        actions()
+    }
+    if (wide) {
+        Row(
+            modifier.fillMaxWidth().height(height),
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1f).padding(bottom = 4.dp)) { text() }
+            HeroSpecColumn(
+                game = game,
+                resolved = resolved,
+                prefix = prefix,
+                onClick = onSpecClick,
+                modifier = Modifier.width(272.dp),
+            )
+        }
+    } else {
+        Column(modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(artBand))
+            text()
         }
     }
 }
@@ -166,7 +117,7 @@ private fun StageEyebrow(game: Game, running: Boolean, trailing: @Composable Row
     }
 }
 
-/** Analogue-OS style archival spec readout filling the right column of the wide stage. */
+/** The run spec as a glass card at the wide stage's right, over the art; opens the game's settings. */
 @Composable
 private fun HeroSpecColumn(
     game: Game,
@@ -214,49 +165,34 @@ private fun HeroSpecColumn(
             prefix.initialized -> Formats.bytes(prefix.bytes)
             else -> stringResource(R.string.pill_not_created)
         }
-    val specShape = MaterialTheme.shapes.small
-
-    Row(
+    val shape = MaterialTheme.shapes.medium
+    Column(
         modifier =
-        modifier.then(
-            if (onClick != null) {
-                Modifier.focusableClick(specShape, onClick = onClick)
-            } else {
-                Modifier
-            },
-        ),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier
+            .clip(shape)
+            .background(colors.surface.copy(alpha = 0.96f))
+            .border(1.dp, colors.hairlineStrong, shape)
+            .then(if (onClick != null) Modifier.focusableClick(shape, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .padding(vertical = 4.dp)
-                .width(1.dp)
-                .background(colors.hairline),
+        Text(
+            stringResource(R.string.library_hero_spec_title).overlineCase(),
+            style = Amphora.type.overline,
+            color = colors.textMuted,
         )
-        Spacer(Modifier.width(20.dp))
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        ) {
-            Text(
-                stringResource(R.string.library_hero_spec_title).overlineCase(),
-                style = Amphora.type.overline,
-                color = colors.textMuted,
-            )
-            HeroSpecRow(stringResource(R.string.library_spec_display), displayValue)
-            HeroSpecRow(stringResource(R.string.library_spec_graphics), graphicsValue)
-            HeroSpecRow(stringResource(R.string.library_spec_sync), syncValue)
-            HeroSpecRow(stringResource(R.string.library_spec_prefix), prefixValue)
-            HeroSpecRow(
-                stringResource(R.string.library_spec_arch),
-                when {
-                    game.arch.native -> game.arch.label
-                    canTranslate -> "${game.arch.label} · FEX"
-                    else -> game.arch.label
-                },
-            )
-        }
+        HeroSpecRow(stringResource(R.string.library_spec_display), displayValue)
+        HeroSpecRow(stringResource(R.string.library_spec_graphics), graphicsValue)
+        HeroSpecRow(stringResource(R.string.library_spec_sync), syncValue)
+        HeroSpecRow(stringResource(R.string.library_spec_prefix), prefixValue)
+        HeroSpecRow(
+            stringResource(R.string.library_spec_arch),
+            when {
+                game.arch.native -> game.arch.label
+                canTranslate -> "${game.arch.label} · FEX"
+                else -> game.arch.label
+            },
+        )
     }
 }
 

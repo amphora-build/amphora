@@ -1,0 +1,114 @@
+package build.amphora.sdk.internal.session
+
+import android.content.SharedPreferences
+import androidx.compose.ui.geometry.Rect
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OverlayLayoutsTest {
+    private val store = MapPreferences()
+    private val prefs = SessionUxPrefs(store)
+
+    @After
+    fun tearDown() {
+        OverlayLayouts.cancel()
+    }
+
+    @Test
+    fun `layouts round-trip and drop malformed entries`() {
+        val layout = mapOf("pad.abxy" to SlotTransform(12f, -8.5f, 1.2f), "kbm.left" to SlotTransform(0f, 0f, 0.8f))
+        val decoded = OverlayLayouts.decode(OverlayLayouts.encode(layout) + ";broken;pad.x:a:b:c")
+        assertEquals(layout, decoded)
+        assertTrue(OverlayLayouts.decode(null).isEmpty())
+    }
+
+    @Test
+    fun `stored scales are clamped`() {
+        assertEquals(OverlayLayouts.MAX_SCALE, OverlayLayouts.decode("pad.a:0:0:9")["pad.a"]!!.scale, 0f)
+        assertEquals(OverlayLayouts.MIN_SCALE, OverlayLayouts.decode("pad.a:0:0:0.1")["pad.a"]!!.scale, 0f)
+    }
+
+    @Test
+    fun `cancel restores the layout the editor opened on, save persists`() {
+        OverlayLayouts.attach(prefs)
+        OverlayLayouts.begin(LayoutTarget.Gamepad)
+        OverlayLayouts.move("pad.lt", 10f, 4f)
+        OverlayLayouts.cancel()
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Gamepad).value.isEmpty())
+
+        OverlayLayouts.begin(LayoutTarget.Gamepad)
+        OverlayLayouts.move("pad.lt", 10f, 4f)
+        OverlayLayouts.save()
+        assertEquals(SlotTransform(10f, 4f, 1f), OverlayLayouts.layout(LayoutTarget.Gamepad).value["pad.lt"])
+        assertEquals("pad.lt:10.0:4.0:1.0", prefs.layout("layout_gamepad"))
+        assertNull(OverlayLayouts.editing.value)
+
+        OverlayLayouts.begin(LayoutTarget.Gamepad)
+        OverlayLayouts.reset()
+        OverlayLayouts.save()
+        assertNull(prefs.layout("layout_gamepad"))
+    }
+
+    @Test
+    fun `a control moved back to its spot leaves no entry`() {
+        OverlayLayouts.attach(prefs)
+        OverlayLayouts.begin(LayoutTarget.Kbm)
+        OverlayLayouts.move("kbm.left", 5f, 0f)
+        OverlayLayouts.move("kbm.left", -5f, 0f)
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Kbm).value.isEmpty())
+    }
+
+    @Test
+    fun `drawn bounds scale about the pivot and then shift`() {
+        val corner = SlotBounds(Rect(0f, 100f, 200f, 200f), pivotX = 0f, pivotY = 1f)
+        assertEquals(Rect(20f, 160f, 120f, 210f), corner.drawn(SlotTransform(10f, 5f, 0.5f), density = 2f))
+        val centered = SlotBounds(Rect(0f, 0f, 100f, 100f))
+        assertEquals(Rect(-25f, -25f, 125f, 125f), centered.drawn(SlotTransform(scale = 1.5f), density = 1f))
+    }
+
+    private class MapPreferences : SharedPreferences {
+        private val data = linkedMapOf<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = data.toMutableMap()
+        override fun getString(key: String, defValue: String?): String? = data[key] as? String ?: defValue
+        override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String, defValue: Int): Int = data[key] as? Int ?: defValue
+        override fun getLong(key: String, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getFloat(key: String, defValue: Float): Float = data[key] as? Float ?: defValue
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
+        override fun contains(key: String): Boolean = data.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+        ) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
+        ) = Unit
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val updates = linkedMapOf<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String, value: String?) = apply { updates[key] = value }
+            override fun putStringSet(key: String, values: MutableSet<String>?) = apply { updates[key] = values }
+            override fun putInt(key: String, value: Int) = apply { updates[key] = value }
+            override fun putLong(key: String, value: Long) = apply { updates[key] = value }
+            override fun putFloat(key: String, value: Float) = apply { updates[key] = value }
+            override fun putBoolean(key: String, value: Boolean) = apply { updates[key] = value }
+            override fun remove(key: String) = apply { updates[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) data.clear()
+                for ((k, v) in updates) {
+                    if (v == null) data.remove(k) else data[k] = v
+                }
+            }
+        }
+    }
+}

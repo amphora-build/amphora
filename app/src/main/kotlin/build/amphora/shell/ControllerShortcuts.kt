@@ -23,9 +23,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import build.amphora.R
@@ -52,9 +58,31 @@ object ControllerInput {
     val shortcuts = MutableSharedFlow<ShellShortcut>(extraBufferCapacity = 4)
     val active = MutableStateFlow(false)
 
+    /** Whether the focused element offers quick actions (X), for the legend. */
+    val quickAvailable = MutableStateFlow(false)
+    private var quickOwner: Any? = null
+    private var quickAction: (() -> Unit)? = null
+
+    /** [owner] (a focused game card) offers [action] on X; null withdraws its offer. */
+    fun offerQuick(owner: Any, action: (() -> Unit)?) {
+        if (action != null) {
+            quickOwner = owner
+            quickAction = action
+        } else if (quickOwner === owner) {
+            quickOwner = null
+            quickAction = null
+        }
+        quickAvailable.value = quickAction != null
+    }
+
     /** Returns true when [event] was a shell shortcut and is consumed. */
     fun onKey(event: AndroidKeyEvent): Boolean {
         if (event.fromController()) active.value = true
+        if (event.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_X) {
+            val action = quickAction ?: return false
+            if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) action()
+            return true
+        }
         val shortcut = event.shellShortcut() ?: return false
         if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) shortcuts.tryEmit(shortcut)
         return true
@@ -84,7 +112,7 @@ private fun AndroidKeyEvent.shellShortcut(): ShellShortcut? = when (keyCode) {
  * (the first touch hides it again) so it never floats over scrollable footer text or rows.
  */
 @Composable
-internal fun ControllerHints(visible: Boolean, modifier: Modifier = Modifier) {
+internal fun ControllerHints(visible: Boolean, modifier: Modifier = Modifier, quick: Boolean = false) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -108,6 +136,7 @@ internal fun ControllerHints(visible: Boolean, modifier: Modifier = Modifier) {
             ) {
                 Hint("LB RB", stringResource(R.string.hint_switch_tab))
                 Hint("A", stringResource(R.string.hint_select))
+                if (quick) Hint("X", stringResource(R.string.hint_quick))
                 Hint("B", stringResource(R.string.hint_back))
                 Hint("Y", stringResource(R.string.hint_search))
             }
@@ -131,4 +160,15 @@ private fun Hint(keys: String, label: String) {
         }
         Text(label, style = Amphora.type.monoSmall, color = colors.textMuted)
     }
+}
+
+/**
+ * Offers quick actions for the element this modifier sits on while it (or a child) has focus:
+ * the controller's X then calls [onQuick].
+ */
+fun Modifier.quickActionTarget(onQuick: () -> Unit): Modifier = composed {
+    val owner = remember { Any() }
+    val current by rememberUpdatedState(onQuick)
+    DisposableEffect(owner) { onDispose { ControllerInput.offerQuick(owner, null) } }
+    onFocusChanged { state -> ControllerInput.offerQuick(owner, if (state.hasFocus) ({ current() }) else null) }
 }

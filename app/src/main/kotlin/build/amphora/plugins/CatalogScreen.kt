@@ -12,14 +12,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
@@ -46,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,8 +64,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -74,6 +85,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.library.GameArtwork
+import build.amphora.library.ShowcaseStage
+import build.amphora.library.SpotlightBackdrop
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.SourceGame
@@ -104,7 +118,9 @@ import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
+import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.extractCoverPalette
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -194,8 +210,42 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
         null
     }
 
+    // The store front's stage: its first playable game, full-bleed behind the header like the
+    // library spotlight, until the player searches.
+    val featured = visibleGames.firstOrNull { it.unsupportedReason == null }
+        ?.takeIf { ready && isLoaded && !ui.isRemoteSearch && ui.trimmedQuery.isEmpty() }
+    val featuredCover by produceState(featured?.let { model.cachedCover(it.sourceGameId) }, featured?.sourceGameId) {
+        val id = featured?.sourceGameId
+        value = if (id == null) null else model.cachedCover(id) ?: model.cover(id)
+    }
+    val featuredArtwork = remember(featuredCover) {
+        GameArtwork(cover = featuredCover, palette = featuredCover?.let { extractCoverPalette(it.asAndroidBitmap()) })
+    }
+    val density = LocalDensity.current
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideScreen = maxWidth >= 600.dp
+        val headerBand = if (wideScreen) FEATURED_HEADER_BAND else FEATURED_HEADER_BAND_COMPACT
+        val artBand = maxWidth * 0.40f - 30.dp
+        val stageScrollPx by remember(listState, density, headerBand) {
+            derivedStateOf {
+                when (listState.firstVisibleItemIndex) {
+                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
+                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
+                    else -> Float.MAX_VALUE
+                }
+            }
+        }
+        if (featured != null) {
+            SpotlightBackdrop(
+                seed = featured.sourceGameId,
+                title = featured.title.orEmpty(),
+                artwork = featuredArtwork,
+                height = headerBand + (if (wideScreen) FEATURED_STAGE else artBand + 120.dp) + 96.dp,
+                headerBand = headerBand,
+                scrollPx = stageScrollPx,
+            )
+        }
 
         Screen(
             title = name,
@@ -279,6 +329,18 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                     if (connection.handshake.needsSetup) {
                         item(key = "state") { NeedsSetup(connection.handshake, openSetup) }
                     } else {
+                        if (featured != null) {
+                            item(key = "featured") {
+                                FeaturedStage(
+                                    game = featured,
+                                    sourceName = name,
+                                    wide = wideScreen,
+                                    artBand = artBand,
+                                    installed = installs.managed.containsKey(featured.sourceGameId),
+                                    onOpen = { model.openGame(featured) },
+                                )
+                            }
+                        }
                         catalogGrid(
                             layout = layout,
                             sourceName = name,
@@ -306,6 +368,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             visible = currentDetail != null,
             onDismiss = model::closeGame,
             width = if (wideScreen) 420.dp else null,
+            contentPadding = PaddingValues(0.dp),
         ) {
             val activeDetail = currentDetail ?: retainedDetail ?: return@AmphoraSideSheet
             GameDetailSheetContent(
@@ -823,6 +886,51 @@ private fun StoreGameCard(
     }
 }
 
+/**
+ * The store front's featured game on its stage: eyebrow, title, byline and one action,
+ * bottom-left over the [SpotlightBackdrop] drawn behind the list.
+ */
+@Composable
+private fun FeaturedStage(
+    game: SourceGame,
+    sourceName: String,
+    wide: Boolean,
+    artBand: Dp,
+    installed: Boolean,
+    onOpen: () -> Unit,
+) {
+    val title = game.title.orEmpty().ifBlank { game.sourceGameId }
+    val byline = listOfNotNull(
+        game.developer?.takeIf { it.isNotBlank() },
+        game.sizeBytes.takeIf { it > 0 }?.let(Formats::bytes),
+    ).joinToString(" · ")
+    ShowcaseStage(
+        eyebrow = stringResource(R.string.catalog_featured),
+        title = title,
+        byline = byline,
+        wide = wide,
+        height = FEATURED_STAGE,
+        artBand = artBand,
+        tags = {
+            Tag(sourceName, tone = Tone.Accent)
+            if (installed) Tag(stringResource(R.string.pill_installed), tone = Tone.Ok)
+        },
+    ) {
+        AmphoraButton(
+            stringResource(R.string.library_hero_details),
+            onClick = onOpen,
+            kind = ButtonKind.Primary,
+            size = if (wide) ButtonSize.Large else ButtonSize.Regular,
+            icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        )
+    }
+}
+
+/** Screen top padding + the two-row store header + list spacing: where the featured stage starts. */
+private val FEATURED_HEADER_BAND = 128.dp
+private val FEATURED_HEADER_BAND_COMPACT = 150.dp
+private val FEATURED_STAGE = 228.dp
+
 /** Store header art is 460 × 215; framing it at its own ratio never crops the game's logo. */
 private const val STORE_CAPSULE_RATIO = 460f / 215f
 
@@ -877,47 +985,67 @@ private fun GameDetailSheetContent(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                shown?.developer?.takeIf { it.isNotBlank() }?.let { dev ->
-                    Text(
-                        dev.uppercase(),
-                        style = Amphora.type.monoSmall,
-                        color = colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onClick = onDismiss)
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Column(
-            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        // The store art bleeds to the sheet's edges as its header, the title set on its fade:
+        // the same stage language as the library spotlight and the game page.
+        Box(Modifier.fillMaxWidth().aspectRatio(STORE_CAPSULE_RATIO)) {
             GameCover(
                 seed = detail.sourceGameId,
                 title = title,
                 cover = cover,
+                shape = RectangleShape,
+                bordered = false,
                 aspectRatio = STORE_CAPSULE_RATIO,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
             )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0.0f to colors.surface.copy(alpha = 0.35f),
+                        0.22f to Color.Transparent,
+                        0.52f to Color.Transparent,
+                        1.0f to colors.surface,
+                    ),
+                ),
+            )
+            IconAction(
+                Icons.Outlined.Close,
+                stringResource(R.string.btn_close),
+                onClick = onDismiss,
+                tint = colors.text,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(colors.canvas.copy(alpha = 0.55f)),
+            )
+        }
+        Column(Modifier.padding(horizontal = 18.dp).offset(y = (-22).dp)) {
+            shown?.developer?.takeIf { it.isNotBlank() }?.let { dev ->
+                Text(
+                    dev.uppercase(),
+                    style = Amphora.type.monoSmall,
+                    color = colors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             val bytes = variant?.sizeBytes?.takeIf { it > 0 } ?: shown?.sizeBytes ?: 0L
             val version = shown?.version?.takeIf { it.isNotBlank() }
             val appId = shown?.steamAppId?.takeIf { it > 0L }

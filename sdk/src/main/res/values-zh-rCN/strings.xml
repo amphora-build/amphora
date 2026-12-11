@@ -536,4 +536,11 @@
     <string name="amphora_menu_controls_screen">虚拟操控</string>
     <string name="amphora_menu_controls_input">输入设备</string>
     <string name="amphora_menu_kbm_wheel_count">%1$d向轮盘</string>
+    <string name="amphora_menu_customize_layout">自定义布局</string>
+    <string name="amphora_layout_title">自定义布局</string>
+    <string name="amphora_layout_hint">拖动按键移动位置，双指捏合调整大小。</string>
+    <string name="amphora_layout_hint_selected">拖动移动 · 捏合或 −/+ 调整大小</string>
+    <string name="amphora_layout_reset">还原默认</string>
+    <string name="amphora_layout_cancel">取消</string>
+    <string name="amphora_layout_save">保存</string>
 </resources>
