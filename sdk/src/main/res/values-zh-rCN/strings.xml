@@ -30,7 +30,7 @@
     <string name="amphora_trackpad_guide_dismiss">轻点任意处继续</string>
     <string name="amphora_menu_touch_direct_hint">单指点击/拖拽 · 双指右键与滚轮 · 三指软键盘</string>
     <string name="amphora_menu_touch_trackpad_hint">单指移光标 · 轻点左键 · 双击拖拽 · 双指右键/滚轮 · 三指软键盘</string>
-    <string name="amphora_menu_touch_rts_hint">单指点选/框选 · 双指捏合缩放 · 双指平移中键转视角 · 双指轻点右键</string>
+    <string name="amphora_menu_touch_rts_hint">点选框选 · 捏合缩放 · 双指拖视角 · 双指点右键</string>
     <string name="amphora_log_tail">日志 · 末尾</string>
     <string name="amphora_log_live">日志 · 实时</string>
     <string name="amphora_log_waiting">等待输出…</string>
@@ -43,7 +43,6 @@
     <string name="amphora_kv_desktop">桌面</string>
     <string name="amphora_kv_graphics">图形</string>
     <string name="amphora_kv_sync_audio">同步与音频</string>
-    <string name="amphora_menu_tab_quick">快捷</string>
     <string name="amphora_menu_tab_controls">控制</string>
     <string name="amphora_menu_tab_display">显示</string>
     <string name="amphora_menu_tab_session">会话</string>
@@ -57,24 +56,23 @@
     <string name="amphora_hud_pos_bl">左下</string>
     <string name="amphora_hud_pos_br">右下</string>
     <string name="amphora_menu_touch">触控方式</string>
-    <string name="amphora_menu_virtual_gamepad">虚拟操控</string>
+    <string name="amphora_menu_virtual_gamepad">屏幕按键</string>
     <string name="amphora_menu_overlay_off">关闭</string>
     <string name="amphora_menu_overlay_gamepad">手柄</string>
-    <string name="amphora_menu_overlay_kbm">键鼠 / RTS</string>
-    <string name="amphora_menu_kbm_preset">键鼠方案</string>
-    <string name="amphora_menu_gamepad_mode">实体手柄模式</string>
+    <string name="amphora_menu_overlay_kbm">键鼠</string>
+    <string name="amphora_menu_gamepad_mode">实体手柄</string>
     <string name="amphora_menu_gamepad_mode_native">原生手柄</string>
     <string name="amphora_menu_gamepad_mode_kbm">模拟键鼠</string>
-    <string name="amphora_menu_gamepad_kbm_hint">左摇杆 WASD · 右摇杆光标/视角 · RT/LT 左右键 · RB 转视角 · 按住 LB 轮盘 · L3 Shift</string>
-    <string name="amphora_menu_gamepad_size">手柄尺寸</string>
+    <string name="amphora_menu_gamepad_kbm_hint">左摇杆 WASD · 右摇杆光标 · RT/LT 左右键 · RB 视角 · 按住 LB 轮盘 · L3 Shift</string>
+    <string name="amphora_menu_gamepad_size">尺寸</string>
     <string name="amphora_menu_gamepad_size_compact">紧凑</string>
     <string name="amphora_menu_gamepad_size_standard">标准</string>
     <string name="amphora_menu_gamepad_size_large">偏大</string>
-    <string name="amphora_menu_gamepad_opacity">手柄透明度</string>
+    <string name="amphora_menu_gamepad_opacity">不透明度</string>
     <string name="amphora_menu_quick_keys">快捷按键</string>
     <string name="amphora_menu_key_fullscreen">Alt+Enter · 全屏</string>
     <string name="amphora_menu_active_stack">当前栈</string>
-    <string name="amphora_menu_controllers_none">未连接物理手柄</string>
+    <string name="amphora_menu_controllers_none">未连接</string>
     <plurals name="amphora_menu_controllers_connected">
         <item quantity="other">%1$d 个物理手柄</item>
     </plurals>
@@ -532,4 +530,11 @@
     <string name="amphora_set_turnip_title">Turnip 调试标志</string>
     <string name="amphora_set_turnip_summary">传给 Turnip 的 TU_DEBUG。</string>
     <string name="amphora_set_turnip_rationale">只用于排查驱动问题。</string>
+    <string name="amphora_kbm_wheel">轮盘</string>
+    <string name="amphora_kbm_wheel_cancel">回中取消</string>
+    <string name="amphora_kbm_orbit">转视角</string>
+    <string name="amphora_kbm_pan">平移</string>
+    <string name="amphora_menu_controls_screen">虚拟操控</string>
+    <string name="amphora_menu_controls_input">输入设备</string>
+    <string name="amphora_menu_kbm_wheel_count">%1$d向轮盘</string>
 </resources>

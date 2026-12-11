@@ -125,7 +125,7 @@ internal object KbmPresets {
             titleEn = "Dyson Sphere",
             titleZh = "戴森球计划",
             cameraDragButton = PointerProtocol.BUTTON_TERTIARY,
-            leftPrimary = KbmKeyAction(WinVKey.VK_SPACE, "Space", "Fly", "跳 / 飞", holdable = true),
+            leftPrimary = KbmKeyAction(WinVKey.VK_SPACE, "Space", "Fly", "跳/飞", holdable = true),
             rightQuickKeys =
             listOf(
                 KbmKeyAction(WinVKey.VK_R, "R", "Rotate", "旋转"),
@@ -144,7 +144,7 @@ internal object KbmPresets {
                 KbmKeyAction(WinVKey.VK_O, "O", "Blueprint", "蓝图"),
                 KbmKeyAction(WinVKey.VK_X, "X", "Demolish", "拆除"),
             ),
-            padA = KbmKeyAction(WinVKey.VK_SPACE, "Space", "Fly", "跳 / 飞", holdable = true),
+            padA = KbmKeyAction(WinVKey.VK_SPACE, "Space", "Fly", "跳/飞", holdable = true),
             padB = KbmKeyAction(WinVKey.VK_ESCAPE, "Esc", "Cancel", "取消"),
             padX = KbmKeyAction(WinVKey.VK_R, "R", "Rotate", "旋转"),
             padY = KbmKeyAction(WinVKey.VK_U, "U", "Upgrade", "升级"),

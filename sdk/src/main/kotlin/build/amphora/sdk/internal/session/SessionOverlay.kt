@@ -139,7 +139,6 @@ import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
-import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.Wordmark
 import build.amphora.ui.components.defaultCoverPalette
@@ -1226,7 +1225,7 @@ private fun EndingScreen(ui: SessionUi, gameRect: Rect?, onCovered: () -> Unit) 
         }
     }
 }
-private enum class SessionMenuTab { Quick, Session }
+private enum class SessionMenuTab { Display, Controls, Session }
 
 private data class MenuTelemetry(val rssMiB: Long? = null, val batteryTempC: Float? = null)
 
@@ -1234,7 +1233,7 @@ private data class MenuTelemetry(val rssMiB: Long? = null, val batteryTempC: Flo
 private fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     val colors = Amphora.colors
     val context = LocalContext.current
-    var activeTab by remember { mutableStateOf(SessionMenuTab.Quick) }
+    var activeTab by remember { mutableStateOf(SessionMenuTab.Display) }
     var confirmEnd by remember { mutableStateOf(false) }
     val resumeFocus = remember { FocusRequester() }
 
@@ -1303,7 +1302,8 @@ private fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
             verticalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             when (activeTab) {
-                SessionMenuTab.Quick -> QuickTab(ui = ui, actions = actions)
+                SessionMenuTab.Display -> DisplayTab(ui = ui, actions = actions)
+                SessionMenuTab.Controls -> ControlsTab(ui = ui, actions = actions)
                 SessionMenuTab.Session -> SessionTab(ui = ui)
             }
         }
@@ -1391,7 +1391,7 @@ private fun TelemetryStrip(ui: SessionUi, telemetry: MenuTelemetry) {
 }
 
 @Composable
-private fun QuickTab(ui: SessionUi, actions: OverlayActions) {
+private fun DisplayTab(ui: SessionUi, actions: OverlayActions) {
     val colors = Amphora.colors
     val context = LocalContext.current
 
@@ -1494,76 +1494,6 @@ private fun QuickTab(ui: SessionUi, actions: OverlayActions) {
             onCheckedChange = actions::setMenuHandleVisible,
         )
     }
-
-    Hairline()
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        InlineControlRow(stringResource(R.string.amphora_menu_touch)) {
-            Segmented(
-                options = TouchMode.entries,
-                selected = ui.touchMode,
-                onSelect = actions::setTouchMode,
-                label = { touchLabel(context, it) },
-            )
-        }
-        Text(
-            text =
-            stringResource(
-                when (ui.touchMode) {
-                    TouchMode.Direct -> R.string.amphora_menu_touch_direct_hint
-                    TouchMode.Trackpad -> R.string.amphora_menu_touch_trackpad_hint
-                    TouchMode.Rts -> R.string.amphora_menu_touch_rts_hint
-                },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textFaint,
-        )
-    }
-
-    VirtualControlsBlock(ui = ui, actions = actions)
-
-    Hairline()
-
-    QuickControlBlock(stringResource(R.string.amphora_menu_quick_keys)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                QuickKeyCap("Esc", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ESCAPE) }
-                QuickKeyCap("Tab", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_TAB) }
-                QuickKeyCap("Enter", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER) }
-                QuickKeyCap("F11", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_F11) }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                QuickKeyCap(
-                    stringResource(R.string.amphora_menu_key_fullscreen),
-                    Modifier.weight(1f),
-                ) {
-                    actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON)
-                }
-                QuickKeyCap("Alt+Tab", Modifier.weight(1f)) {
-                    actions.sendShortcutKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON)
-                }
-            }
-        }
-    }
-
-    AmphoraButton(
-        stringResource(R.string.amphora_btn_keyboard),
-        onClick = actions::keyboard,
-        icon = OverlayIcons.Keyboard,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 @Composable
@@ -1705,7 +1635,8 @@ private fun QuickControlBlock(label: String, content: @Composable () -> Unit) {
 
 private fun tabLabel(context: Context, tab: SessionMenuTab): String = context.getString(
     when (tab) {
-        SessionMenuTab.Quick -> R.string.amphora_menu_tab_quick
+        SessionMenuTab.Display -> R.string.amphora_menu_tab_display
+        SessionMenuTab.Controls -> R.string.amphora_menu_tab_controls
         SessionMenuTab.Session -> R.string.amphora_menu_tab_session
     },
 )
@@ -1746,48 +1677,148 @@ private fun hudLabel(context: Context, mode: HudMode): String = context.getStrin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VirtualControlsBlock(ui: SessionUi, actions: OverlayActions) {
+private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
     val context = LocalContext.current
     val colors = Amphora.colors
     val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+    val padConnected = ui.physicalGamepads > 0
+    val presetVisible = ui.overlayMode == VirtualOverlayMode.Kbm || (padConnected && ui.gamepadKbmActive)
+    val preset = KbmPresets.resolveOrDefault(ui.kbmPresetId)
+    val wheelCount = stringResource(R.string.amphora_menu_kbm_wheel_count, preset.radialSlots.size)
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        InlineControlRow(stringResource(R.string.amphora_menu_virtual_gamepad)) {
-            Segmented(
-                options = VirtualOverlayMode.entries,
-                selected = ui.overlayMode,
-                onSelect = actions::setOverlayMode,
-                label = { overlayModeLabel(context, it) },
-            )
-        }
-
-        val controllerBadge =
-            if (ui.physicalGamepads > 0) {
-                pluralStringResource(
-                    R.plurals.amphora_menu_controllers_connected,
-                    ui.physicalGamepads,
-                    ui.physicalGamepads,
-                )
-            } else {
-                stringResource(R.string.amphora_menu_controllers_none)
-            }
-        Tag(
-            text = controllerBadge,
-            tone = if (ui.physicalGamepads > 0) Tone.Ok else Tone.Neutral,
-        )
-
-        AnimatedVisibility(
-            visible = ui.physicalGamepads > 0,
-            enter = fadeIn(tween(160)) + expandVertically(tween(180)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+    QuickControlBlock(stringResource(R.string.amphora_menu_controls_screen)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            InlineControlRow(stringResource(R.string.amphora_menu_virtual_gamepad)) {
+                Segmented(
+                    options = VirtualOverlayMode.entries,
+                    selected = ui.overlayMode,
+                    onSelect = actions::setOverlayMode,
+                    label = { overlayModeLabel(context, it) },
+                )
+            }
+            AnimatedVisibility(
+                visible = presetVisible,
+                enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        KbmPresets.selectable.forEach { option ->
+                            Chip(
+                                label = option.title(isChinese),
+                                selected = ui.kbmPresetId == option.id,
+                                onClick = { actions.setKbmPreset(option.id) },
+                            )
+                        }
+                    }
+                    Text(
+                        text =
+                        buildList {
+                            add("WASD")
+                            preset.rightQuickKeys.forEach { add("${it.label(isChinese)} ${it.keyHint}") }
+                            add(wheelCount)
+                        }.joinToString(" · "),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = ui.overlayMode != VirtualOverlayMode.Off,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InlineControlRow(stringResource(R.string.amphora_menu_gamepad_size)) {
+                        Segmented(
+                            options = GamepadScale.entries,
+                            selected = ui.gamepadScale,
+                            onSelect = actions::setGamepadScale,
+                            label = { gamepadScaleLabel(context, it) },
+                        )
+                    }
+                    InlineControlRow(stringResource(R.string.amphora_menu_gamepad_opacity)) {
+                        Segmented(
+                            options = GamepadOpacity.entries,
+                            selected = ui.gamepadOpacity,
+                            onSelect = actions::setGamepadOpacity,
+                            label = { it.label },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Hairline()
+
+    QuickControlBlock(stringResource(R.string.amphora_menu_controls_input)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InlineControlRow(stringResource(R.string.amphora_menu_touch)) {
+                Segmented(
+                    options = TouchMode.entries,
+                    selected = ui.touchMode,
+                    onSelect = actions::setTouchMode,
+                    label = { touchLabel(context, it) },
+                )
+            }
+            Text(
+                text =
+                stringResource(
+                    when (ui.touchMode) {
+                        TouchMode.Direct -> R.string.amphora_menu_touch_direct_hint
+                        TouchMode.Trackpad -> R.string.amphora_menu_touch_trackpad_hint
+                        TouchMode.Rts -> R.string.amphora_menu_touch_rts_hint
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textFaint,
+            )
             val nativeLabel = stringResource(R.string.amphora_menu_gamepad_mode_native)
             val kbmLabel = stringResource(R.string.amphora_menu_gamepad_mode_kbm)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_mode)) {
+            if (padConnected) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = stringResource(R.string.amphora_menu_gamepad_mode),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            StatusDot(Tone.Ok)
+                            Text(
+                                text =
+                                pluralStringResource(
+                                    R.plurals.amphora_menu_controllers_connected,
+                                    ui.physicalGamepads,
+                                    ui.physicalGamepads,
+                                ),
+                                style = Amphora.type.monoSmall,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Segmented(
                         options = listOf(false, true),
                         selected = ui.gamepadKbmActive,
@@ -1795,70 +1826,75 @@ private fun VirtualControlsBlock(ui: SessionUi, actions: OverlayActions) {
                         label = { kbm -> if (kbm) kbmLabel else nativeLabel },
                     )
                 }
-                if (ui.gamepadKbmActive) {
-                    Text(
-                        text = stringResource(R.string.amphora_menu_gamepad_kbm_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textFaint,
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = ui.overlayMode == VirtualOverlayMode.Kbm || (ui.physicalGamepads > 0 && ui.gamepadKbmActive),
-            enter = fadeIn(tween(160)) + expandVertically(tween(180)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.amphora_menu_kbm_preset),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    KbmPresets.selectable.forEach { preset ->
-                        Chip(
-                            label = preset.title(isChinese),
-                            selected = ui.kbmPresetId == preset.id,
-                            onClick = { actions.setKbmPreset(preset.id) },
+            } else {
+                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_mode)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        StatusDot(Tone.Neutral)
+                        Text(
+                            text = stringResource(R.string.amphora_menu_controllers_none),
+                            style = Amphora.type.monoSmall,
+                            color = colors.textFaint,
+                            maxLines = 1,
                         )
                     }
                 }
             }
-        }
-
-        AnimatedVisibility(
-            visible = ui.overlayMode != VirtualOverlayMode.Off,
-            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
-        ) {
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            AnimatedVisibility(
+                visible = padConnected && ui.gamepadKbmActive,
+                enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
             ) {
-                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_size)) {
-                    Segmented(
-                        options = GamepadScale.entries,
-                        selected = ui.gamepadScale,
-                        onSelect = actions::setGamepadScale,
-                        label = { gamepadScaleLabel(context, it) },
-                    )
+                Text(
+                    text = stringResource(R.string.amphora_menu_gamepad_kbm_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textFaint,
+                )
+            }
+        }
+    }
+
+    Hairline()
+
+    QuickControlBlock(stringResource(R.string.amphora_menu_quick_keys)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuickKeyCap("Esc", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ESCAPE) }
+                QuickKeyCap("Tab", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_TAB) }
+                QuickKeyCap("Enter", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER) }
+                QuickKeyCap("F11", Modifier.weight(1f)) { actions.sendShortcutKey(KeyEvent.KEYCODE_F11) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuickKeyCap(
+                    stringResource(R.string.amphora_menu_key_fullscreen),
+                    Modifier.weight(1f),
+                ) {
+                    actions.sendShortcutKey(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON)
                 }
-                InlineControlRow(stringResource(R.string.amphora_menu_gamepad_opacity)) {
-                    Segmented(
-                        options = GamepadOpacity.entries,
-                        selected = ui.gamepadOpacity,
-                        onSelect = actions::setGamepadOpacity,
-                        label = { it.label },
-                    )
+                QuickKeyCap("Alt+Tab", Modifier.weight(1f)) {
+                    actions.sendShortcutKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_ALT_ON)
                 }
             }
         }
     }
+
+    AmphoraButton(
+        stringResource(R.string.amphora_btn_keyboard),
+        onClick = actions::keyboard,
+        icon = OverlayIcons.Keyboard,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 private fun overlayModeLabel(context: Context, mode: VirtualOverlayMode): String = context.getString(

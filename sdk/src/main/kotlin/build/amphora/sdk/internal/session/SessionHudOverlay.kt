@@ -106,12 +106,10 @@ internal fun SessionHudLayer(
             TrackpadCursorIndicator(cursor = cursor, transform = transform)
         }
 
-        if (radialMenu != null && !ui.menuOpen) {
-            RadialMenuWheelOverlay(
-                state = radialMenu,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
+        RadialMenuWheelOverlay(
+            state = radialMenu.takeIf { !ui.menuOpen },
+            modifier = Modifier.fillMaxSize(),
+        )
 
         Box(
             Modifier
