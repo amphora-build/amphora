@@ -1,6 +1,7 @@
 package build.amphora.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +32,18 @@ class GameCoverTest {
         val arts = (1..64).map { CoverArt.from("game-$it") }
         assertTrue(arts.map { it.from }.toSet().size > 4)
         assertTrue(arts.map { it.pattern }.toSet().size == 4)
+    }
+
+    @Test
+    fun `only artwork of the other orientation is letterboxed`() {
+        // Steam header (460x215) in the 3:4 library sleeve: shown whole over a blurred fill.
+        assertTrue(crossesOrientation(460f / 215f, 3f / 4f))
+        // The same header in a 4:3 store card keeps the full-bleed crop.
+        assertFalse(crossesOrientation(460f / 215f, 4f / 3f))
+        // A portrait poster in a portrait sleeve crops as before.
+        assertFalse(crossesOrientation(600f / 900f, 3f / 4f))
+        // Near-square art is never letterboxed.
+        assertFalse(crossesOrientation(1.05f, 3f / 4f))
+        assertFalse(crossesOrientation(0f, 3f / 4f))
     }
 }

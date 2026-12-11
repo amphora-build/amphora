@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.AmphoraColors
+import build.amphora.ui.theme.overlineCase
 
 /** The meaning of a status color, so call sites say what they mean, not which hue. */
 public enum class Tone {
@@ -98,7 +99,7 @@ public fun StatusPill(label: String, tone: Tone, modifier: Modifier = Modifier, 
     ) {
         StatusDot(tone = tone, pulse = pulse, size = 6.dp)
         Spacer(Modifier.width(2.dp))
-        Text(label.uppercase(), style = Amphora.type.overline, color = fg)
+        Text(label.overlineCase(), style = Amphora.type.overline, color = fg)
     }
 }
 

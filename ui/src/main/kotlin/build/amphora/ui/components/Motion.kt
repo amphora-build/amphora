@@ -5,15 +5,19 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 /**
  * The system animator duration scale (Developer options, or "Remove animations"
@@ -34,6 +38,8 @@ public fun scaledMs(ms: Int, scale: Float): Long = (ms * scale).toLong().coerceA
 /**
  * Tactile card click with subtle press-down scale and no Material ripple, respecting the system
  * animator scale. Used by game and catalog cards so press physics stay uniform across screens.
+ * Keyboard / gamepad focus lifts the card slightly and traces an accent ring around [focusShape]
+ * (outset from the artwork, so it never hides the cover); null uses `MaterialTheme.shapes.large`.
  */
 public fun Modifier.pressScale(
     onClick: () -> Unit,
@@ -41,14 +47,22 @@ public fun Modifier.pressScale(
     pressedScale: Float = 0.98f,
     onClickLabel: String? = null,
     role: Role? = null,
+    focusShape: Shape? = null,
 ): Modifier = composed {
     val animatorScale = rememberAnimatorScale()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val target = if (pressed && enabled && animatorScale > 0f) pressedScale else 1f
+    val focused by interaction.collectIsFocusedAsState()
+    val motion = enabled && animatorScale > 0f
+    val target =
+        when {
+            pressed && motion -> pressedScale
+            focused && motion -> FOCUS_LIFT
+            else -> 1f
+        }
     val scale by animateFloatAsState(
         targetValue = target,
-        animationSpec = tween(scaledMs(90, animatorScale).toInt()),
+        animationSpec = tween(scaledMs(if (pressed) 90 else 160, animatorScale).toInt()),
         label = "pressScale",
     )
     this
@@ -56,6 +70,7 @@ public fun Modifier.pressScale(
             scaleX = scale
             scaleY = scale
         }
+        .focusRing(interaction, focusShape ?: MaterialTheme.shapes.large, outset = 3.dp)
         .clickable(
             interactionSource = interaction,
             indication = null,
@@ -65,3 +80,5 @@ public fun Modifier.pressScale(
             onClick = onClick,
         )
 }
+
+private const val FOCUS_LIFT = 1.03f

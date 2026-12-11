@@ -122,13 +122,7 @@ public fun AmphoraSideSheet(
                 modifier = Modifier
                     .windowInsetsPadding(sheetInsets)
                     .padding(
-                        horizontal = if (width !=
-                            null
-                        ) {
-                            16.dp
-                        } else {
-                            12.dp
-                        },
+                        horizontal = if (width != null) 16.dp else 12.dp,
                         vertical = if (width != null) 16.dp else 10.dp,
                     )
                     .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())

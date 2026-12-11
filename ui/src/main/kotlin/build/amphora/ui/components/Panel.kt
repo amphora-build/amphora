@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -31,10 +35,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.overlineCase
 
 /**
  * A surface separated from the canvas by a hairline, not a shadow. Content is
@@ -56,7 +62,7 @@ public fun Panel(
             .clip(shape)
             .background(color)
             .border(BorderStroke(1.dp, border), shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.focusableClick(shape, onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,
     )
@@ -79,12 +85,12 @@ public fun SectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = if (compact) 4.dp else 6.dp)
-            .heightIn(min = if (compact) 34.dp else 48.dp),
+            .heightIn(min = if (compact) 32.dp else 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             if (tag != null && !tag.equals(title, ignoreCase = true)) {
-                Text(tag.uppercase(), style = Amphora.type.overline, color = colors.textFaint)
+                Text(tag.overlineCase(), style = Amphora.type.overline, color = colors.textFaint)
                 Spacer(Modifier.height(2.dp))
             }
             Text(
@@ -119,7 +125,15 @@ public fun ListRow(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick !=
+                    null
+                ) {
+                    Modifier.focusableClick(MaterialTheme.shapes.medium, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 9.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -196,4 +210,28 @@ public fun Hairline(modifier: Modifier = Modifier) {
             .height(1.dp)
             .background(Amphora.colors.hairline),
     )
+}
+
+/**
+ * A clickable surface with Amphora's press ripple and keyboard / gamepad focus ring traced
+ * around [shape]. The building block for every tappable panel, row and tile.
+ */
+public fun Modifier.focusableClick(
+    shape: Shape,
+    enabled: Boolean = true,
+    role: Role? = Role.Button,
+    onClickLabel: String? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    this
+        .focusRing(interaction, shape)
+        .clickable(
+            interactionSource = interaction,
+            indication = ripple(),
+            enabled = enabled,
+            role = role,
+            onClickLabel = onClickLabel,
+            onClick = onClick,
+        )
 }

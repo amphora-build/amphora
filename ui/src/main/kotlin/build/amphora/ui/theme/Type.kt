@@ -104,3 +104,18 @@ internal val CompactAmphoraTypography: Typography =
             bodySmall = bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
         )
     }
+
+private val CjkScripts =
+    setOf(
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.HANGUL,
+    )
+
+/**
+ * Casing for overline labels: a Latin-only label is uppercased ("RUN PROFILE"); one that contains
+ * CJK keeps its own casing, so embedded product names read "常用 Windows 运行库", not "WINDOWS".
+ */
+public fun String.overlineCase(): String =
+    if (any { Character.UnicodeScript.of(it.code) in CjkScripts }) this else uppercase()

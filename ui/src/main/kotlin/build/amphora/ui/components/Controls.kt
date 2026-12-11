@@ -10,14 +10,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -55,12 +56,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.MonoFamily
+import build.amphora.ui.theme.overlineCase
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -117,6 +120,7 @@ public fun <T> Segmented(
     label: (T) -> String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    stretch: Boolean = false,
 ) {
     val colors = Amphora.colors
     val view = LocalView.current
@@ -167,7 +171,10 @@ public fun <T> Segmented(
                     .border(1.dp, colors.accent.copy(alpha = 0.45f), itemShape),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            modifier = if (stretch) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             options.forEachIndexed { index, option ->
                 val isSelected = option == selected
                 val fg by animateColorAsState(
@@ -183,9 +190,10 @@ public fun <T> Segmented(
                     style = MaterialTheme.typography.labelMedium,
                     color = fg,
                     maxLines = 1,
+                    textAlign = if (stretch) TextAlign.Center else null,
                     modifier =
                     Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f, fill = stretch)
                         .onGloballyPositioned { coords ->
                             bounds[index] = SegmentBounds(
                                 x = coords.positionInParent().x,
@@ -194,7 +202,7 @@ public fun <T> Segmented(
                             )
                         }
                         .clip(itemShape)
-                        .clickable(enabled = enabled, role = Role.RadioButton) {
+                        .focusableClick(itemShape, enabled = enabled, role = Role.RadioButton) {
                             if (option != selected) {
                                 AmphoraHaptics.tick(view)
                                 onSelect(option)
@@ -239,7 +247,7 @@ public fun Chip(
             .clip(shape)
             .background(bg)
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.hairlineStrong, shape)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .focusableClick(shape, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(start = if (icon != null) 10.dp else 13.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -259,15 +267,17 @@ public fun AmphoraSwitch(
 ) {
     val colors = Amphora.colors
     val view = LocalView.current
+    val interaction = remember { MutableInteractionSource() }
     Switch(
         checked = checked,
+        interactionSource = interaction,
         onCheckedChange = onCheckedChange?.let { cb ->
             { next ->
                 AmphoraHaptics.tick(view)
                 cb(next)
             }
         },
-        modifier = modifier,
+        modifier = modifier.focusRing(interaction, RoundedCornerShape(50), outset = 2.dp),
         enabled = enabled,
         colors =
         SwitchDefaults.colors(
@@ -286,7 +296,7 @@ public fun AmphoraSwitch(
 }
 
 /** Soft alpha fade at scrollable top/bottom edges so clipped content never looks harshly chopped. */
-public fun Modifier.verticalScrollEdgeFade(scroll: ScrollState, fadeHeight: Dp = 18.dp): Modifier = this
+public fun Modifier.verticalScrollEdgeFade(scroll: ScrollableState, fadeHeight: Dp = 18.dp): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -321,5 +331,5 @@ public fun Modifier.verticalScrollEdgeFade(scroll: ScrollState, fadeHeight: Dp =
 /** Overline-styled label for groups inside a panel. */
 @Composable
 public fun SectionLabel(text: String, modifier: Modifier = Modifier, color: Color = Amphora.colors.textFaint) {
-    Text(text.uppercase(), style = Amphora.type.overline, color = color, modifier = modifier)
+    Text(text.overlineCase(), style = Amphora.type.overline, color = color, modifier = modifier)
 }

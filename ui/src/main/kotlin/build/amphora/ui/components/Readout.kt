@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,10 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
 
-/** A labelled instrument value: "DOWNLOADED / 92.4 MiB". */
+/** A labelled instrument value: "Downloaded / 92.4 MiB". */
 @Composable
 public fun Readout(
     label: String,
@@ -38,7 +40,7 @@ public fun Readout(
 ) {
     val colors = Amphora.colors
     Column(modifier) {
-        Text(label.uppercase(), style = Amphora.type.overline, color = colors.textFaint, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textMuted, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 value,
@@ -62,7 +64,9 @@ public fun Readout(
 
 /**
  * Key on the left, value on the right. Values are mono and selectable: paths,
- * hashes and versions are things people copy into bug reports.
+ * hashes and versions are things people copy into bug reports. With [labelWidth] the keys form a
+ * fixed column and values start right beside them, for wide panels where a right-aligned value
+ * would sit a whole screen away from its key.
  */
 @Composable
 public fun KeyValueRow(
@@ -71,6 +75,7 @@ public fun KeyValueRow(
     modifier: Modifier = Modifier,
     valueTone: Tone? = null,
     mono: Boolean = true,
+    labelWidth: Dp? = null,
 ) {
     val colors = Amphora.colors
     Row(
@@ -82,14 +87,14 @@ public fun KeyValueRow(
             key,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textMuted,
-            modifier = Modifier.widthIn(max = 112.dp),
+            modifier = if (labelWidth != null) Modifier.width(labelWidth) else Modifier.widthIn(max = 112.dp),
         )
         SelectionContainer(Modifier.weight(1f)) {
             Text(
                 value,
                 style = if (mono) Amphora.type.mono else MaterialTheme.typography.bodyMedium,
                 color = if (valueTone != null) colors.of(valueTone) else colors.text,
-                textAlign = TextAlign.End,
+                textAlign = if (labelWidth != null) TextAlign.Start else TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -118,7 +123,10 @@ public fun IconTile(
     }
 }
 
-/** A recessed well for monospaced text: commands, log tails, environment. */
+/**
+ * A recessed well for monospaced text: commands, log tails, environment. Lines are clipped to one
+ * row each unless [wrap] is set (paths and argv that must be read whole).
+ */
 @Composable
 public fun CodeWell(
     lines: List<String>,
@@ -126,6 +134,7 @@ public fun CodeWell(
     maxLines: Int = Int.MAX_VALUE,
     placeholder: String = "",
     colorize: Boolean = true,
+    wrap: Boolean = false,
 ) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.small
@@ -149,7 +158,7 @@ public fun CodeWell(
                         line,
                         style = Amphora.type.monoSmall,
                         color = if (colorize) lineColor(line) else calmLineColor(line),
-                        maxLines = 1,
+                        maxLines = if (wrap) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -195,10 +204,10 @@ public fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconTile(icon, tint = colors.textFaint)
-        Spacer(Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, color = colors.text, textAlign = TextAlign.Center)
         if (detail != null) {
-            Spacer(Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
@@ -207,7 +216,7 @@ public fun EmptyState(
             )
         }
         if (action != null) {
-            Spacer(Modifier.padding(top = 14.dp))
+            Spacer(Modifier.height(14.dp))
             action()
         }
     }

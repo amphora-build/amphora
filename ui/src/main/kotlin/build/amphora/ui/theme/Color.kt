@@ -40,7 +40,7 @@ internal val DarkAmphoraColors =
     AmphoraColors(
         canvas = Color(0xFF0B0C0E),
         surface = Color(0xFF131518),
-        surfaceRaised = Color(0xFF1B1E22),
+        surfaceRaised = Color(0xFF1B1E23),
         surfaceSunken = Color(0xFF0E1012),
         hairline = Color(0x17FFFFFF),
         hairlineStrong = Color(0x26FFFFFF),

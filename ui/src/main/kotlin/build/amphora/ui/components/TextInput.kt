@@ -161,6 +161,7 @@ public fun TextInput(
  * Uses [BasicTextField] as the outer container with a full-height [decorationBox] so every pixel
  * triggers focus/IME reliably, automatically clears focus when the keyboard closes or on submit,
  * and uses [ImeAction.Done] for consistent soft-keyboard visibility across third-party IMEs.
+ * D-pad focus alone never pops the soft keyboard; a tap does.
  */
 @Composable
 public fun SearchField(
@@ -196,7 +197,9 @@ public fun SearchField(
         singleLine = true,
         textStyle = style,
         cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        // Gamepad / keyboard traversal can land on a search field (and the window restores focus
+        // to the first focusable in non-touch mode): highlight it, but open the IME only on a tap.
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = false),
         keyboardActions = KeyboardActions(
             onDone = {
                 focusManager.clearFocus()

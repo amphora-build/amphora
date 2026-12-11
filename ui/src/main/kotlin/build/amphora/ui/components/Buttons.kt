@@ -170,6 +170,7 @@ public fun IconAction(
 ) {
     val colors = build.amphora.ui.theme.Amphora.colors
     val shape = MaterialTheme.shapes.medium
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Box(
@@ -181,7 +182,10 @@ public fun IconAction(
                 indication = ripple(bounded = false, radius = 22.dp),
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    AmphoraHaptics.tick(view)
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {

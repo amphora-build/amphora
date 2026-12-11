@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,21 +21,27 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.MonoFamily
+import build.amphora.ui.theme.overlineCase
 import kotlin.random.Random
 
 /** Matte two-stop palette for a game cover and its atmospheric surfaces. */
@@ -49,7 +56,8 @@ public fun defaultCoverPalette(seed: String): CoverPalette {
 
 /**
  * Collector-grade 3:4 game cover:
- * - Displays a local [cover] image full-bleed when supplied.
+ * - Displays a [cover] image full-bleed when supplied; artwork of the other orientation (a
+ *   landscape store header in a portrait sleeve) is shown whole over a blurred fill of itself.
  * - Otherwise renders a matte gradient (harmonized from [palette] or [seed]) with a
  *   quiet architectural pattern, an enlarged frosted PE [icon] medallion (or monogram),
  *   a 1dp top specular edge, and a 40% bottom vignette.
@@ -81,13 +89,59 @@ public fun GameCover(
             .then(if (bordered) Modifier.border(1.dp, colors.hairline, shape) else Modifier),
     ) {
         if (cover != null) {
-            Image(
-                bitmap = cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val imageRatio = cover.width.toFloat() / cover.height.coerceAtLeast(1)
+            if (crossesOrientation(imageRatio, aspectRatio)) {
+                // A landscape store header in a portrait sleeve (or the reverse): cropping would
+                // keep a sliver of the middle, so show it whole over a blurred, dimmed fill of itself,
+                // its long edges feathered so the art melts into the fill instead of letterboxing.
+                val landscapeArt = imageRatio > aspectRatio
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier.fillMaxSize().blur(40.dp),
+                )
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier =
+                    Modifier
+                        .align(Alignment.Center)
+                        .then(
+                            if (landscapeArt) {
+                                Modifier.fillMaxWidth().aspectRatio(imageRatio)
+                            } else {
+                                Modifier.fillMaxHeight().aspectRatio(imageRatio, matchHeightConstraintsFirst = true)
+                            },
+                        )
+                        .featherEdges(vertical = landscapeArt),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = 0.32f),
+                                ),
+                            ),
+                        ),
+                )
+            } else {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -161,13 +215,43 @@ public fun GameCover(
         )
         if (label != null) {
             Text(
-                label.uppercase(),
+                label.overlineCase(),
                 style = Amphora.type.overline,
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
             )
         }
     }
+}
+
+/** True when artwork of [imageRatio] (w/h) sits in a frame of the other orientation and would crop badly. */
+
+/** Fades the two long edges of [vertical] (top/bottom) or horizontal art to transparent. */
+private fun Modifier.featherEdges(vertical: Boolean, fraction: Float = 0.24f): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            // Eased ramp (0 → 25% → 70% → 100%) so the art's edge row never reads as a seam.
+            val stops = arrayOf(
+                0.0f to Color.Transparent,
+                fraction * 0.35f to Color.Black.copy(alpha = 0.25f),
+                fraction * 0.7f to Color.Black.copy(alpha = 0.7f),
+                fraction to Color.Black,
+                1f - fraction to Color.Black,
+                1f - fraction * 0.7f to Color.Black.copy(alpha = 0.7f),
+                1f - fraction * 0.35f to Color.Black.copy(alpha = 0.25f),
+                1.0f to Color.Transparent,
+            )
+            drawRect(
+                brush = if (vertical) Brush.verticalGradient(*stops) else Brush.horizontalGradient(*stops),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+internal fun crossesOrientation(imageRatio: Float, frameRatio: Float): Boolean {
+    if (imageRatio <= 0f || frameRatio <= 0f) return false
+    val mismatch = maxOf(imageRatio / frameRatio, frameRatio / imageRatio)
+    return (imageRatio > 1f) != (frameRatio > 1f) && mismatch > 1.5f
 }
 
 /** First letters of the first two words, or the first character of CJK titles. */
@@ -222,35 +306,54 @@ internal data class CoverArt(val from: Color, val to: Color, val line: Color, va
 }
 
 /**
- * Clean, stripe-free atmospheric wash derived from a game's cover palette,
- * sitting quietly behind the Hero stage.
+ * Atmospheric wash behind the Hero stage. With real [art] it is the cover itself, heavily blurred
+ * and veiled toward the text side; otherwise a stripe-free glow from the cover palette that
+ * reaches the middle of the stage instead of pooling behind the cover.
  */
 @Composable
-public fun GameCoverBackdrop(seed: String, modifier: Modifier = Modifier, palette: CoverPalette? = null) {
+public fun GameCoverBackdrop(
+    seed: String,
+    modifier: Modifier = Modifier,
+    palette: CoverPalette? = null,
+    art: ImageBitmap? = null,
+) {
     val colors = Amphora.colors
     val resolved = remember(seed, palette) { palette ?: defaultCoverPalette(seed) }
-    Canvas(modifier) {
-        drawRect(colors.surface)
-        drawRect(
-            Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to resolved.from.copy(alpha = 0.14f),
-                    0.48f to resolved.to.copy(alpha = 0.08f),
-                    1.0f to Color.Transparent,
+    Box(modifier) {
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(colors.surface)
+            drawRect(
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to resolved.from.copy(alpha = 0.18f),
+                        0.5f to resolved.to.copy(alpha = 0.08f),
+                        1.0f to Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.30f, size.height * 0.45f),
+                    radius = size.maxDimension * 0.75f,
                 ),
-                center = Offset(size.width * 0.16f, size.height * 0.25f),
-                radius = size.maxDimension * 0.95f,
-            ),
-        )
-        drawRect(
-            Brush.horizontalGradient(
-                colorStops = arrayOf(
-                    0.0f to resolved.from.copy(alpha = 0.08f),
-                    0.55f to Color.Transparent,
-                    1.0f to Color.Transparent,
+            )
+        }
+        if (art != null) {
+            Image(
+                art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.42f,
+                modifier = Modifier.matchParentSize().blur(36.dp),
+            )
+        }
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(
+                Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.surface.copy(alpha = if (art != null) 0.35f else 0f),
+                        0.45f to colors.surface.copy(alpha = if (art != null) 0.62f else 0f),
+                        1.0f to colors.surface.copy(alpha = if (art != null) 0.88f else 0.25f),
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 }
 
