@@ -67,7 +67,7 @@ import kotlin.math.hypot
 @Composable
 internal fun VirtualGamepadOverlay(
     scaleFactor: Float = 1.0f,
-    surfaceAlpha: Float = 0.55f,
+    surfaceAlpha: Float = GamepadOpacity.Balanced.surfaceAlpha,
     onUpdate: (
         buttons: Int,
         lx: Int,
@@ -81,7 +81,7 @@ internal fun VirtualGamepadOverlay(
     ) -> Unit,
 ) {
     val pad = remember(onUpdate) { VirtualPadState(onUpdate) }
-    val palette = rememberOverlayPalette((surfaceAlpha + PAD_SURFACE_BOOST).coerceAtMost(0.85f))
+    val palette = rememberOverlayPalette(surfaceAlpha)
     DisposableEffect(pad) {
         onDispose { pad.reset() }
     }
@@ -746,7 +746,6 @@ private fun VirtualDpad(
     }
 }
 
-private const val PAD_SURFACE_BOOST = 0.14f
 private val GLYPH_SHADOW = Color.Black.copy(alpha = 0.55f)
 private const val PAD_SIDE_DP = 20f
 private const val PAD_TOP_DP = 14f

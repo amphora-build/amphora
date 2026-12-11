@@ -64,18 +64,18 @@ internal data class OverlayPalette(
             return OverlayPalette(
                 fillTop = colors.surfaceRaised.copy(alpha = (a + 0.06f).coerceAtMost(0.92f)),
                 fillBottom = colors.surfaceSunken.copy(alpha = (a + 0.16f).coerceAtMost(0.95f)),
-                rimTop = colors.text.copy(alpha = (0.06f + a * 0.26f).coerceIn(0.12f, 0.28f)),
+                rimTop = colors.text.copy(alpha = (0.10f + a * 0.26f).coerceIn(0.16f, 0.30f)),
                 rimBottom = colors.text.copy(alpha = (a * 0.09f).coerceIn(0.03f, 0.08f)),
-                shade = colors.canvas.copy(alpha = (0.18f + a * 0.30f).coerceIn(0.22f, 0.42f)),
+                shade = colors.canvas.copy(alpha = (0.26f + a * 0.30f).coerceIn(0.32f, 0.50f)),
                 tick = colors.text.copy(alpha = (a * 0.34f).coerceIn(0.10f, 0.26f)),
-                label = colors.text.copy(alpha = (a + 0.36f).coerceIn(0.66f, 0.96f)),
-                labelMuted = colors.textMuted.copy(alpha = (a + 0.30f).coerceIn(0.55f, 0.90f)),
+                label = colors.text.copy(alpha = (a + 0.44f).coerceIn(0.82f, 0.98f)),
+                labelMuted = colors.textMuted.copy(alpha = (a + 0.38f).coerceIn(0.70f, 0.94f)),
                 badgeText = colors.text.copy(alpha = (a + 0.12f).coerceIn(0.50f, 0.78f)),
                 badgeFill = colors.canvas.copy(alpha = (0.14f + a * 0.24f).coerceIn(0.18f, 0.36f)),
                 badgeRim = colors.text.copy(alpha = (a * 0.26f).coerceIn(0.08f, 0.20f)),
                 accent = colors.accent,
                 onAccent = colors.onAccent,
-                textShadow = colors.canvas.copy(alpha = 0.72f),
+                textShadow = colors.canvas.copy(alpha = 0.88f),
             )
         }
     }

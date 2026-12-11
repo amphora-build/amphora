@@ -113,9 +113,9 @@ internal enum class GamepadScale(val factor: Float) {
 
 /** On-screen virtual gamepad surface opacity preset. */
 internal enum class GamepadOpacity(val surfaceAlpha: Float, val label: String) {
-    Subtle(0.35f, "35%"),
-    Balanced(0.55f, "55%"),
-    Bold(0.75f, "75%"),
+    Subtle(0.55f, "55%"),
+    Balanced(0.75f, "75%"),
+    Bold(0.85f, "85%"),
 }
 
 internal data class SessionUi(
