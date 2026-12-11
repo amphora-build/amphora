@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -14,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.shell.AmphoraAppUi
+import build.amphora.shell.ControllerInput
 import build.amphora.ui.theme.AmphoraTheme
 
 class MainActivity : ComponentActivity() {
@@ -32,6 +36,12 @@ class MainActivity : ComponentActivity() {
         val graph = (application as AmphoraApp).graph
         graph.startPlugins()
         handleExternalLaunch(intent, graph, hasSavedState = savedInstanceState != null)
+        // Controller shortcuts are read at the window, ahead of Compose focus routing.
+        val callback = window.callback
+        window.callback = object : Window.Callback by callback {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+                ControllerInput.onKey(event) || callback.dispatchKeyEvent(event)
+        }
         setContent {
             CompositionLocalProvider(LocalAppGraph provides graph) {
                 AmphoraTheme { AmphoraAppUi() }
@@ -57,6 +67,11 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(ExternalLaunch.EXTRA_EXE_PATH)
         intent.removeExtra(ExternalLaunch.EXTRA_EXE_PATH_ALT)
         ExternalLaunch.dispatch(request, graph, hostContext = this)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        ControllerInput.onTouch()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -51,18 +52,22 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -134,6 +139,7 @@ import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.of
 import build.amphora.ui.theme.Amphora
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any, val root: Any) {
@@ -180,6 +186,7 @@ fun AmphoraAppUi() {
     var lastTab by rememberSaveable { mutableStateOf(Tab.Library) }
     LaunchedEffect(current) { if (current != null) lastTab = current }
     val selected = current ?: lastTab
+    val selectedTab = rememberUpdatedState(selected)
     val visibleTabs = Tab.entries
     // Re-selecting the current tab returns to its root, as on every platform tab bar.
     val onTab: (Tab) -> Unit = { tab ->
@@ -205,84 +212,123 @@ fun AmphoraAppUi() {
     }
     var floodProgress by remember { mutableFloatStateOf(0f) }
     val focusManager = LocalFocusManager.current
+    val controllerActive by ControllerInput.active.collectAsStateWithLifecycle()
+    val searchRequests = remember { MutableSharedFlow<Unit>(replay = 1) }
+    val currentOnTab = rememberUpdatedState(onTab)
+    val tabFocus = remember { Tab.entries.associateWith { FocusRequester() } }
+    LaunchedEffect(nav) {
+        ControllerInput.shortcuts.collect { shortcut ->
+            val index = visibleTabs.indexOf(selectedTab.value)
+
+            // Focus follows the switch onto the new tab's rail item, as on a console: leaving it on
+            // the old item would contradict the selection.
+            fun switchTo(tab: Tab) {
+                currentOnTab.value(tab)
+                runCatching { tabFocus.getValue(tab).requestFocus() }
+            }
+            when (shortcut) {
+                ShellShortcut.PrevTab -> switchTo(visibleTabs[(index - 1 + visibleTabs.size) % visibleTabs.size])
+                ShellShortcut.NextTab -> switchTo(visibleTabs[(index + 1) % visibleTabs.size])
+                ShellShortcut.Search -> {
+                    if (selectedTab.value != Tab.Library) nav.openTab(Tab.Library)
+                    searchRequests.tryEmit(Unit)
+                }
+            }
+        }
+    }
     Backdrop(
         Modifier
             .fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 600.dp
-            val system = WindowInsets.safeDrawing.asPaddingValues()
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val s = launchSinkScale(floodProgress)
-                        scaleX = s
-                        scaleY = s
-                    },
-            ) {
-                if (wide) {
-                    Row(
-                        Modifier.fillMaxSize().windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                        ),
-                    ) {
-                        Rail(visibleTabs, selected, onTab)
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            ScreenInsets(
-                                PaddingValues(
-                                    top = system.calculateTopPadding(),
-                                    bottom = system.calculateBottomPadding(),
-                                ),
-                            ) {
-                                AppNavHost(nav = nav)
-                            }
-                            // Toasts sit in the bottom-right corner, as on a console, clear of the
-                            // centered content they would otherwise cover.
-                            messages(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 24.dp)
-                                    .windowInsetsPadding(
-                                        WindowInsets.safeDrawing
-                                            .union(WindowInsets.mandatorySystemGestures)
-                                            .only(WindowInsetsSides.Bottom),
+        CompositionLocalProvider(LocalSearchRequests provides searchRequests) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = maxWidth >= 600.dp
+                val system = WindowInsets.safeDrawing.asPaddingValues()
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = launchSinkScale(floodProgress)
+                            scaleX = s
+                            scaleY = s
+                        },
+                ) {
+                    if (wide) {
+                        val showHints = controllerActive && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+                        Row(
+                            Modifier.fillMaxSize().windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                            ),
+                        ) {
+                            Rail(visibleTabs, selected, tabFocus, onTab)
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    ScreenInsets(
+                                        PaddingValues(
+                                            top = system.calculateTopPadding(),
+                                            bottom = if (showHints) 0.dp else system.calculateBottomPadding(),
+                                        ),
+                                    ) {
+                                        AppNavHost(nav = nav)
+                                    }
+                                    // Toasts sit in the bottom-right corner, as on a console, clear of the
+                                    // centered content they would otherwise cover.
+                                    messages(
+                                        Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(end = 24.dp)
+                                            .then(
+                                                if (showHints) {
+                                                    Modifier
+                                                } else {
+                                                    Modifier.windowInsetsPadding(
+                                                        WindowInsets.safeDrawing
+                                                            .union(WindowInsets.mandatorySystemGestures)
+                                                            .only(WindowInsetsSides.Bottom),
+                                                    )
+                                                },
+                                            )
+                                            .padding(bottom = 24.dp),
                                     )
-                                    .padding(bottom = 24.dp),
-                            )
-                        }
-                    }
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            // The bottom bar takes the navigation bar inset.
-                            ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
-                                AppNavHost(nav = nav)
+                                }
+                                ControllerHints(
+                                    visible = showHints,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
-                            messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
                         }
-                        BottomBar(visibleTabs, selected, onTab)
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                // The bottom bar takes the navigation bar inset.
+                                ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
+                                    AppNavHost(nav = nav)
+                                }
+                                messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+                            }
+                            BottomBar(visibleTabs, selected, onTab)
+                        }
                     }
                 }
-            }
-            LaunchRevealOverlay(onProgress = { floodProgress = it })
-            val pendingCloudConflict by graph.launcher.pendingCloudConflict.collectAsStateWithLifecycle()
-            pendingCloudConflict?.let { conflict ->
-                CloudSyncConflictDialog(conflict = conflict)
-            }
-            val pendingExternalAdd by graph.pendingExternalAdd.collectAsStateWithLifecycle()
-            pendingExternalAdd?.let { pending ->
-                val hostContext = LocalContext.current
-                ConfirmDialog(
-                    overline = stringResource(R.string.external_add_confirm_overline),
-                    title = stringResource(R.string.external_add_confirm_title, pending.displayName),
-                    message = stringResource(R.string.external_add_confirm_body, pending.displayPath),
-                    confirmLabel = stringResource(R.string.btn_add_and_launch),
-                    filterTouchesWhenObscured = true,
-                    onConfirm = { ExternalLaunch.confirmAndLaunch(pending, graph, hostContext) },
-                    onDismiss = graph::clearExternalAddConfirmation,
-                )
+                LaunchRevealOverlay(onProgress = { floodProgress = it })
+                val pendingCloudConflict by graph.launcher.pendingCloudConflict.collectAsStateWithLifecycle()
+                pendingCloudConflict?.let { conflict ->
+                    CloudSyncConflictDialog(conflict = conflict)
+                }
+                val pendingExternalAdd by graph.pendingExternalAdd.collectAsStateWithLifecycle()
+                pendingExternalAdd?.let { pending ->
+                    val hostContext = LocalContext.current
+                    ConfirmDialog(
+                        overline = stringResource(R.string.external_add_confirm_overline),
+                        title = stringResource(R.string.external_add_confirm_title, pending.displayName),
+                        message = stringResource(R.string.external_add_confirm_body, pending.displayPath),
+                        confirmLabel = stringResource(R.string.btn_add_and_launch),
+                        filterTouchesWhenObscured = true,
+                        onConfirm = { ExternalLaunch.confirmAndLaunch(pending, graph, hostContext) },
+                        onDismiss = graph::clearExternalAddConfirmation,
+                    )
+                }
             }
         }
     }
@@ -376,7 +422,7 @@ private fun AppNavHost(nav: NavHostController) {
 }
 
 @Composable
-private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
+private fun Rail(tabs: List<Tab>, selected: Tab, focus: Map<Tab, FocusRequester>, onSelect: (Tab) -> Unit) {
     val colors = Amphora.colors
     val view = LocalView.current
     val density = LocalDensity.current
@@ -426,9 +472,9 @@ private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
                     RailItem(
                         tab = tab,
                         selected = tab == selected,
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            itemTops[tab] = coords.positionInParent().y
-                        },
+                        modifier = Modifier
+                            .focusRequester(focus.getValue(tab))
+                            .onGloballyPositioned { coords -> itemTops[tab] = coords.positionInParent().y },
                     ) {
                         if (tab != selected) AmphoraHaptics.tick(view)
                         onSelect(tab)

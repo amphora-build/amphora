@@ -788,4 +788,8 @@
     <string name="pill_checking">Checking</string>
     <string name="plugins_store_more">Store options</string>
     <string name="library_spotlight_just_ended">Just ended · %1$s this time</string>
+    <string name="hint_switch_tab">Switch tab</string>
+    <string name="hint_select">Select</string>
+    <string name="hint_back">Back</string>
+    <string name="hint_search">Search</string>
 </resources>

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -33,18 +34,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +73,8 @@ import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
+import build.amphora.shell.ContentMaxWidth
+import build.amphora.shell.LocalSearchRequests
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
 import build.amphora.shell.gridItems
@@ -93,6 +100,15 @@ import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
 
 private val QUICK_START_TOOLS = listOf(BuiltinTool.Minesweeper, BuiltinTool.Console)
+
+/** Screen top padding + the header row + list spacing: where the spotlight stage starts. */
+private val STAGE_HEADER_BAND = 92.dp
+
+/** Phones put search on a second header row. */
+private val STAGE_HEADER_BAND_COMPACT = 116.dp
+
+/** How far the stage art runs on under the Recent shelf before it has melted into the canvas. */
+private val STAGE_BLEED = 120.dp
 
 /** Below this many games a title filter is noise; the grid fits on a screen or two. */
 private const val SEARCH_MIN_GAMES = 6
@@ -177,26 +193,30 @@ fun LibraryScreen(
 
     val hero = ui.hero?.takeIf { !ui.searching }
     val heroArtwork = hero?.let { rememberGameArtwork(it, sourceOf(it.id)?.cover) }
-    val ambientColor = remember(hero?.id, heroArtwork?.palette) {
-        hero?.let { (heroArtwork?.palette ?: defaultCoverPalette(it.id)).from }
+    val density = LocalDensity.current
+    // How far the list has carried the stage up: the header and spotlight are the first two items.
+    val stageScrollPx by remember(listState, density) {
+        derivedStateOf {
+            when (listState.firstVisibleItemIndex) {
+                0 -> listState.firstVisibleItemScrollOffset.toFloat()
+                1 -> with(density) { STAGE_HEADER_BAND.toPx() } + listState.firstVisibleItemScrollOffset
+                else -> Float.MAX_VALUE
+            }
+        }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // Static 6% top ambient light tinted from the Hero game's harmonized palette.
-        if (ambientColor != null) {
-            Canvas(Modifier.fillMaxWidth().height(340.dp)) {
-                drawRect(
-                    Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to ambientColor.copy(alpha = 0.07f),
-                            0.55f to ambientColor.copy(alpha = 0.03f),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.28f, 0f),
-                        radius = size.maxDimension * 0.85f,
-                    ),
-                )
-            }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gutter = if (maxWidth < 600.dp) 12.dp else 28.dp
+        val stageHeight = spotlightStageHeight(minOf(maxWidth, ContentMaxWidth) - gutter * 2)
+        val headerBand = if (maxWidth < 600.dp) STAGE_HEADER_BAND_COMPACT else STAGE_HEADER_BAND
+        if (hero != null) {
+            SpotlightBackdrop(
+                game = hero,
+                artwork = heroArtwork ?: GameArtwork(),
+                height = headerBand + stageHeight + STAGE_BLEED,
+                headerBand = headerBand,
+                scrollPx = stageScrollPx,
+            )
         }
         Screen(
             title = stringResource(R.string.library_title),
@@ -359,6 +379,7 @@ fun LibraryScreen(
                             onResume = model::resume,
                             justEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id },
                             onOpenLog = onOpenLog,
+                            height = stageHeight,
                         )
                     }
                     val recent = ui.recent
@@ -494,8 +515,20 @@ private fun LibraryHeader(games: List<Game>?, query: String, onQuery: (String) -
                 pluralStringResource(R.plurals.library_subtitle_games_only, games.size, games.size)
             else -> pluralStringResource(R.plurals.library_subtitle_count, games.size, games.size, playTotal(games))
         }
+    val searchFocus = remember { FocusRequester() }
+    val searchRequests = LocalSearchRequests.current
+    LaunchedEffect(searchRequests, showSearch) {
+        if (showSearch) {
+            searchRequests.collect {
+                withFrameNanos {}
+                runCatching { searchFocus.requestFocus() }
+                searchRequests.resetReplayCache()
+            }
+        }
+    }
     val search = @Composable { modifier: Modifier ->
         SearchField(
+            focusRequester = searchFocus,
             query = query,
             onQuery = onQuery,
             placeholder = pluralStringResource(

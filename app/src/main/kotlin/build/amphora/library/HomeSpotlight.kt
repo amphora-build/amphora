@@ -90,47 +90,60 @@ private const val JUST_ENDED_MS = 10 * 60_000L
  */
 internal const val HEADER_RATIO = 920f / 430f
 
+/** Height of the transparent stage the spotlight text sits on (the backdrop runs taller, under the shelf). */
+internal fun spotlightStageHeight(contentWidth: Dp): Dp = if (contentWidth >= 600.dp) {
+    (contentWidth / SPOTLIGHT_RATIO).coerceIn(248.dp, 300.dp)
+} else {
+    // Phones stack: an art band, then the text block rising a little into its fade.
+    contentWidth * COMPACT_ART_FRACTION + COMPACT_TEXT_BLOCK - COMPACT_TEXT_RISE
+}
+
+private const val COMPACT_ART_FRACTION = 0.40f
+private val COMPACT_TEXT_BLOCK = 158.dp
+private val COMPACT_TEXT_RISE = 30.dp
+
 /**
- * The home screen's spotlight: one game as a cinematic band, key art on the right melting left
- * into its own blurred wash, the title, when it was last played and the two actions on the left,
- * and the run profile as a single quiet mono line. Compact screens stack the art above the text.
+ * The home screen's stage, drawn full-bleed behind the header and the top of the list (console
+ * style: the game's art is the canvas, the chrome floats on it). Blurred wash of the art across
+ * the whole width, the art itself sharp on the right (below the header band), feathered left and
+ * down into the page canvas; crossfades when the spotlight changes and drifts up as the list
+ * scrolls ([scrollPx]).
  */
 @Composable
-internal fun SpotlightBanner(
+internal fun SpotlightBackdrop(
     game: Game,
-    sourceLabel: String?,
     artwork: GameArtwork,
-    resolved: ResolvedSettings?,
-    running: Boolean,
-    canLaunch: Boolean,
-    onOpen: () -> Unit,
-    onPlay: (Rect?) -> Unit,
-    onResume: () -> Unit,
+    height: Dp,
+    headerBand: Dp,
+    scrollPx: Float,
     modifier: Modifier = Modifier,
-    justEnded: EndedSession? = null,
-    onOpenLog: (String) -> Unit = {},
 ) {
     val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.large
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.hairlineStrong, shape)
-            .focusableClick(
-                shape,
-                onClickLabel = stringResource(R.string.library_open_game, game.title),
-                onClick = onOpen,
-            ),
+            .height(height)
+            .graphicsLayer {
+                translationY = -scrollPx * 0.5f
+                alpha = (1f - scrollPx / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                // Fade the whole stage out into the page (canvas, glow and grain) instead of
+                // painting a canvas-colored band that would show as a seam over the grain.
+                drawRect(
+                    Brush.verticalGradient(0.0f to Color.Black, 0.52f to Color.Black, 1.0f to Color.Transparent),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
     ) {
         val wide = maxWidth >= 600.dp
-        val artWidth = if (wide) maxWidth * 0.62f else maxWidth
-        val height = if (wide) (maxWidth / SPOTLIGHT_RATIO).coerceIn(224.dp, 284.dp) else maxWidth * 0.40f
+        val artWidth = if (wide) maxWidth * 0.64f else maxWidth
         AnimatedContent(
             targetState = game.id,
-            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
-            label = "spotlight-art",
+            transitionSpec = { fadeIn(tween(360)) togetherWith fadeOut(tween(240)) },
+            label = "spotlight-backdrop",
         ) { id ->
             Box(Modifier.fillMaxWidth().height(height)) {
                 GameCoverBackdrop(
@@ -144,31 +157,63 @@ internal fun SpotlightBanner(
                     artwork = artwork,
                     wide = wide,
                     width = artWidth,
-                    height = height,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                )
-                Box(
-                    Modifier.matchParentSize().background(
-                        if (wide) {
-                            Brush.horizontalGradient(
-                                0.0f to colors.surface.copy(alpha = 0.94f),
-                                0.38f to colors.surface.copy(alpha = 0.74f),
-                                0.62f to Color.Transparent,
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                0.35f to Color.Transparent,
-                                1.0f to colors.surface.copy(alpha = 0.96f),
-                            )
-                        },
-                    ),
+                    height = if (wide) height - ART_TOP_INSET else artWidth * COMPACT_ART_FRACTION,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = if (wide) ART_TOP_INSET else headerBand),
                 )
             }
         }
-        val text = @Composable {
+        // Text side and page edge: the art melts into the canvas rather than ending at a frame.
+        Box(
+            Modifier.matchParentSize().background(
+                if (wide) {
+                    Brush.horizontalGradient(
+                        0.0f to colors.canvas.copy(alpha = 0.92f),
+                        0.34f to colors.canvas.copy(alpha = 0.62f),
+                        0.58f to Color.Transparent,
+                    )
+                } else {
+                    Brush.verticalGradient(0.40f to Color.Transparent, 0.70f to colors.canvas.copy(alpha = 0.50f))
+                },
+            ),
+        )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0.0f to colors.canvas.copy(alpha = 0.55f), 0.14f to Color.Transparent),
+            ),
+        )
+    }
+}
+
+/** The sharp art starts below the header band, so the header never sits on a logo. */
+private val ART_TOP_INSET = 56.dp
+
+/**
+ * The spotlight's text on the stage: status, title, when, the actions and the run profile,
+ * bottom-left over [SpotlightBackdrop]. No frame: the backdrop is the frame.
+ */
+@Composable
+internal fun SpotlightBanner(
+    game: Game,
+    sourceLabel: String?,
+    artwork: GameArtwork,
+    resolved: ResolvedSettings?,
+    running: Boolean,
+    canLaunch: Boolean,
+    onOpen: () -> Unit,
+    onPlay: (Rect?) -> Unit,
+    onResume: () -> Unit,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    justEnded: EndedSession? = null,
+    onOpenLog: (String) -> Unit = {},
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
+        val wide = maxWidth >= 600.dp
+        Box(Modifier.widthIn(max = if (wide) maxWidth * 0.58f else maxWidth).padding(bottom = 8.dp)) {
             SpotlightText(
                 game,
                 sourceLabel,
+                hasArtTitle = artwork.cover != null,
                 resolved,
                 running,
                 canLaunch,
@@ -180,24 +225,10 @@ internal fun SpotlightBanner(
                 onOpenLog,
             )
         }
-        if (wide) {
-            Box(
-                Modifier
-                    .height(height)
-                    .widthIn(max = maxWidth * 0.56f)
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
-                contentAlignment = Alignment.BottomStart,
-            ) { text() }
-        } else {
-            Column {
-                Spacer(Modifier.height(height - 40.dp))
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { text() }
-            }
-        }
     }
 }
 
-/** The key art: the store cover (or the generated sleeve) feathered into the band. */
+/** The key art: the store cover (or the generated sleeve) feathered into the stage. */
 @Composable
 private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width: Dp, height: Dp, modifier: Modifier) {
     Box(
@@ -207,12 +238,19 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
                 drawContent()
+                if (wide) {
+                    drawRect(
+                        Brush.horizontalGradient(0.0f to Color.Transparent, 0.40f to Color.Black),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
                 drawRect(
-                    if (wide) {
-                        Brush.horizontalGradient(0.0f to Color.Transparent, 0.42f to Color.Black)
-                    } else {
-                        Brush.verticalGradient(0.55f to Color.Black, 1.0f to Color.Transparent)
-                    },
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.16f to Color.Black,
+                        0.62f to Color.Black,
+                        1.0f to Color.Transparent,
+                    ),
                     blendMode = BlendMode.DstIn,
                 )
             },
@@ -235,6 +273,7 @@ private fun SpotlightArt(game: Game, artwork: GameArtwork, wide: Boolean, width:
 private fun SpotlightText(
     game: Game,
     sourceLabel: String?,
+    hasArtTitle: Boolean,
     resolved: ResolvedSettings?,
     running: Boolean,
     canLaunch: Boolean,
@@ -269,14 +308,30 @@ private fun SpotlightText(
             )
             if (sourceLabel != null) Tag(sourceLabel, tone = Tone.Accent)
         }
+        // Store art carries its own logo; the text title steps down a size so the two never compete.
         Text(
             game.title,
-            style = if (wide) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
+            style = when {
+                !wide -> MaterialTheme.typography.headlineSmall
+                hasArtTitle -> MaterialTheme.typography.headlineMedium
+                else -> MaterialTheme.typography.headlineLarge
+            },
             color = colors.text,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(meta, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(meta, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
+            if (wide) {
+                Text(
+                    spotlightSpec(game, resolved),
+                    style = Amphora.type.monoSmall,
+                    color = colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Spacer(Modifier.height(if (wide) 10.dp else 6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -319,16 +374,6 @@ private fun SpotlightText(
                     kind = ButtonKind.Ghost,
                     size = buttonSize,
                     icon = Icons.AutoMirrored.Outlined.Article,
-                )
-            }
-            if (wide) {
-                Text(
-                    spotlightSpec(game, resolved),
-                    style = Amphora.type.monoSmall,
-                    color = colors.textFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
@@ -388,7 +433,7 @@ internal fun RecentShelf(
             .drawWithContent {
                 drawContent()
                 // The row's cut edge fades out instead of slicing a title mid-word.
-                val fade = 56.dp.toPx() / size.width
+                val fade = 32.dp.toPx() / size.width
                 drawRect(
                     Brush.horizontalGradient(
                         0f to if (fadeStart) Color.Transparent else Color.Black,

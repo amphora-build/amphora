@@ -749,4 +749,8 @@
     <string name="pill_checking">检查中</string>
     <string name="plugins_store_more">商店选项</string>
     <string name="library_spotlight_just_ended">刚刚结束 · 本次 %1$s</string>
+    <string name="hint_switch_tab">切换</string>
+    <string name="hint_select">选择</string>
+    <string name="hint_back">返回</string>
+    <string name="hint_search">搜索</string>
 </resources>
