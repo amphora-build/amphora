@@ -1,5 +1,6 @@
 package build.amphora.library
 
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,12 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -59,8 +62,10 @@ import build.amphora.files.StorageRoots
 import build.amphora.game.ExeRole
 import build.amphora.game.GameExeScanner
 import build.amphora.game.LaunchOptionsSheet
+import build.amphora.plugin.host.ActiveInstall
+import build.amphora.plugins.DownloadsHeaderPill
 import build.amphora.plugins.DownloadsSideSheet
-import build.amphora.plugins.DownloadsSummaryBar
+import build.amphora.plugins.clearFinishedInstalls
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.retryInstall
 import build.amphora.sdk.engine.RuntimeState
@@ -90,9 +95,11 @@ import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconTile
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.SearchField
+import build.amphora.ui.components.SearchFieldController
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
@@ -128,7 +135,6 @@ fun LibraryScreen(
     val mono by model.mono.collectAsStateWithLifecycle()
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
     val managedGames by graph.plugins.managedGames.collectAsStateWithLifecycle()
-    val activeInstalls by graph.plugins.installs.collectAsStateWithLifecycle()
     val pluginNames = remember(plugins) { plugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } } }
     // Only plugin-installed games carry a source: a "Local" badge on every other card is noise.
     val sourceOf: (String) -> GameSource? = remember(managedGames, pluginNames) {
@@ -141,7 +147,6 @@ fun LibraryScreen(
             }
         }
     }
-    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     val discovery by graph.discovery.snapshot.collectAsStateWithLifecycle()
     val lastOneShot by graph.launcher.lastOneShot.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -165,6 +170,8 @@ fun LibraryScreen(
         onPauseOrDispose {}
     }
     val gate = rememberLaunchGate()
+    // One minute clock for every card's "3 min ago", instead of a coroutine per card.
+    val clock = rememberNow(periodMillis = 60_000)
     val allGames = ui.games
     val games = ui.visibleGames
     val hasLocalGames = remember(allGames, managedGames) {
@@ -172,9 +179,25 @@ fun LibraryScreen(
     }
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
-    // Scrolling the grid ends a search edit, so no caret keeps blinking over the results.
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) focusManager.clearFocus()
+    // Dragging the grid ends a search edit, so no caret keeps blinking over the results. Only a
+    // user drag: the field's own bring-into-view scroll must not end the edit it started.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) focusManager.clearFocus() }
+    }
+    val showSearch = (allGames?.size ?: 0) >= SEARCH_MIN_GAMES || ui.hiddenCount > 0 || ui.query.isNotEmpty()
+    val searchController = rememberSearchFieldController()
+    val searchRequests = LocalSearchRequests.current
+    val searchAvailable by rememberUpdatedState(showSearch)
+    // Gamepad Y: collected here, not in the header item, which is not composed once scrolled away.
+    LaunchedEffect(searchRequests) {
+        searchRequests.collect {
+            searchRequests.resetReplayCache()
+            if (searchAvailable) {
+                listState.scrollToItem(0)
+                withFrameNanos {}
+                searchController.activate()
+            }
+        }
     }
 
     // A quick exit with other candidates in the folder gets the same switch offer as the game page.
@@ -202,30 +225,22 @@ fun LibraryScreen(
     }
 
     val hero = ui.hero?.takeIf { !ui.searching }
-    val heroArtwork = hero?.let { rememberGameArtwork(it, sourceOf(it.id)?.cover) }
+    val heroArtwork = hero?.let { rememberGameArtwork(it, sourceOf(it.id)?.cover, stage = true) }
     val density = LocalDensity.current
-    // How far the list has carried the stage up: the header and spotlight are the first two items.
-    val stageScrollPx by remember(listState, density) {
-        derivedStateOf {
-            when (listState.firstVisibleItemIndex) {
-                0 -> listState.firstVisibleItemScrollOffset.toFloat()
-                1 -> with(density) { STAGE_HEADER_BAND.toPx() } + listState.firstVisibleItemScrollOffset
-                else -> Float.MAX_VALUE
-            }
-        }
-    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val gutter = if (maxWidth < 600.dp) 12.dp else 28.dp
         val stageHeight = spotlightStageHeight(minOf(maxWidth, ContentMaxWidth) - gutter * 2)
         val headerBand = if (maxWidth < 600.dp) STAGE_HEADER_BAND_COMPACT else STAGE_HEADER_BAND
+        // How far the list has carried the spotlight up, anchored on its key (banners may sit above it).
+        val stage = rememberStageScroll(listState, "spotlight", with(density) { headerBand.toPx() })
         if (hero != null) {
             SpotlightBackdrop(
                 game = hero,
                 artwork = heroArtwork ?: GameArtwork(),
                 height = headerBand + stageHeight + STAGE_BLEED,
                 headerBand = headerBand,
-                scrollPx = stageScrollPx,
+                stage = stage,
             )
         }
         Screen(
@@ -234,29 +249,16 @@ fun LibraryScreen(
             header = {
                 LibraryHeader(
                     games = games,
-                    totalCount = allGames?.size ?: 0,
-                    hiddenCount = ui.hiddenCount,
+                    showSearch = showSearch,
+                    searchController = searchController,
                     newDiscoveryCount = discovery.unseenCount,
                     query = ui.query,
                     onQuery = model::setQuery,
                     onAddGame = onAddGame,
+                    onOpenDownloads = { downloadsSheetOpen = true },
                 )
             },
         ) { layout ->
-            if (activeInstalls.isNotEmpty()) {
-                item(key = "plugin-installs", contentType = "installs") {
-                    DownloadsSummaryBar(
-                        installs = activeInstalls,
-                        titleOf = { install ->
-                            install.title
-                                ?: allGames.orEmpty().firstOrNull { it.id == install.gameId }?.title
-                                ?: install.sourceGameId
-                        },
-                        onOpenSheet = { downloadsSheetOpen = true },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
             ui.unsupported?.let { support ->
                 item(key = "unsupported", contentType = "callout") {
                     Callout(
@@ -364,7 +366,7 @@ fun LibraryScreen(
                             }
                         }
                     } else {
-                        gameGrid(matches, layout, ui.liveGameId, sourceOf, onOpenGame, openQuick)
+                        gameGrid(matches, layout, ui.liveGameId, sourceOf, clock, onOpenGame, openQuick)
                     }
                 }
                 games.isEmpty() -> {
@@ -646,11 +648,12 @@ fun LibraryScreen(
                             compact = !layout.wide,
                         )
                     }
-                    gameGrid(shown, layout, ui.liveGameId, sourceOf, onOpenGame, openQuick)
+                    gameGrid(shown, layout, ui.liveGameId, sourceOf, clock, onOpenGame, openQuick)
                 }
             }
 
-            if (ui.hiddenCount > 0 && !ui.searching) {
+            // The all-hidden empty state carries its own "view hidden" action.
+            if (ui.hiddenCount > 0 && !games.isNullOrEmpty() && !ui.searching) {
                 item(key = "hidden-footer", contentType = "footer") {
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                         AmphoraButton(
@@ -687,21 +690,16 @@ fun LibraryScreen(
             }
         }
 
-        DownloadsSideSheet(
+        HomeDownloadsSheet(
             visible = downloadsSheetOpen,
-            installs = activeInstalls,
-            telemetry = downloadTelemetry,
             titleOf = { install ->
                 install.title
                     ?: allGames.orEmpty().firstOrNull { it.id == install.gameId }?.title
                     ?: install.sourceGameId
             },
             sourceOf = { install -> pluginNames[install.pluginId] ?: install.pluginId },
-            onControl = { install, action -> graph.controlInstall(install, action) },
-            onRetry = { install -> graph.retryInstall(install) },
             onOpenGame = onOpenGame,
             onDismiss = { downloadsSheetOpen = false },
-            width = if (Amphora.compact) null else 440.dp,
         )
         GameQuickActions(
             target = quick,
@@ -737,16 +735,16 @@ fun LibraryScreen(
 @Composable
 private fun LibraryHeader(
     games: List<Game>?,
-    totalCount: Int,
-    hiddenCount: Int,
+    showSearch: Boolean,
+    searchController: SearchFieldController,
     newDiscoveryCount: Int,
     query: String,
     onQuery: (String) -> Unit,
     onAddGame: () -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     val colors = Amphora.colors
     val compact = Amphora.compact
-    val showSearch = totalCount >= SEARCH_MIN_GAMES || hiddenCount > 0 || query.isNotEmpty()
     val totals =
         when {
             games == null -> null
@@ -755,20 +753,9 @@ private fun LibraryHeader(
                 pluralStringResource(R.plurals.library_subtitle_games_only, games.size, games.size)
             else -> pluralStringResource(R.plurals.library_subtitle_count, games.size, games.size, playTotal(games))
         }
-    val searchFocus = remember { FocusRequester() }
-    val searchRequests = LocalSearchRequests.current
-    LaunchedEffect(searchRequests, showSearch) {
-        if (showSearch) {
-            searchRequests.collect {
-                withFrameNanos {}
-                runCatching { searchFocus.requestFocus() }
-                searchRequests.resetReplayCache()
-            }
-        }
-    }
     val search = @Composable { modifier: Modifier ->
         SearchField(
-            focusRequester = searchFocus,
+            controller = searchController,
             query = query,
             onQuery = onQuery,
             placeholder = pluralStringResource(
@@ -804,6 +791,8 @@ private fun LibraryHeader(
                 search(Modifier.width(300.dp))
             }
             Spacer(Modifier.width(10.dp))
+            // Downloads live in the header, out of the list: progress never shifts the stage.
+            DownloadsHeaderPill(onOpen = onOpenDownloads, modifier = Modifier.padding(end = 10.dp))
             AmphoraButton(
                 stringResource(R.string.btn_add),
                 onAddGame,
@@ -934,6 +923,31 @@ private fun EmptyLibraryActions(onOpenStore: () -> Unit, onAddGame: () -> Unit) 
     }
 }
 
+/** Home's downloads sheet, collecting the installs itself so live progress never recomposes the library. */
+@Composable
+private fun HomeDownloadsSheet(
+    visible: Boolean,
+    titleOf: (ActiveInstall) -> String,
+    sourceOf: (ActiveInstall) -> String,
+    onOpenGame: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val graph = LocalAppGraph.current
+    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
+    DownloadsSideSheet(
+        visible = visible,
+        installs = installs,
+        titleOf = titleOf,
+        sourceOf = sourceOf,
+        onControl = { install, action -> graph.controlInstall(install, action) },
+        onRetry = { install -> graph.retryInstall(install) },
+        onOpenGame = onOpenGame,
+        onDismiss = onDismiss,
+        width = if (Amphora.compact) null else 440.dp,
+        onClearFinished = { graph.clearFinishedInstalls() },
+    )
+}
+
 /** Which games the grid shows: everything, store installs, or local executables. */
 private enum class LibraryFilter { All, Store, Local }
 
@@ -1000,6 +1014,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.gameGrid(
     layout: ScreenLayout,
     liveGameId: String?,
     sourceOf: (String) -> GameSource?,
+    clock: State<Long>,
     onOpenGame: (String) -> Unit,
     onQuick: (Game) -> Unit,
 ) {
@@ -1015,6 +1030,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.gameGrid(
             game = game,
             source = sourceOf(game.id),
             running = liveGameId == game.id,
+            clock = clock,
             onOpen = { onOpenGame(game.id) },
             onQuick = { onQuick(game) },
         )
@@ -1043,9 +1059,16 @@ private fun formatCardPlaytime(seconds: Long): String = when {
 }
 
 @Composable
-private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: () -> Unit, onQuick: () -> Unit) {
+private fun GameCard(
+    game: Game,
+    source: GameSource?,
+    running: Boolean,
+    clock: State<Long>,
+    onOpen: () -> Unit,
+    onQuick: () -> Unit,
+) {
     val colors = Amphora.colors
-    val now by rememberNow(periodMillis = 60_000)
+    val now by clock
     val artwork = rememberGameArtwork(game, source?.cover)
     val playedAt = game.lastPlayedAt
     val meta =
@@ -1070,6 +1093,7 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
             icon = artwork.icon,
             cover = artwork.cover,
             palette = artwork.palette,
+            blurredFill = artwork.fill,
             shape = coverShape,
             bordered = false,
             aspectRatio = HEADER_RATIO,

@@ -7,12 +7,14 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,9 +91,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.game.SourceAction
 import build.amphora.library.GameArtwork
 import build.amphora.library.ShowcaseStage
 import build.amphora.library.SpotlightBackdrop
+import build.amphora.library.rememberStageArtwork
+import build.amphora.library.rememberStageScroll
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.SourceGame
@@ -117,6 +123,7 @@ import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SearchField
+import build.amphora.ui.components.SearchFieldController
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.StatusDot
@@ -124,6 +131,7 @@ import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.extractCoverPalette
+import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -144,15 +152,16 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val plugin by model.plugin.collectAsStateWithLifecycle()
     val installs by model.installs.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
-    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
+    val startingInstalls by model.starting.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val searchFocus = remember { FocusRequester() }
+    val searchController = rememberSearchFieldController()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var downloadsSheetOpen by rememberSaveable(pluginId) { mutableStateOf(false) }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) focusManager.clearFocus()
+    // Only a user drag ends a search edit; the field's own bring-into-view scroll must not.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) focusManager.clearFocus() }
     }
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -231,26 +240,23 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
         ?.takeIf { ready && isLoaded && !ui.isRemoteSearch && ui.trimmedQuery.isEmpty() }
     val featuredCover by produceState(featured?.let { model.cachedCover(it.sourceGameId) }, featured?.sourceGameId) {
         val id = featured?.sourceGameId
-        value = if (id == null) null else model.cachedCover(id) ?: model.cover(id)
+        // Never keep the previous feed's art while the new featured cover loads.
+        value = id?.let(model::cachedCover)
+        if (id != null && value == null) value = model.cover(id)
     }
-    val featuredArtwork = remember(featuredCover) {
-        GameArtwork(cover = featuredCover, palette = featuredCover?.let { extractCoverPalette(it.asAndroidBitmap()) })
-    }
+    val featuredArtwork = rememberStageArtwork(featuredCover)
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wideScreen = maxWidth >= 600.dp
+        // Back on a phone's expanded search closes the search first, as its arrow does.
+        BackHandler(enabled = !wideScreen && searchExpanded) {
+            searchExpanded = false
+            if (ui.query.isNotEmpty()) model.setQuery("")
+        }
         val headerBand = if (wideScreen) FEATURED_HEADER_BAND else FEATURED_HEADER_BAND_COMPACT
         val artBand = maxWidth * 0.40f - 30.dp
-        val stageScrollPx by remember(listState, density, headerBand) {
-            derivedStateOf {
-                when (listState.firstVisibleItemIndex) {
-                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
-                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
-                    else -> Float.MAX_VALUE
-                }
-            }
-        }
+        val stage = rememberStageScroll(listState, "featured", with(density) { headerBand.toPx() })
         if (featured != null) {
             SpotlightBackdrop(
                 seed = featured.sourceGameId,
@@ -258,7 +264,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 artwork = featuredArtwork,
                 height = headerBand + (if (wideScreen) FEATURED_STAGE else artBand + 120.dp) + 96.dp,
                 headerBand = headerBand,
-                scrollPx = stageScrollPx,
+                stage = stage,
             )
         }
 
@@ -281,8 +287,11 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                     onQuery = model::setQuery,
                     onSubmitSearch = model::submitSearch,
                     searchExpanded = searchExpanded,
-                    onSearchExpanded = { searchExpanded = it },
-                    searchFocus = searchFocus,
+                    onSearchExpanded = {
+                        searchExpanded = it
+                        if (it) searchController.activate()
+                    },
+                    searchController = searchController,
                     refreshing = isBusy || ui.connection == CatalogConnection.Connecting,
                     onRefresh = { if (ready) model.reload() else model.connect() },
                     feeds = feeds,
@@ -304,21 +313,26 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             },
         ) { layout ->
             val active = installs.installs
-            if (active.isNotEmpty()) {
-                item(key = "installs") {
-                    DownloadsSummaryBar(
-                        installs = active,
-                        titleOf = { install ->
-                            install.title
-                                ?: installs.games.firstOrNull { it.id == install.gameId }?.title
-                                ?: ui.games.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                                ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                                ?: install.sourceGameId
-                        },
-                        onOpenSheet = { downloadsSheetOpen = true },
-                    )
+            val summaryBar: () -> Unit = {
+                if (active.isNotEmpty()) {
+                    item(key = "installs") {
+                        DownloadsSummaryBar(
+                            installs = active,
+                            titleOf = { install ->
+                                install.title
+                                    ?: installs.games.firstOrNull { it.id == install.gameId }?.title
+                                    ?: ui.games.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
+                                    ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
+                                    ?: install.sourceGameId
+                            },
+                            onOpenSheet = { downloadsSheetOpen = true },
+                            onDismissFinished = { graph.clearFinishedInstalls() },
+                        )
+                    }
                 }
             }
+            // Downloads sit under the featured stage (as on the store hub), never between it and the header.
+            if (featured == null) summaryBar()
 
             when (val connection = ui.connection) {
                 CatalogConnection.Connecting -> {
@@ -355,6 +369,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                                     onOpen = { model.openGame(featured) },
                                 )
                             }
+                            summaryBar()
                         }
                         catalogGrid(
                             layout = layout,
@@ -366,7 +381,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                             canInstall = connection.canInstall,
                             onFocusSearch = {
                                 searchExpanded = true
-                                runCatching { searchFocus.requestFocus() }
+                                searchController.activate()
                                 keyboard?.show()
                             },
                             model = model,
@@ -394,6 +409,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 cachedCover = model::cachedCover,
                 loadCover = model::cover,
                 gate = gate,
+                starting = startingInstalls[activeDetail.sourceGameId],
                 onInstall = { game, variantId, verify ->
                     requestNotifIfNeeded()
                     model.install(game, variantId, verify)
@@ -413,7 +429,6 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
         DownloadsSideSheet(
             visible = downloadsSheetOpen && currentDetail == null,
             installs = installs.installs,
-            telemetry = downloadTelemetry,
             titleOf = { install ->
                 install.title
                     ?: installs.games.firstOrNull { it.id == install.gameId }?.title
@@ -427,6 +442,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             onOpenGame = onOpenGame,
             onDismiss = { downloadsSheetOpen = false },
             width = if (wideScreen) 440.dp else null,
+            onClearFinished = { graph.clearFinishedInstalls() },
         )
     }
 }
@@ -458,7 +474,7 @@ private fun CompactCatalogHeader(
     onSubmitSearch: () -> Unit,
     searchExpanded: Boolean,
     onSearchExpanded: (Boolean) -> Unit,
-    searchFocus: FocusRequester,
+    searchController: SearchFieldController,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     feeds: List<build.amphora.plugin.CatalogFeed>,
@@ -475,7 +491,7 @@ private fun CompactCatalogHeader(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!inlineSearch && searchExpanded && !needsSetup) {
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -495,7 +511,7 @@ private fun CompactCatalogHeader(
                         sourceName,
                     ),
                     enabled = ready,
-                    focusRequester = searchFocus,
+                    controller = searchController,
                     clearContentDescription = stringResource(R.string.btn_close),
                     onSubmit = onSubmitSearch,
                     modifier = Modifier.weight(1f),
@@ -503,7 +519,7 @@ private fun CompactCatalogHeader(
             }
         } else {
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -548,7 +564,7 @@ private fun CompactCatalogHeader(
                             sourceName,
                         ),
                         enabled = ready,
-                        focusRequester = searchFocus,
+                        controller = searchController,
                         clearContentDescription = stringResource(R.string.btn_close),
                         onSubmit = onSubmitSearch,
                         modifier = Modifier.weight(1f),
@@ -977,6 +993,7 @@ private fun GameDetailSheetContent(
     cachedCover: (String) -> ImageBitmap?,
     loadCover: suspend (String) -> ImageBitmap?,
     gate: LaunchGate,
+    starting: SourceAction?,
     onInstall: (SourceGame, String, Boolean) -> Unit,
     onControl: (ActiveInstall, Int) -> Unit,
     onRetryInstall: (ActiveInstall) -> Unit,
@@ -1169,6 +1186,23 @@ private fun GameDetailSheetContent(
 
             val storeUrl = shown?.storeUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             when {
+                // Pressed but not yet started by the plugin: say so at once instead of a dead button.
+                starting != null && active == null -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProgressTrack(null, ticks = false, height = 3.dp)
+                        Text(
+                            stringResource(
+                                if (starting == SourceAction.Verify) {
+                                    R.string.game_source_starting_verify
+                                } else {
+                                    R.string.game_source_starting_update
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                        )
+                    }
+                }
                 active != null -> {
                     InstallRow(
                         install = active,

@@ -22,6 +22,7 @@ import androidx.core.content.edit
 import build.amphora.artwork.GameArtworkStore
 import build.amphora.discovery.DiscoveryCoordinator
 import build.amphora.plugin.ControllerSupport
+import build.amphora.plugin.InstallState
 import build.amphora.plugin.PluginContract
 import build.amphora.plugin.SyncDirection
 import build.amphora.plugin.SyncResolution
@@ -113,6 +114,11 @@ class AppGraph(val app: Application) {
     /** Live aggregate download speed curve and totals shared across screens. */
     val downloadTelemetry: StateFlow<DownloadTelemetry> get() = downloadTracker.telemetry
 
+    private val _openGameRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** Game pages to open from outside any screen (a toast's "Open" after an install ends). */
+    val openGameRequests: SharedFlow<String> = _openGameRequests.asSharedFlow()
+
     private val _pendingExternalAdd = MutableStateFlow<PendingExternalAdd?>(null)
     val pendingExternalAdd: StateFlow<PendingExternalAdd?> = _pendingExternalAdd.asStateFlow()
 
@@ -143,6 +149,42 @@ class AppGraph(val app: Application) {
             }
         }
     }
+
+    /**
+     * One toast per install that ends while the app runs, from whichever screen is showing: done
+     * (with Open) or failed, worded for a repair or an install. Installs already ended when this
+     * starts are seeded as told, so a cold start never repeats history; cancelling needs no toast.
+     */
+    private suspend fun announceEndedInstalls() {
+        var told: MutableSet<String>? = null
+        plugins.installs.collect { list ->
+            val ended = list.filter { it.isTerminal }
+            val seen = told ?: ended.mapTo(HashSet()) { it.installId }.also { told = it }
+            for (install in ended) {
+                if (!seen.add(install.installId)) continue
+                val title = install.title
+                    ?: sdk.library.games.value?.firstOrNull { it.id == install.gameId }?.title
+                    ?: install.sourceGameId
+                val gameId = install.gameId
+                when (install.status) {
+                    InstallState.STATUS_DONE -> messages.show(
+                        text = string(
+                            if (install.verify) R.string.msg_verify_done else R.string.msg_install_done,
+                            title,
+                        ),
+                        tone = Message.Tone.Ok,
+                        actionLabel = if (gameId != null && !install.verify) string(R.string.btn_open) else null,
+                        onAction = { gameId?.let(_openGameRequests::tryEmit) },
+                    )
+                    InstallState.STATUS_FAILED -> messages.show(
+                        string(if (install.verify) R.string.msg_verify_failed else R.string.msg_install_failed, title),
+                        Message.Tone.Error,
+                    )
+                }
+            }
+        }
+    }
+
     private var pluginsStarted = false
     private val packageChanges = Channel<PackageChange>(Channel.UNLIMITED)
 
@@ -185,6 +227,7 @@ class AppGraph(val app: Application) {
                 }
             }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        scope.launch { announceEndedInstalls() }
         scope.launch {
             refreshPlugins(reconnectAll = true)
             for (first in packageChanges) {

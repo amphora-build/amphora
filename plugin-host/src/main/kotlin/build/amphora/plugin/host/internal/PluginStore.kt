@@ -39,6 +39,7 @@ internal data class InstallRecord(
     val compatNote: String? = null,
     val controllerSupport: Int = 0,
     val preferDirectTouch: Boolean = false,
+    val verify: Boolean = false,
 )
 
 @Serializable

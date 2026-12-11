@@ -55,6 +55,8 @@ import build.amphora.R
 import build.amphora.library.GameArtwork
 import build.amphora.library.ShowcaseStage
 import build.amphora.library.SpotlightBackdrop
+import build.amphora.library.rememberStageArtwork
+import build.amphora.library.rememberStageScroll
 import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.sdk.library.Game
@@ -99,7 +101,6 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
     val graph = LocalAppGraph.current
     val model = viewModel { PluginsViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
-    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var trusting by rememberSaveable { mutableStateOf<String?>(null) }
     var disabling by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,28 +133,19 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
         val wide = maxWidth >= 600.dp
         val headerBand = if (wide) HUB_HEADER_BAND else HUB_HEADER_BAND_COMPACT
         val artBand = maxWidth * 0.40f - 30.dp
-        val stageScrollPx by remember(listState, density, headerBand) {
-            derivedStateOf {
-                when (listState.firstVisibleItemIndex) {
-                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
-                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
-                    else -> Float.MAX_VALUE
-                }
-            }
-        }
+        val stage = rememberStageScroll(listState, "showcase", with(density) { headerBand.toPx() })
         val featured = showcaseArt
+        val featuredArtwork = rememberStageArtwork(featured?.second)
         if (featured != null) {
-            val (game, art) = featured
-            val artwork = remember(art) {
-                GameArtwork(cover = art, palette = extractCoverPalette(art.asAndroidBitmap()))
-            }
+            val (game, _) = featured
+            val artwork = featuredArtwork
             SpotlightBackdrop(
                 seed = game.id,
                 title = game.title,
                 artwork = artwork,
                 height = headerBand + (if (wide) HUB_STAGE else artBand + 120.dp) + 96.dp,
                 headerBand = headerBand,
-                scrollPx = stageScrollPx,
+                stage = stage,
             )
         }
         Screen(
@@ -219,6 +211,7 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
                                 ?: install.sourceGameId
                         },
                         onOpenSheet = { downloadsSheetOpen = true },
+                        onDismissFinished = { graph.clearFinishedInstalls() },
                     )
                 }
             }
@@ -310,7 +303,6 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
         DownloadsSideSheet(
             visible = downloadsSheetOpen,
             installs = ui.installs,
-            telemetry = downloadTelemetry,
             titleOf = { install ->
                 install.title
                     ?: ui.games.firstOrNull { it.id == install.gameId }?.title
@@ -322,6 +314,7 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
             onOpenGame = onOpenGame,
             onDismiss = { downloadsSheetOpen = false },
             width = if (wide) 440.dp else null,
+            onClearFinished = { graph.clearFinishedInstalls() },
         )
     }
 

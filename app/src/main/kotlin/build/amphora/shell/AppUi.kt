@@ -21,23 +21,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -176,12 +179,14 @@ private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destin
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AmphoraAppUi() {
     val graph = LocalAppGraph.current
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(graph) {
+        launch { graph.openGameRequests.collect { nav.navigate(GameRoute(it)) } }
         launch {
             graph.messages.dismissals.collect {
                 snackbar.currentSnackbarData?.dismiss()
@@ -274,7 +279,10 @@ fun AmphoraAppUi() {
         CompositionLocalProvider(LocalSearchRequests provides searchRequests) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = maxWidth >= 600.dp
-                val system = WindowInsets.safeDrawing.asPaddingValues()
+                // Bars and cutout only: the keyboard is not a screen inset. Including it (safeDrawing)
+                // recomposed the root and re-padded every list on each frame of the IME animation;
+                // screens with text inputs pad for the keyboard locally (imePadding).
+                val system = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -285,7 +293,7 @@ fun AmphoraAppUi() {
                         },
                 ) {
                     if (wide) {
-                        val showHints = controllerActive && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+                        val showHints = controllerActive && !WindowInsets.isImeVisible
                         Row(
                             Modifier.fillMaxSize().windowInsetsPadding(
                                 WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
@@ -424,10 +432,16 @@ private fun AppNavHost(nav: NavHostController) {
                     onBack = nav::popBackStack,
                     onOpenSettings = { nav.navigate(GameSettingsRoute(id)) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
+                    onOpenRecommendedSettings = { nav.navigate(GameSettingsRoute(id, recommendedOnly = true)) },
                 )
             }
             composable<GameSettingsRoute> { entry ->
-                SettingsScreen(gameId = entry.toRoute<GameSettingsRoute>().id, onBack = nav::popBackStack)
+                val route = entry.toRoute<GameSettingsRoute>()
+                SettingsScreen(
+                    gameId = route.id,
+                    onBack = nav::popBackStack,
+                    initialRecommendedOnly = route.recommendedOnly,
+                )
             }
             composable<AddGameRoute> {
                 ImportScreen(

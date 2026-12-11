@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.plugin.InstallState
 import build.amphora.plugin.SourceGame
 import build.amphora.plugin.SyncDirection
 import build.amphora.plugin.SyncResolution
@@ -18,6 +19,7 @@ import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.pluginAction
 import build.amphora.plugins.retryInstall
+import build.amphora.plugins.showPluginError
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.RedistRecommendation
@@ -27,6 +29,7 @@ import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.LaunchPreview
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
+import build.amphora.sdk.settings.ResolvedSetting
 import build.amphora.sdk.settings.ResolvedSettings
 import build.amphora.sdk.settings.ValueSource
 import java.io.IOException
@@ -145,6 +148,27 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         }.distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val _startingSourceAction = MutableStateFlow<SourceAction?>(null)
+
+    /**
+     * An update or verify asked for but not yet started by the plugin (cold bind, handshake, the
+     * install call): set the moment the button is pressed, so the first tap answers at once.
+     */
+    val startingSourceAction: StateFlow<SourceAction?> = _startingSourceAction.asStateFlow()
+
+    /** This source's last install if it failed, kept on the page with Retry until dismissed. */
+    val failedInstall: StateFlow<ActiveInstall?> =
+        combine(managed, graph.plugins.installs) { record, installs ->
+            record?.let {
+                installs.lastOrNull { install ->
+                    install.status == InstallState.STATUS_FAILED &&
+                        install.pluginId == record.pluginId &&
+                        install.sourceGameId == record.sourceGameId
+                }
+            }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val _sourceUpdate = MutableStateFlow<SourceUpdateState>(SourceUpdateState.Idle)
     val sourceUpdate: StateFlow<SourceUpdateState> = _sourceUpdate.asStateFlow()
 
@@ -195,6 +219,20 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 } ?: 0
             }.distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /**
+     * The maintained fixes for this game, applied ones first, then those the player's own value
+     * overrides: what the stage's "N recommended" badge opens.
+     */
+    val recommendedFixes: StateFlow<List<ResolvedSetting>> =
+        resolvedSettings
+            .map { resolved ->
+                resolved?.items.orEmpty()
+                    .filter { resolved != null && it.spec.scope.game && resolved.visible(it.spec) }
+                    .filter { it.fix?.values?.containsKey(it.spec.id) == true }
+                    .sortedBy { it.source !is ValueSource.Fix }
+            }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Official Windows redistributables proactively recommended by `installscript.vdf` or maintained fixes. */
     val recommendedRedists: StateFlow<List<RedistRecommendation>> =
@@ -481,16 +519,30 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             graph.messages.show(graph.string(R.string.msg_update_blocked_running, title), Message.Tone.Warn)
             return
         }
+        if (_startingSourceAction.value != null || activeInstall.value != null) return
+        _startingSourceAction.value = if (verify) SourceAction.Verify else SourceAction.Update
         val remote = (_sourceUpdate.value as? SourceUpdateState.Loaded)?.remote
-        graph.pluginAction(graph.string(R.string.msg_install_started, title)) {
-            graph.plugins.install(
-                pluginId = record.pluginId,
-                sourceGameId = record.sourceGameId,
-                variantId = variantId,
-                verify = verify,
-                title = title,
-                sourceGame = remote,
-            )
+        graph.scope.launch {
+            try {
+                graph.plugins.install(
+                    pluginId = record.pluginId,
+                    sourceGameId = record.sourceGameId,
+                    variantId = variantId,
+                    verify = verify,
+                    title = title,
+                    sourceGame = remote,
+                )
+                graph.messages.show(
+                    graph.string(if (verify) R.string.msg_verify_started else R.string.msg_install_started, title),
+                    Message.Tone.Ok,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.showPluginError(e)
+            } finally {
+                _startingSourceAction.value = null
+            }
         }
     }
 
@@ -595,3 +647,6 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
 
     fun end() = graph.launcher.end()
 }
+
+/** Which source action is being started. */
+enum class SourceAction { Update, Verify }

@@ -36,6 +36,7 @@ private fun spotlightOf(games: List<Game>?, liveId: String?, pickedId: String?):
         ?: list.first()
 }
 
+/** Derived lists are worked out once per state, on first read, instead of on every property access. */
 data class LibraryUi(
     /** Null while the library loads. */
     val games: List<Game>?,
@@ -56,20 +57,19 @@ data class LibraryUi(
     val spotlightId: String? = null,
 ) {
     /** Visible (non-hidden) games; null while loading. */
-    val visibleGames: List<Game>? get() = games?.filterNot { it.hidden }
+    val visibleGames: List<Game>? by lazy(LazyThreadSafetyMode.NONE) { games?.filterNot { it.hidden } }
 
     /** Count of games hidden from the primary library view. */
-    val hiddenCount: Int get() = games?.count { it.hidden } ?: 0
+    val hiddenCount: Int by lazy(LazyThreadSafetyMode.NONE) { games?.count { it.hidden } ?: 0 }
 
     /** A title filter is active: the grid shows every match (including hidden games) and the Hero steps aside. */
     val searching: Boolean get() = query.isNotBlank()
 
     /** Every game whose title contains the query (including hidden games, dimmed), in the user's chosen order. */
-    val matches: List<Game>
-        get() {
-            val needle = query.trim()
-            return sorted(games.orEmpty().filter { it.title.contains(needle, ignoreCase = true) })
-        }
+    val matches: List<Game> by lazy(LazyThreadSafetyMode.NONE) {
+        val needle = query.trim()
+        sorted(games.orEmpty().filter { it.title.contains(needle, ignoreCase = true) })
+    }
 
     val ready: Boolean get() = runtime is RuntimeState.Ready
 
@@ -79,26 +79,30 @@ data class LibraryUi(
     val liveGameId: String? get() = (session as? SessionState.Live)?.session?.gameId
 
     /** The spotlighted visible game: the player's pick from the shelf, else whatever runs, else the most recent. */
-    val hero: Game? get() = spotlightOf(visibleGames, liveGameId, spotlightId)
+    val hero: Game? by lazy(LazyThreadSafetyMode.NONE) { spotlightOf(visibleGames, liveGameId, spotlightId) }
 
     /** Played visible games, most recent first (the running one leads): the home shelf. */
-    val recent: List<Game>
-        get() {
-            val played = visibleGames.orEmpty().filter { it.lastPlayedAt != null }
-            val liveId = liveGameId ?: return played.take(RECENT_SHELF_MAX)
-            return played.sortedByDescending { it.id == liveId }.take(RECENT_SHELF_MAX)
+    val recent: List<Game> by lazy(LazyThreadSafetyMode.NONE) {
+        val played = visibleGames.orEmpty().filter { it.lastPlayedAt != null }
+        val liveId = liveGameId
+        if (liveId ==
+            null
+        ) {
+            played.take(RECENT_SHELF_MAX)
+        } else {
+            played.sortedByDescending { it.id == liveId }.take(RECENT_SHELF_MAX)
         }
+    }
 
     /** Every visible game in the user's chosen order: the home grid. */
-    val all: List<Game> get() = sorted(visibleGames.orEmpty())
+    val all: List<Game> by lazy(LazyThreadSafetyMode.NONE) { sorted(visibleGames.orEmpty()) }
 
     /** Remaining visible games sorted by the user's chosen order. */
-    val rest: List<Game>
-        get() {
-            val list = visibleGames ?: return emptyList()
-            val h = hero ?: return emptyList()
-            return sorted(list.filterNot { it.id == h.id })
-        }
+    val rest: List<Game> by lazy(LazyThreadSafetyMode.NONE) {
+        val list = visibleGames
+        val h = hero
+        if (list == null || h == null) emptyList() else sorted(list.filterNot { it.id == h.id })
+    }
 
     private fun sorted(list: List<Game>): List<Game> = when (sort) {
         LibrarySort.Recent -> list

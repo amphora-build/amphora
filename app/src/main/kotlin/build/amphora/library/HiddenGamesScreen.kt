@@ -346,6 +346,7 @@ private fun HiddenGameRow(
             icon = artwork.icon,
             cover = artwork.cover,
             palette = artwork.palette,
+            blurredFill = artwork.fill,
             shape = MaterialTheme.shapes.small,
             aspectRatio = HEADER_RATIO,
             modifier = Modifier.width(88.dp),

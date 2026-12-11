@@ -176,6 +176,7 @@ private fun QuickSheetContent(
                 icon = artwork.icon,
                 cover = artwork.cover,
                 palette = artwork.palette,
+                blurredFill = artwork.fill,
                 shape = MaterialTheme.shapes.medium,
                 aspectRatio = HEADER_RATIO,
                 modifier = Modifier.width(104.dp),

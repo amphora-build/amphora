@@ -1,6 +1,7 @@
 package build.amphora.system
 
 import android.os.Environment
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,7 +17,10 @@ import build.amphora.sdk.engine.VerifyResult
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.logs.LogFile
 import build.amphora.sdk.session.SessionState
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,9 +88,35 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun cancelInstall() = sdk.runtime.cancel()
 
+    /**
+     * Verifies the runtime's files. Re-entry is ignored while a check or another runtime action
+     * runs; a fast re-check still shows its progress for a beat and says how it ended, so a repeat
+     * tap visibly answers.
+     */
     fun verify() {
+        if (_ui.value.verify == Load.Loading || _ui.value.busy) return
         _ui.update { it.copy(verify = Load.Loading) }
-        viewModelScope.launch { _ui.update { it.copy(verify = load { sdk.runtime.verify() }) } }
+        viewModelScope.launch {
+            val started = SystemClock.elapsedRealtime()
+            val result = load { sdk.runtime.verify() }
+            delay((MIN_VERIFY_FEEDBACK_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
+            _ui.update { it.copy(verify = result) }
+            val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date())
+            when (result) {
+                is Load.Done -> graph.messages.show(
+                    graph.string(
+                        if (result.value.ok) R.string.msg_runtime_verified else R.string.msg_runtime_verify_problem,
+                        time,
+                    ),
+                    if (result.value.ok) Message.Tone.Ok else Message.Tone.Error,
+                )
+                is Load.Failed -> graph.messages.show(
+                    graph.string(R.string.msg_runtime_verify_problem, time),
+                    Message.Tone.Error,
+                )
+                else -> Unit
+            }
+        }
     }
 
     fun uninstall() = busy(R.string.msg_runtime_uninstalled) {
@@ -140,3 +170,6 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
         Load.Failed(e.message ?: e.javaClass.simpleName)
     }
 }
+
+/** The shortest a runtime check shows its progress, so a cached, instant result still reads as a check. */
+private const val MIN_VERIFY_FEEDBACK_MS = 250L

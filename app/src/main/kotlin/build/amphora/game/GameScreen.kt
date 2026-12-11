@@ -3,6 +3,7 @@ package build.amphora.game
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,9 +32,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -96,9 +101,11 @@ import build.amphora.library.MonoOffer
 import build.amphora.library.SpotlightBackdrop
 import build.amphora.library.StoreCoverRef
 import build.amphora.library.rememberGameArtwork
+import build.amphora.library.rememberStageScroll
 import build.amphora.library.spotlightStageHeight
 import build.amphora.plugin.CompatTier
 import build.amphora.plugin.ControllerSupport
+import build.amphora.plugin.GameVariant
 import build.amphora.plugin.SyncPhase
 import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.ActiveInstall
@@ -117,13 +124,17 @@ import build.amphora.sdk.engine.RedistSource
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
+import build.amphora.sdk.settings.ResolvedSetting
 import build.amphora.sdk.settings.ResolvedSettings
+import build.amphora.sdk.settings.ValueSource
+import build.amphora.settings.display
 import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.ContentMaxWidth
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
 import build.amphora.shell.TextPromptDialog
 import build.amphora.shell.launchAnchor
+import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberCopier
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.shell.rememberNow
@@ -131,6 +142,7 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMenu
 import build.amphora.ui.components.AmphoraMenuDivider
 import build.amphora.ui.components.AmphoraMenuItem
+import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Callout
@@ -140,6 +152,7 @@ import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.IconTile
+import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.KeyValueRow
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
@@ -151,6 +164,7 @@ import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.defaultCoverPalette
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
@@ -161,7 +175,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun GameScreen(id: String, onBack: () -> Unit, onOpenSettings: () -> Unit, onOpenLog: (String) -> Unit) {
+fun GameScreen(
+    id: String,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenLog: (String) -> Unit,
+    onOpenRecommendedSettings: () -> Unit = onOpenSettings,
+) {
     val graph = LocalAppGraph.current
     val model = viewModel { GameViewModel(graph, id) }
     val lookup by model.game.collectAsStateWithLifecycle()
@@ -194,6 +214,7 @@ fun GameScreen(id: String, onBack: () -> Unit, onOpenSettings: () -> Unit, onOpe
                 onBack = onBack,
                 onOpenSettings = onOpenSettings,
                 onOpenLog = onOpenLog,
+                onOpenRecommendedSettings = onOpenRecommendedSettings,
                 onRemove = {
                     removing = true
                     model.remove()
@@ -209,6 +230,7 @@ private fun GameContent(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLog: (String) -> Unit,
+    onOpenRecommendedSettings: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val session by model.session.collectAsStateWithLifecycle()
@@ -237,8 +259,12 @@ private fun GameContent(
     val canPinShortcut = remember(context) { ExternalLaunch.canPinShortcut(context) }
     val copy = rememberCopier()
     var renaming by rememberSaveable { mutableStateOf(false) }
-    var pickingArtwork by rememberSaveable { mutableStateOf(false) }
-    var launchOptionsOpen by rememberSaveable { mutableStateOf(false) }
+    // One side sheet at a time: a single Back stack, never two sheets fighting over focus mid-exit.
+    var sheet by rememberSaveable { mutableStateOf<DetailSheet?>(null) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    val recommendedFixes by model.recommendedFixes.collectAsStateWithLifecycle()
+    val startingSource by model.startingSourceAction.collectAsStateWithLifecycle()
+    val failedInstall by model.failedInstall.collectAsStateWithLifecycle()
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmImport by rememberSaveable { mutableStateOf(false) }
     var prefixDanger by rememberSaveable { mutableStateOf<PrefixDanger?>(null) }
@@ -264,7 +290,7 @@ private fun GameContent(
         }
 
     val configLabel = stringResource(R.string.config_title)
-    val artwork = rememberGameArtwork(game, managed?.let { StoreCoverRef(it.pluginId, it.sourceGameId) })
+    val artwork = rememberGameArtwork(game, managed?.let { StoreCoverRef(it.pluginId, it.sourceGameId) }, stage = true)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
 
@@ -274,54 +300,22 @@ private fun GameContent(
         val contentWidth = minOf(maxWidth, ContentMaxWidth) - (if (compact) 24.dp else 56.dp)
         val stageHeight = spotlightStageHeight(contentWidth).coerceAtLeast(DETAIL_STAGE_MIN)
         val artBand = maxWidth * 0.40f - 30.dp
-        val stageScrollPx by remember(listState, density, headerBand) {
-            derivedStateOf {
-                when (listState.firstVisibleItemIndex) {
-                    0 -> listState.firstVisibleItemScrollOffset.toFloat()
-                    1 -> with(density) { headerBand.toPx() } + listState.firstVisibleItemScrollOffset
-                    else -> Float.MAX_VALUE
-                }
-            }
-        }
+        val stage = rememberStageScroll(listState, "hero", with(density) { headerBand.toPx() })
         // The same full-bleed stage as the home spotlight: opening a game keeps its art on screen.
         SpotlightBackdrop(
             game = game,
             artwork = artwork,
             height = headerBand + (if (compact) artBand + 140.dp else stageHeight) + DETAIL_STAGE_BLEED,
             headerBand = headerBand,
-            scrollPx = stageScrollPx,
+            stage = stage,
         )
         Screen(
             title = game.title,
             state = listState,
+            // The header is the way back only; the game's own actions sit with Play.
             header = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
-                    Spacer(Modifier.weight(1f))
-                    GameOverflowMenu(
-                        canPinShortcut = canPinShortcut,
-                        hidden = game.hidden,
-                        uninstall = uninstall,
-                        canRemove = session is SessionState.Idle && !updating,
-                        onChangeArtwork = { pickingArtwork = true },
-                        onPinShortcut = {
-                            val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
-                            if (ok) {
-                                graph.messages.show(
-                                    graph.string(R.string.msg_shortcut_requested, game.title),
-                                    build.amphora.Message.Tone.Ok,
-                                )
-                            } else {
-                                graph.messages.show(
-                                    graph.string(R.string.msg_shortcut_unsupported),
-                                    build.amphora.Message.Tone.Warn,
-                                )
-                            }
-                        },
-                        onRename = { renaming = true },
-                        onToggleHidden = { model.setHidden(!game.hidden) },
-                        onRemove = { confirmRemove = true },
-                    )
                 }
             },
         ) { layout ->
@@ -342,8 +336,38 @@ private fun GameContent(
                     artBand = artBand,
                     model = model,
                     onOpenSettings = onOpenSettings,
-                    onOpenLaunchOptions = { launchOptionsOpen = true },
+                    onOpenLaunchOptions = { sheet = DetailSheet.LaunchOptions },
                     onOpenLog = onOpenLog,
+                    onOpenRecommended = { sheet = DetailSheet.RecommendedFixes },
+                    onOpenOverflow = { overflowOpen = true },
+                    overflow = {
+                        GameOverflowMenu(
+                            open = overflowOpen,
+                            onOpenChange = { overflowOpen = it },
+                            canPinShortcut = canPinShortcut,
+                            hidden = game.hidden,
+                            uninstall = uninstall,
+                            canRemove = session is SessionState.Idle && !updating,
+                            onChangeArtwork = { sheet = DetailSheet.Artwork },
+                            onPinShortcut = {
+                                val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
+                                if (ok) {
+                                    graph.messages.show(
+                                        graph.string(R.string.msg_shortcut_requested, game.title),
+                                        build.amphora.Message.Tone.Ok,
+                                    )
+                                } else {
+                                    graph.messages.show(
+                                        graph.string(R.string.msg_shortcut_unsupported),
+                                        build.amphora.Message.Tone.Warn,
+                                    )
+                                }
+                            },
+                            onRename = { renaming = true },
+                            onToggleHidden = { model.setHidden(!game.hidden) },
+                            onRemove = { confirmRemove = true },
+                        )
+                    },
                 )
             }
 
@@ -355,7 +379,7 @@ private fun GameContent(
                         onOpenLog = { onOpenLog(endedSession.id) },
                         onDismiss = { model.dismissEnded(endedSession.id) },
                         mono = MonoOffer(mono, model.monoSize, model::installMono),
-                        onSwitchExecutable = { launchOptionsOpen = true },
+                        onSwitchExecutable = { sheet = DetailSheet.LaunchOptions },
                     )
                 }
             }
@@ -372,6 +396,8 @@ private fun GameContent(
                         gameTitle = game.title,
                         sourceName = sourceName ?: record.pluginId,
                         activeInstall = activeInstall,
+                        failedInstall = failedInstall,
+                        startingAction = startingSource,
                         updateState = sourceUpdate,
                         running = (session as? SessionState.Live)?.session?.gameId == game.id ||
                             session is SessionState.Launching,
@@ -388,35 +414,23 @@ private fun GameContent(
                 }
             }
 
-            val sections: @Composable () -> List<DetailSection> = {
-                listOf(
-                    prefixSection(
-                        game = game,
-                        info = prefix,
-                        recommendedRedists = recommendedRedists,
-                        installedRedists = installedRedists,
-                        idle = session is SessionState.Idle && !backupBusy,
-                        onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
-                        onImportSaves = { confirmImport = true },
-                        onReset = { prefixDanger = PrefixDanger.Reset },
-                        onDelete = { prefixDanger = PrefixDanger.Delete },
-                    ),
-                    diagnosticsSection(
-                        game = game,
-                        preview = preview,
-                        onRefresh = model::refresh,
-                        onCopy = { copy(configLabel, it) },
-                    ),
+            item(key = "saves") {
+                SavesPanel(
+                    game = game,
+                    info = prefix,
+                    pendingRedists = remember(recommendedRedists, installedRedists) {
+                        recommendedRedists.filter { it.pack.id !in installedRedists }
+                    },
+                    idle = session is SessionState.Idle && !backupBusy,
+                    onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
+                    onImportSaves = { confirmImport = true },
+                    onOpenRedist = { sheet = DetailSheet.Redist },
+                    onReset = { prefixDanger = PrefixDanger.Reset },
+                    onDelete = { prefixDanger = PrefixDanger.Delete },
                 )
             }
-            item(key = "details") {
-                if (layout.wide) {
-                    DetailTabs(sections())
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        sections().forEach { GameDisclosure(it) }
-                    }
-                }
+            item(key = "diagnostics") {
+                DiagnosticsRow(game = game, onRefresh = model::refresh, onOpen = { sheet = DetailSheet.Diagnostics })
             }
         }
     }
@@ -489,22 +503,50 @@ private fun GameContent(
         null -> Unit
     }
     ArtworkPickerSheet(
-        visible = pickingArtwork,
+        visible = sheet == DetailSheet.Artwork,
         game = game,
         store = managed?.let { StoreCoverRef(it.pluginId, it.sourceGameId) },
         artwork = artwork,
-        onDismiss = { pickingArtwork = false },
+        onDismiss = { sheet = null },
     )
     LaunchOptionsSheet(
-        visible = launchOptionsOpen,
+        visible = sheet == DetailSheet.LaunchOptions,
         game = game,
         managed = managed,
         running = (session as? SessionState.Live)?.session?.gameId == game.id || session is SessionState.Launching,
         canLaunch = ready && session is SessionState.Idle && !updating,
-        onDismiss = { launchOptionsOpen = false },
+        onDismiss = { sheet = null },
         onPrimaryChanged = model::refreshPreview,
     )
+    RecommendedFixesSheet(
+        visible = sheet == DetailSheet.RecommendedFixes,
+        fixes = recommendedFixes,
+        onAdjust = {
+            sheet = null
+            onOpenRecommendedSettings()
+        },
+        onDismiss = { sheet = null },
+    )
+    RedistSideSheet(
+        visible = sheet == DetailSheet.Redist,
+        game = game,
+        recommended = recommendedRedists,
+        installedIds = installedRedists,
+        idle = session is SessionState.Idle && !backupBusy,
+        onDismiss = { sheet = null },
+    )
+    DiagnosticsSideSheet(
+        visible = sheet == DetailSheet.Diagnostics,
+        game = game,
+        preview = preview,
+        onRefresh = model::refresh,
+        onCopy = { copy(configLabel, it) },
+        onDismiss = { sheet = null },
+    )
 }
+
+/** The game page's side sheets; [GameContent] shows at most one. */
+private enum class DetailSheet { LaunchOptions, Artwork, RecommendedFixes, Redist, Diagnostics }
 
 private enum class PrefixDanger { Reset, Delete }
 
@@ -537,11 +579,15 @@ private fun Hero(
     onOpenSettings: () -> Unit,
     onOpenLaunchOptions: () -> Unit,
     onOpenLog: (String) -> Unit,
+    onOpenRecommended: () -> Unit,
+    onOpenOverflow: () -> Unit,
+    overflow: @Composable () -> Unit,
 ) {
     val gate = rememberLaunchGate()
-    val now by rememberNow(periodMillis = 1_000)
     val live = (session as? SessionState.Live)?.session
     val mine = live?.takeIf { it.gameId == game.id }
+    // Seconds tick only while this game runs (the session clock); idle, "last played" needs minutes.
+    val now by rememberNow(periodMillis = if (mine != null) 1_000 else 60_000)
 
     val activeTargetLabel =
         remember(managed, game.exeName) {
@@ -571,10 +617,7 @@ private fun Hero(
                 Tag(stringResource(R.string.library_tag_hidden), tone = Tone.Neutral)
             }
             if (recommendedFixCount > 0) {
-                Tag(
-                    pluralStringResource(R.plurals.game_tag_recommended, recommendedFixCount, recommendedFixCount),
-                    tone = Tone.Ok,
-                )
+                RecommendedFixesPill(recommendedFixCount, onOpenRecommended)
             }
         },
         body = {
@@ -608,6 +651,8 @@ private fun Hero(
             model,
             onOpenSettings,
             onOpenLog,
+            onOpenOverflow,
+            overflow,
         )
         Spacer(Modifier.height(10.dp))
         LaunchTargetChip(
@@ -678,9 +723,13 @@ private fun Actions(
     model: GameViewModel,
     onOpenSettings: () -> Unit,
     onOpenLog: (String) -> Unit,
+    onOpenOverflow: () -> Unit,
+    overflow: @Composable () -> Unit,
 ) {
     val colors = Amphora.colors
     val live = (session as? SessionState.Live)?.session
+    // Gamepad X on any of the game's buttons opens "more", as on the home spotlight.
+    val rowModifier = Modifier.quickActionTarget(onOpenOverflow)
     var playBounds by remember { mutableStateOf<Rect?>(null) }
     val anchors = LocalAppGraph.current.launcher.anchors
     val settingsLabel =
@@ -693,6 +742,7 @@ private fun Actions(
         stringResource(R.string.game_btn_settings) + if (overrideCount > 0) " · $overrideCount" else ""
     if (live != null && live.gameId == game.id) {
         FlowRow(
+            rowModifier,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -718,11 +768,13 @@ private fun Actions(
                 icon = Icons.Outlined.PowerSettingsNew,
             )
             AmphoraButton(stringResource(R.string.session_btn_log), { onOpenLog(live.id) }, kind = ButtonKind.Ghost)
+            overflow()
         }
         return
     }
     if (wide) {
         FlowRow(
+            rowModifier,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -743,9 +795,14 @@ private fun Actions(
                 size = ButtonSize.Large,
                 icon = Icons.Outlined.Tune,
             )
+            overflow()
         }
     } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            rowModifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             AmphoraButton(
                 stringResource(R.string.game_btn_play),
                 { launch(LaunchTarget.Play(game), playBounds) },
@@ -762,6 +819,7 @@ private fun Actions(
                 size = ButtonSize.Large,
                 icon = Icons.Outlined.Tune,
             )
+            overflow()
         }
     }
     val reason =
@@ -792,6 +850,8 @@ private fun SourcePanel(
     gameTitle: String,
     sourceName: String,
     activeInstall: ActiveInstall?,
+    failedInstall: ActiveInstall?,
+    startingAction: SourceAction?,
     updateState: SourceUpdateState,
     running: Boolean,
     onCheckUpdates: () -> Unit,
@@ -811,8 +871,10 @@ private fun SourcePanel(
         SectionHeader(stringResource(R.string.game_source_title)) {
             Tag(sourceName, tone = Tone.Accent)
         }
-        KeyValueRow(stringResource(R.string.game_source_branch), record.variantId)
-        if (buildLabel != null) KeyValueRow(stringResource(R.string.game_source_build), buildLabel)
+        KeyValueRow(stringResource(R.string.game_source_branch), record.variantId, labelWidth = SOURCE_LABEL_WIDTH)
+        if (buildLabel != null) {
+            KeyValueRow(stringResource(R.string.game_source_build), buildLabel, labelWidth = SOURCE_LABEL_WIDTH)
+        }
         Spacer(Modifier.height(6.dp))
         SourceMetadataBadges(
             compatTier = remote?.compatTier?.takeIf { it != CompatTier.UNKNOWN } ?: record.compatTier,
@@ -821,19 +883,20 @@ private fun SourcePanel(
             remote?.controllerSupport?.takeIf { it != ControllerSupport.UNKNOWN } ?: record.controllerSupport,
             preferDirectTouch = (remote?.preferDirectTouch == true) || record.preferDirectTouch,
         )
-        if (activeInstall != null) {
+        val shownInstall = activeInstall ?: failedInstall?.takeIf { startingAction == null }
+        if (shownInstall != null) {
             SourceBand(stringResource(R.string.game_source_updates)) {
                 InstallRow(
-                    install = activeInstall,
+                    install = shownInstall,
                     title = gameTitle,
                     source = sourceName,
-                    onControl = { onControlInstall(activeInstall, it) },
-                    onRetry = { onRetryInstall(activeInstall) },
+                    onControl = { onControlInstall(shownInstall, it) },
+                    onRetry = { onRetryInstall(shownInstall) },
                     onOpenGame = {},
                 )
             }
         } else {
-            SourceUpdateBand(record, updateState, running, onCheckUpdates, onStartAction)
+            SourceUpdateBand(record, updateState, startingAction, running, onCheckUpdates, onStartAction)
         }
         if (cloudSyncSupported) {
             CloudSyncBand(
@@ -871,10 +934,19 @@ private fun SourceBand(
     }
 }
 
+/** The label column of [SourcePanel]'s facts. */
+private val SOURCE_LABEL_WIDTH = 72.dp
+
+/**
+ * Updates for a plugin game: check, then update (same branch, newer build), switch branch, or
+ * verify. The buttons stay put while checking or starting (the band only grows a status line),
+ * so nothing under a finger moves; a calm line always says where the check landed.
+ */
 @Composable
 private fun SourceUpdateBand(
     record: ManagedGameRecord,
     updateState: SourceUpdateState,
+    starting: SourceAction?,
     running: Boolean,
     onCheckUpdates: () -> Unit,
     onStartAction: (variantId: String, verify: Boolean) -> Unit,
@@ -887,13 +959,17 @@ private fun SourceUpdateBand(
     }
     val selectedVariant = variants.firstOrNull { it.id == pickedVariantId } ?: variants.firstOrNull()
     val action = selectedVariant?.let { variantAction(record, it) }
+    val switching = action == VariantAction.Update && selectedVariant.id != record.variantId
     val targetVariantId = selectedVariant?.id ?: record.variantId
+    val checking = updateState == SourceUpdateState.Checking
+    val busy = checking || starting != null
     SourceBand(
         stringResource(R.string.game_source_updates),
         trailing = {
             when {
                 updateState is SourceUpdateState.Failed ->
                     StatusPill(stringResource(R.string.pill_failed), Tone.Danger)
+                switching -> StatusPill(stringResource(R.string.game_source_switch_branch), Tone.Info)
                 action == VariantAction.Update ->
                     StatusPill(stringResource(R.string.catalog_status_update), Tone.Accent)
                 action == VariantAction.Verify ->
@@ -901,75 +977,129 @@ private fun SourceUpdateBand(
             }
         },
     ) {
-        when (updateState) {
-            SourceUpdateState.Checking -> {
-                ProgressTrack(null, ticks = false, height = 4.dp)
+        Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) ProgressTrack(null, ticks = false, height = 3.dp)
+            val status = when {
+                starting == SourceAction.Verify -> stringResource(R.string.game_source_starting_verify)
+                starting == SourceAction.Update -> stringResource(R.string.game_source_starting_update)
+                checking -> stringResource(R.string.game_source_checking)
+                updateState is SourceUpdateState.Failed ->
+                    stringResource(R.string.game_source_check_failed, updateState.message)
+                updateState is SourceUpdateState.Loaded -> when {
+                    selectedVariant == null -> stringResource(R.string.game_source_no_variants)
+                    switching -> stringResource(
+                        R.string.game_source_switch_detail,
+                        selectedVariant.label?.ifBlank { null } ?: selectedVariant.id,
+                    )
+                    action == VariantAction.Update -> stringResource(
+                        R.string.game_source_update_detail,
+                        selectedVariant.buildToken?.let(::formatBuildSummary) ?: selectedVariant.id,
+                    )
+                    else -> stringResource(R.string.game_source_up_to_date)
+                }
+                else -> null
+            }
+            if (status != null) {
                 Text(
-                    stringResource(R.string.game_source_checking),
+                    status,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
+                    color = if (updateState is SourceUpdateState.Failed && !busy) colors.danger else colors.textMuted,
                 )
             }
-            is SourceUpdateState.Failed ->
-                Text(
-                    stringResource(R.string.game_source_check_failed, updateState.message),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.danger,
+            if (variants.size > 1) {
+                BranchSelector(
+                    variants = variants,
+                    selectedId = selectedVariant?.id,
+                    installedId = record.variantId,
+                    enabled = !busy,
+                    onSelect = { pickedVariantId = it },
                 )
-            is SourceUpdateState.Loaded ->
-                if (variants.size > 1) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        variants.forEach { v ->
-                            Chip(
-                                label = v.label?.ifBlank { null } ?: v.id,
-                                selected = v.id == selectedVariant?.id,
-                                onClick = { pickedVariantId = v.id },
-                            )
-                        }
-                    }
-                }
-            SourceUpdateState.Idle -> Unit
+            }
         }
-        if (updateState != SourceUpdateState.Checking) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (action == VariantAction.Update) {
-                    AmphoraButton(
-                        stringResource(R.string.btn_update),
-                        { onStartAction(targetVariantId, false) },
-                        kind = ButtonKind.Primary,
-                        size = ButtonSize.Compact,
-                        icon = Icons.Outlined.Download,
-                        enabled = !running,
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (action == VariantAction.Update) {
+                AmphoraButton(
+                    stringResource(if (switching) R.string.game_source_switch_branch else R.string.btn_update),
+                    { onStartAction(targetVariantId, false) },
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Download,
+                    enabled = !running && !busy,
+                )
+            }
+            AmphoraButton(
+                stringResource(
+                    when {
+                        checking -> R.string.game_source_checking_short
+                        updateState == SourceUpdateState.Idle -> R.string.btn_check_updates
+                        else -> R.string.btn_check_again
+                    },
+                ),
+                onCheckUpdates,
+                kind = if (action == VariantAction.Update) ButtonKind.Ghost else ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Refresh,
+                enabled = !busy,
+            )
+            AmphoraButton(
+                stringResource(R.string.btn_verify_files),
+                { onStartAction(targetVariantId, true) },
+                kind = ButtonKind.Ghost,
+                size = ButtonSize.Compact,
+                enabled = !running && !busy,
+            )
+        }
+    }
+}
+
+/** "Branch: <label> ▾", an anchored menu of the source's variants (the installed one marked). */
+@Composable
+private fun BranchSelector(
+    variants: List<GameVariant>,
+    selectedId: String?,
+    installedId: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val colors = Amphora.colors
+    var open by remember { mutableStateOf(false) }
+    val label: (GameVariant) -> String = { v -> v.label?.ifBlank { null } ?: v.id }
+    val selected = variants.firstOrNull { it.id == selectedId }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            stringResource(R.string.game_source_branch),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+            modifier = Modifier.width(SOURCE_LABEL_WIDTH - 10.dp),
+        )
+        Box {
+            AmphoraButton(
+                selected?.let(label) ?: "—",
+                { open = true },
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.KeyboardArrowDown,
+                enabled = enabled,
+            )
+            AmphoraMenu(expanded = open, onDismiss = { open = false }) {
+                variants.forEach { v ->
+                    AmphoraMenuItem(
+                        if (v.id == installedId) {
+                            stringResource(R.string.game_source_branch_installed, label(v))
+                        } else {
+                            label(v)
+                        },
+                        {
+                            open = false
+                            onSelect(v.id)
+                        },
+                        selected = v.id == selectedId,
                     )
                 }
-                AmphoraButton(
-                    stringResource(
-                        if (updateState ==
-                            SourceUpdateState.Idle
-                        ) {
-                            R.string.btn_check_updates
-                        } else {
-                            R.string.btn_check_again
-                        },
-                    ),
-                    onCheckUpdates,
-                    kind = if (action == VariantAction.Update) ButtonKind.Ghost else ButtonKind.Secondary,
-                    size = ButtonSize.Compact,
-                    icon = Icons.Outlined.Refresh,
-                )
-                AmphoraButton(
-                    stringResource(R.string.btn_verify_files),
-                    { onStartAction(targetVariantId, true) },
-                    kind = ButtonKind.Ghost,
-                    size = ButtonSize.Compact,
-                    enabled = !running,
-                )
             }
         }
     }
@@ -1089,105 +1219,168 @@ private fun Warnings(warnings: List<String>) {
     }
 }
 
-/** Technical detail on Game detail, folded until asked for; the fold survives navigation. */
+/**
+ * The stage's "N recommended settings applied" badge, as a button: it opens the list of what was
+ * applied and why, so a maintained fix is never a silent tag.
+ */
 @Composable
-internal fun GameDisclosure(
-    title: String,
-    summary: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    iconTint: Color = Amphora.colors.textMuted,
-    headerTrailing: @Composable RowScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var expanded by rememberSaveable(title) { mutableStateOf(false) }
-    DisclosurePanel(
-        title = title,
-        expanded = expanded,
-        onToggle = { expanded = !expanded },
-        modifier = modifier,
-        summary = summary,
-        summaryMono = true,
-        icon = icon,
-        iconTint = iconTint,
-        toggleLabel = stringResource(if (expanded) R.string.game_panel_collapse else R.string.game_panel_expand, title),
-        headerTrailing = headerTrailing,
-        content = content,
-    )
-}
-
-/** One block of technical detail: a folding row on compact screens, a tile + body on wide ones. */
-internal class DetailSection(
-    val key: String,
-    val title: String,
-    val summary: String,
-    val icon: ImageVector,
-    val iconTint: Color? = null,
-    val trailing: @Composable RowScope.() -> Unit = {},
-    val content: @Composable ColumnScope.() -> Unit,
-)
-
-@Composable
-private fun GameDisclosure(section: DetailSection) {
-    GameDisclosure(
-        title = section.title,
-        summary = section.summary,
-        icon = section.icon,
-        iconTint = section.iconTint ?: Amphora.colors.textMuted,
-        headerTrailing = section.trailing,
-        content = section.content,
-    )
+private fun RecommendedFixesPill(count: Int, onClick: () -> Unit) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.small
+    Row(
+        Modifier
+            .clip(shape)
+            .background(colors.ok.copy(alpha = 0.12f))
+            .border(1.dp, colors.ok.copy(alpha = 0.45f), shape)
+            .focusableClick(shape, onClick = onClick)
+            .padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            pluralStringResource(R.plurals.game_tag_recommended, count, count),
+            style = Amphora.type.overline,
+            color = colors.ok,
+            maxLines = 1,
+        )
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.ok,
+            modifier = Modifier.size(14.dp),
+        )
+    }
 }
 
 /**
- * Wide layout for the detail sections: four equal tiles in one row (no full-width rows with a
- * gulf between title and status), and the chosen section opening full width underneath.
+ * Saves and container, flat: status and sizes, the save actions and runtime libraries up front,
+ * the prefix's facts and its two ways to start over (13 §3.7: rebuilding keeps `C:\\users`,
+ * deleting takes it too) one quiet fold below.
  */
 @Composable
-private fun DetailTabs(sections: List<DetailSection>) {
-    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = sections.firstOrNull { it.key == selectedKey }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            sections.forEach { section ->
-                DetailTile(
-                    section = section,
-                    selected = section.key == selectedKey,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                ) { selectedKey = if (selectedKey == section.key) null else section.key }
+private fun SavesPanel(
+    game: Game,
+    info: PrefixInfo?,
+    pendingRedists: List<RedistRecommendation>,
+    idle: Boolean,
+    onExportSaves: () -> Unit,
+    onImportSaves: () -> Unit,
+    onOpenRedist: () -> Unit,
+    onReset: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = Amphora.colors
+    var maintenanceOpen by rememberSaveable(game.id) { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                stringResource(R.string.game_section_saves_prefix),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                info == null -> Unit
+                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Info)
+                info.initialized -> StatusPill(stringResource(R.string.pill_ready), Tone.Ok)
+                else -> StatusPill(stringResource(R.string.pill_not_created), Tone.Neutral)
             }
         }
-        AnimatedContent(
-            targetState = selected,
-            contentKey = { it?.key },
-            transitionSpec = {
-                (fadeIn(tween(180)) + expandVertically(tween(220))) togetherWith
-                    (fadeOut(tween(120)) + shrinkVertically(tween(180)))
-            },
-            label = "detailBody",
-        ) { section ->
-            if (section == null) {
-                Spacer(Modifier.fillMaxWidth())
-            } else {
-                Panel(Modifier.fillMaxWidth()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            section.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Amphora.colors.text,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconAction(
-                            Icons.Outlined.Close,
-                            stringResource(R.string.game_panel_collapse, section.title),
-                            { selectedKey = null },
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    section.content(this)
+        Spacer(Modifier.height(10.dp))
+        if (info == null) {
+            ProgressTrack(null, ticks = false, height = 4.dp)
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Readout(stringResource(R.string.readout_userdata), Formats.bytes(info.userdataBytes))
+                Readout(stringResource(R.string.readout_disk_used), Formats.bytes(info.bytes))
+            }
+        }
+        if (pendingRedists.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(
+                    R.string.game_saves_redist_hint,
+                    pendingRedists.joinToString(", ") { it.pack.shortTitle },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.ok,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AmphoraButton(
+                stringResource(R.string.btn_export_saves),
+                onExportSaves,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Upload,
+                enabled = idle,
+            )
+            AmphoraButton(
+                stringResource(R.string.btn_import_saves),
+                onImportSaves,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Download,
+                enabled = idle,
+            )
+            AmphoraButton(
+                stringResource(R.string.redist_section_label),
+                onOpenRedist,
+                kind = if (pendingRedists.isNotEmpty()) ButtonKind.Primary else ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Inventory2,
+                badge = pendingRedists.size,
+                badgeDescription = pluralStringResource(
+                    R.plurals.game_redist_badge_description,
+                    pendingRedists.size,
+                    pendingRedists.size,
+                ),
+            )
+        }
+        if (info != null) {
+            Spacer(Modifier.height(10.dp))
+            InlineDisclosure(
+                label = stringResource(R.string.game_saves_maintenance),
+                expanded = maintenanceOpen,
+                onToggle = { maintenanceOpen = !maintenanceOpen },
+            ) {
+                PrefixFacts(game, info)
+                Spacer(Modifier.height(10.dp))
+                Hairline()
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AmphoraButton(
+                        stringResource(R.string.btn_rebuild_prefix),
+                        onReset,
+                        kind = ButtonKind.Danger,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.RestartAlt,
+                        enabled = idle && info.record != null,
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.btn_delete_prefix_saves),
+                        onDelete,
+                        kind = ButtonKind.Danger,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.DeleteOutline,
+                        enabled = idle && (info.record != null || info.userdataFiles > 0),
+                    )
                 }
             }
         }
@@ -1195,53 +1388,297 @@ private fun DetailTabs(sections: List<DetailSection>) {
 }
 
 @Composable
-private fun DetailTile(section: DetailSection, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun PrefixFacts(game: Game, info: PrefixInfo) {
     val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.large
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (selected) colors.surfaceRaised else colors.surface)
-            .border(1.dp, if (selected) colors.accent.copy(alpha = 0.55f) else colors.hairline, shape)
-            .focusableClick(shape, onClickLabel = section.title, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            Modifier.heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            IconTile(section.icon, tint = section.iconTint ?: if (selected) colors.accent else colors.textMuted)
-            Text(
-                section.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                section.trailing(this)
-                Icon(
-                    if (selected) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = if (selected) colors.accent else colors.textFaint,
-                    modifier = Modifier.size(18.dp),
+    val date = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val shared = game.prefixId != game.id
+    val baseDesc = stringResource(
+        when {
+            info.stale -> R.string.prefix_desc_stale
+            info.initialized -> R.string.prefix_desc_ready
+            else -> R.string.prefix_desc_uninit
+        },
+    )
+    Text(
+        baseDesc + if (shared) stringResource(R.string.prefix_desc_shared, game.prefixId) else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.textMuted,
+    )
+    Spacer(Modifier.height(6.dp))
+    SelectionContainer {
+        Column {
+            KeyValueRow(stringResource(R.string.readout_files), info.files.toString(), labelWidth = DETAIL_LABEL_WIDTH)
+            KeyValueRow(stringResource(R.string.readout_links), info.links.toString(), labelWidth = DETAIL_LABEL_WIDTH)
+            KeyValueRow(stringResource(R.string.kv_prefix), info.id, labelWidth = DETAIL_LABEL_WIDTH)
+            KeyValueRow(stringResource(R.string.kv_directory), info.dir.path, labelWidth = DETAIL_LABEL_WIDTH)
+            KeyValueRow("C:\\users", info.userdata.path, labelWidth = DETAIL_LABEL_WIDTH)
+            info.record?.let { record ->
+                KeyValueRow(stringResource(R.string.kv_recipe), record.recipe, labelWidth = DETAIL_LABEL_WIDTH)
+                KeyValueRow(
+                    stringResource(R.string.kv_created),
+                    date.format(Date(record.createdAt)),
+                    mono = false,
+                    labelWidth = DETAIL_LABEL_WIDTH,
                 )
             }
         }
-        if (section.summary.isNotEmpty()) {
+    }
+}
+
+/** The label column of the detail page's key/value facts, so values line up down a sheet. */
+private val DETAIL_LABEL_WIDTH = 88.dp
+
+/** Files and diagnostics, one compact row: the executable at a glance, the full readout a tap away. */
+@Composable
+private fun DiagnosticsRow(game: Game, onRefresh: () -> Unit, onOpen: () -> Unit) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.large
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, shape)
+            .focusableClick(shape, onClickLabel = stringResource(R.string.game_section_diagnostics), onClick = onOpen)
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        IconTile(Icons.Outlined.Description, tint = colors.textMuted)
+        Column(Modifier.weight(1f)) {
             Text(
-                section.summary,
+                stringResource(R.string.game_section_diagnostics),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                maxLines = 1,
+            )
+            Text(
+                "${game.exeName} · ${Formats.bytes(game.exeSize)}",
                 style = Amphora.type.monoSmall,
                 color = colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        AmphoraButton(
+            stringResource(R.string.btn_reload),
+            onRefresh,
+            kind = ButtonKind.Ghost,
+            size = ButtonSize.Compact,
+            icon = Icons.Outlined.Refresh,
+        )
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/** A detail sheet's title row: what it is, an optional one-line summary, and close. */
+@Composable
+private fun SheetHeader(title: String, summary: String?, onDismiss: () -> Unit) {
+    val colors = Amphora.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.text)
+            if (summary != null) Text(summary, style = Amphora.type.monoSmall, color = colors.textMuted)
+        }
+        IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss)
+    }
+    Spacer(Modifier.height(12.dp))
+    Hairline()
+}
+
+/** Every maintained fix applied to this game: the setting, its value, why, and where it comes from. */
+@Composable
+private fun RecommendedFixesSheet(
+    visible: Boolean,
+    fixes: List<ResolvedSetting>,
+    onAdjust: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AmphoraSideSheet(visible = visible, onDismiss = onDismiss, width = if (Amphora.compact) null else 420.dp) {
+        val colors = Amphora.colors
+        val androidContext = LocalContext.current
+        val applied = fixes.count { it.source is ValueSource.Fix }
+        SheetHeader(
+            stringResource(R.string.game_fixes_sheet_title),
+            pluralStringResource(R.plurals.game_tag_recommended, applied, applied),
+            onDismiss,
+        )
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScrollEdgeFade(scroll)
+                .verticalScroll(scroll)
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            fixes.forEachIndexed { index, item ->
+                if (index > 0) Hairline()
+                val fix = item.fix ?: return@forEachIndexed
+                val recommended = fix.values[item.spec.id] ?: item.value
+                val overridden = item.source !is ValueSource.Fix
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            item.spec.doc.title(androidContext),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.text,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Tag(
+                            display(item, recommended),
+                            tone = if (overridden) Tone.Neutral else Tone.Ok,
+                        )
+                    }
+                    Text(fix.reason, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                    Text(
+                        stringResource(R.string.game_fix_source, fix.source),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
+                    )
+                    if (overridden) {
+                        Text(
+                            stringResource(R.string.game_fix_overridden, display(item, item.value)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.info,
+                        )
+                    }
+                }
+            }
+        }
+        Hairline()
+        Spacer(Modifier.height(12.dp))
+        AmphoraButton(
+            stringResource(R.string.game_fixes_adjust),
+            onAdjust,
+            kind = ButtonKind.Secondary,
+            icon = Icons.Outlined.Tune,
+        )
+    }
+}
+
+/** The common runtime libraries for this game, recommended ones first, each installable in the prefix. */
+@Composable
+private fun RedistSideSheet(
+    visible: Boolean,
+    game: Game,
+    recommended: List<RedistRecommendation>,
+    installedIds: Set<String>,
+    idle: Boolean,
+    onDismiss: () -> Unit,
+) {
+    AmphoraSideSheet(visible = visible, onDismiss = onDismiss, width = if (Amphora.compact) null else 440.dp) {
+        SheetHeader(stringResource(R.string.redist_section_label), null, onDismiss)
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScrollEdgeFade(scroll)
+                .verticalScroll(scroll)
+                .padding(top = 12.dp),
+        ) {
+            CommonRedistSection(game = game, recommended = recommended, installedIds = installedIds, idle = idle)
+        }
+    }
+}
+
+/**
+ * Everything the launch is made of: the executable's fingerprint, then the effective command,
+ * desktop and overrides, with the engine's static defaults folded away. Selectable as one block;
+ * Copy uses the same formatter as the text shown.
+ */
+@Composable
+private fun DiagnosticsSideSheet(
+    visible: Boolean,
+    game: Game,
+    preview: PreviewState,
+    onRefresh: () -> Unit,
+    onCopy: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AmphoraSideSheet(visible = visible, onDismiss = onDismiss, width = if (Amphora.compact) null else 520.dp) {
+        val date = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+        SheetHeader(
+            stringResource(R.string.game_section_diagnostics),
+            "${game.exeName} · ${Formats.bytes(game.exeSize)}",
+            onDismiss,
+        )
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScrollEdgeFade(scroll)
+                .verticalScroll(scroll)
+                .padding(top = 12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SectionLabel(stringResource(R.string.game_section_executable), Modifier.weight(1f))
+                AmphoraButton(
+                    stringResource(R.string.btn_reload),
+                    onRefresh,
+                    kind = ButtonKind.Ghost,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Refresh,
+                )
+            }
+            SelectionContainer {
+                Column {
+                    KeyValueRow(stringResource(R.string.game_kv_file), game.exeName, labelWidth = DETAIL_LABEL_WIDTH)
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_dir),
+                        game.directory.path,
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_arch),
+                        stringResource(
+                            if (game.arch.native) R.string.game_arch_detail_native else R.string.game_arch_detail_x86,
+                            game.arch.label,
+                        ),
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_size),
+                        Formats.bytes(game.exeSize),
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_sha256),
+                        game.exeSha256,
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_appid),
+                        game.detectedAppId?.toString() ?: stringResource(R.string.game_appid_missing),
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.game_kv_added),
+                        date.format(Date(game.addedAt)),
+                        mono = false,
+                        labelWidth = DETAIL_LABEL_WIDTH,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Hairline()
+                    Spacer(Modifier.height(14.dp))
+                    ConfigSectionContent(game.title, preview, onCopy)
+                }
+            }
         }
     }
 }
@@ -1249,6 +1686,8 @@ private fun DetailTile(section: DetailSection, selected: Boolean, modifier: Modi
 /** Secondary header actions (artwork, rename, shortcut, hide, and destructive remove at bottom). */
 @Composable
 private fun GameOverflowMenu(
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
     canPinShortcut: Boolean,
     hidden: Boolean,
     uninstall: Boolean,
@@ -1259,14 +1698,14 @@ private fun GameOverflowMenu(
     onToggleHidden: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val close = { onOpenChange(false) }
     Box {
-        IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.game_more_actions), { open = true })
-        AmphoraMenu(expanded = open, onDismiss = { open = false }) {
+        IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.game_more_actions), { onOpenChange(true) })
+        AmphoraMenu(expanded = open, onDismiss = close) {
             AmphoraMenuItem(
                 stringResource(R.string.game_action_artwork),
                 {
-                    open = false
+                    close()
                     onChangeArtwork()
                 },
                 icon = Icons.Outlined.Image,
@@ -1274,7 +1713,7 @@ private fun GameOverflowMenu(
             AmphoraMenuItem(
                 stringResource(R.string.game_action_rename),
                 {
-                    open = false
+                    close()
                     onRename()
                 },
                 icon = Icons.Outlined.DriveFileRenameOutline,
@@ -1283,7 +1722,7 @@ private fun GameOverflowMenu(
                 AmphoraMenuItem(
                     stringResource(R.string.game_action_shortcut),
                     {
-                        open = false
+                        close()
                         onPinShortcut()
                     },
                     icon = Icons.AutoMirrored.Outlined.AddToHomeScreen,
@@ -1292,7 +1731,7 @@ private fun GameOverflowMenu(
             AmphoraMenuItem(
                 stringResource(if (hidden) R.string.game_action_unhide else R.string.game_action_hide),
                 {
-                    open = false
+                    close()
                     onToggleHidden()
                 },
                 icon = if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
@@ -1301,270 +1740,13 @@ private fun GameOverflowMenu(
             AmphoraMenuItem(
                 stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
                 {
-                    open = false
+                    close()
                     onRemove()
                 },
                 icon = Icons.Outlined.DeleteOutline,
                 danger = true,
                 enabled = canRemove,
             )
-        }
-    }
-}
-
-/** Combined diagnostics section: executable fingerprint + reload, and effective launch config + copy. */
-@Composable
-private fun diagnosticsSection(
-    game: Game,
-    preview: PreviewState,
-    onRefresh: () -> Unit,
-    onCopy: (String) -> Unit,
-): DetailSection {
-    val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-    return DetailSection(
-        key = "diagnostics",
-        title = stringResource(R.string.game_section_diagnostics),
-        summary = "${game.exeName} · ${Formats.bytes(game.exeSize)}",
-        icon = Icons.Outlined.Description,
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SectionLabel(stringResource(R.string.game_section_executable), Modifier.weight(1f))
-            AmphoraButton(
-                stringResource(R.string.btn_reload),
-                onRefresh,
-                kind = ButtonKind.Ghost,
-                size = ButtonSize.Compact,
-                icon = Icons.Outlined.Refresh,
-            )
-        }
-        KeyValueRow(stringResource(R.string.game_kv_file), game.exeName)
-        KeyValueRow(stringResource(R.string.game_kv_dir), game.directory.path)
-        KeyValueRow(
-            stringResource(R.string.game_kv_arch),
-            stringResource(
-                if (game.arch.native) R.string.game_arch_detail_native else R.string.game_arch_detail_x86,
-                game.arch.label,
-            ),
-        )
-        KeyValueRow(stringResource(R.string.game_kv_size), Formats.bytes(game.exeSize))
-        KeyValueRow(stringResource(R.string.game_kv_sha256), game.exeSha256)
-        KeyValueRow(
-            stringResource(R.string.game_kv_appid),
-            game.detectedAppId?.toString() ?: stringResource(R.string.game_appid_missing),
-        )
-        KeyValueRow(stringResource(R.string.game_kv_added), date.format(Date(game.addedAt)), mono = false)
-        Spacer(Modifier.height(14.dp))
-        Hairline()
-        Spacer(Modifier.height(14.dp))
-        ConfigSectionContent(game.title, preview, onCopy)
-    }
-}
-
-/**
- * The game's prefix (13 §3.7): what it takes on disk, and the two ways to
- * start over. Rebuilding keeps `C:\\users`; deleting takes it too.
- */
-@Composable
-private fun prefixSection(
-    game: Game,
-    info: PrefixInfo?,
-    recommendedRedists: List<RedistRecommendation>,
-    installedRedists: Set<String>,
-    idle: Boolean,
-    onExportSaves: () -> Unit,
-    onImportSaves: () -> Unit,
-    onReset: () -> Unit,
-    onDelete: () -> Unit,
-): DetailSection {
-    val shared = game.prefixId != game.id
-    val pendingRecommended = remember(recommendedRedists, installedRedists) {
-        recommendedRedists.filter { it.pack.id !in installedRedists }
-    }
-    val summary = when {
-        info == null -> stringResource(R.string.prefix_summary_measuring)
-        info.stale || info.initialized -> Formats.bytes(info.bytes)
-        else -> ""
-    }
-    return DetailSection(
-        key = "prefix",
-        title = stringResource(R.string.game_section_saves_prefix),
-        summary = summary,
-        icon = Icons.Outlined.Inventory2,
-        trailing = {
-            if (pendingRecommended.isNotEmpty()) {
-                Tag(stringResource(R.string.redist_recommended_tag), tone = Tone.Ok)
-            }
-            when {
-                info == null -> Unit
-                info.stale -> StatusPill(stringResource(R.string.pill_rebuild), Tone.Info)
-                info.initialized -> StatusPill(stringResource(R.string.pill_ready), Tone.Ok)
-                else -> StatusPill(stringResource(R.string.pill_not_created), Tone.Neutral)
-            }
-        },
-    ) {
-        if (info == null) {
-            ProgressTrack(null, ticks = false, height = 4.dp)
-        } else {
-            PrefixBody(
-                game = game,
-                info = info,
-                shared = shared,
-                recommendedRedists = recommendedRedists,
-                installedRedists = installedRedists,
-                idle = idle,
-                onExportSaves = onExportSaves,
-                onImportSaves = onImportSaves,
-                onReset = onReset,
-                onDelete = onDelete,
-            )
-        }
-    }
-}
-
-/**
- * Prefix facts and actions beside the runtime-library list when there is room (two columns on
- * a tablet), stacked otherwise, so neither half floats in an empty full-width panel.
- */
-@Composable
-private fun PrefixBody(
-    game: Game,
-    info: PrefixInfo,
-    shared: Boolean,
-    recommendedRedists: List<RedistRecommendation>,
-    installedRedists: Set<String>,
-    idle: Boolean,
-    onExportSaves: () -> Unit,
-    onImportSaves: () -> Unit,
-    onReset: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val colors = Amphora.colors
-    val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-    val facts: @Composable () -> Unit = {
-        Column {
-            val baseDesc =
-                stringResource(
-                    when {
-                        info.stale -> R.string.prefix_desc_stale
-                        info.initialized -> R.string.prefix_desc_ready
-                        else -> R.string.prefix_desc_uninit
-                    },
-                )
-            Text(
-                baseDesc + if (shared) stringResource(R.string.prefix_desc_shared, game.prefixId) else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-            )
-            Spacer(Modifier.height(12.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Readout(stringResource(R.string.readout_disk_used), Formats.bytes(info.bytes))
-                Readout(stringResource(R.string.readout_files), info.files.toString())
-                Readout(stringResource(R.string.readout_links), info.links.toString())
-                Readout(stringResource(R.string.readout_userdata), Formats.bytes(info.userdataBytes))
-            }
-            Spacer(Modifier.height(12.dp))
-            KeyValueRow(stringResource(R.string.kv_prefix), info.id)
-            KeyValueRow(stringResource(R.string.kv_directory), info.dir.path)
-            KeyValueRow("C:\\users", info.userdata.path)
-            info.record?.let { record ->
-                KeyValueRow(stringResource(R.string.kv_recipe), record.recipe)
-                KeyValueRow(stringResource(R.string.kv_created), date.format(Date(record.createdAt)), mono = false)
-            }
-        }
-    }
-    val redist: @Composable () -> Unit = {
-        CommonRedistSection(
-            game = game,
-            recommended = recommendedRedists,
-            installedIds = installedRedists,
-            idle = idle,
-        )
-    }
-    val exportButton: @Composable () -> Unit = {
-        AmphoraButton(
-            stringResource(R.string.btn_export_saves),
-            onExportSaves,
-            kind = ButtonKind.Secondary,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.Upload,
-            enabled = idle,
-        )
-    }
-    val importButton: @Composable () -> Unit = {
-        AmphoraButton(
-            stringResource(R.string.btn_import_saves),
-            onImportSaves,
-            kind = ButtonKind.Secondary,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.Download,
-            enabled = idle,
-        )
-    }
-    val rebuildButton: @Composable () -> Unit = {
-        AmphoraButton(
-            stringResource(R.string.btn_rebuild_prefix),
-            onReset,
-            kind = ButtonKind.Secondary,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.RestartAlt,
-            enabled = idle && info.record != null,
-        )
-    }
-    val deleteButton: @Composable () -> Unit = {
-        AmphoraButton(
-            stringResource(R.string.btn_delete_prefix_saves),
-            onDelete,
-            kind = ButtonKind.Danger,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.DeleteOutline,
-            enabled = idle && (info.record != null || info.userdataFiles > 0),
-        )
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val twoColumn = maxWidth >= 760.dp
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (twoColumn) {
-                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    Box(Modifier.weight(1f)) { facts() }
-                    Box(Modifier.weight(1f)) { redist() }
-                }
-            } else {
-                facts()
-                Hairline()
-                redist()
-            }
-            Hairline()
-            if (twoColumn) {
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlowRow(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        exportButton()
-                        importButton()
-                        rebuildButton()
-                    }
-                    deleteButton()
-                }
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    exportButton()
-                    importButton()
-                    rebuildButton()
-                    deleteButton()
-                }
-            }
         }
     }
 }

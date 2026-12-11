@@ -6,9 +6,12 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.util.LruCache
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import build.amphora.library.GameArtwork
 import build.amphora.library.StoreCoverRef
 import build.amphora.plugin.ArtworkKind
@@ -16,9 +19,13 @@ import build.amphora.plugin.PluginException
 import build.amphora.plugin.host.PluginHost
 import build.amphora.plugins.PluginArtworkCache
 import build.amphora.sdk.library.Game
+import build.amphora.ui.components.CoverPalette
 import build.amphora.ui.components.LocalArtKind
+import build.amphora.ui.components.blurredFill
+import build.amphora.ui.components.decodeArtFile
 import build.amphora.ui.components.extractCoverPalette
-import build.amphora.ui.components.loadLocalArtBitmap
+import build.amphora.ui.components.findLocalArtFile
+import build.amphora.ui.components.fitWithin
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -27,9 +34,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,12 +90,31 @@ internal class GameArtworkStore(
     private val bgDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val inflight = ConcurrentHashMap<String, Job>()
     private val transientBackoffUntil = ConcurrentHashMap<String, Long>()
-    private val memoryCache = ConcurrentHashMap<String, GameArtwork>()
+
+    /** Card tier: icon, a <=640px cover, palette and a 48px blurred fill; byte-budgeted. */
+    private val cardCache = object : LruCache<String, CachedArtwork>(CARD_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CachedArtwork): Int = value.bytes
+    }
+
+    /** Stage tier: hero, logo, full-size cover and a 96px blurred fill, for the few stages on screen. */
+    private val stageCache = LruCache<String, CachedArtwork>(STAGE_CACHE_ENTRIES)
+
+    /** Which offline files sit next to each game's exe, so a reload never re-stats 36 paths. */
+    private val localProbes = ConcurrentHashMap<String, LocalProbe>()
 
     private val _revisions = MutableStateFlow<Map<String, Long>>(emptyMap())
     val revisions: StateFlow<Map<String, Long>> = _revisions.asStateFlow()
 
-    fun peekCached(gameId: String): GameArtwork? = memoryCache[gameId]
+    /** [gameId]'s revision alone: invalidating one game recomposes only that game's art. */
+    fun revisionFlow(gameId: String): Flow<Long> = _revisions.map { it[gameId] ?: 0L }.distinctUntilChanged()
+
+    fun revisionOf(gameId: String): Long = _revisions.value[gameId] ?: 0L
+
+    /** The cached art for [game] when it is still current: the same instances, so no re-upload. */
+    fun peek(game: Game, store: StoreCoverRef?, stage: Boolean): GameArtwork? {
+        val cache = if (stage) stageCache else cardCache
+        return cache.get(game.id)?.takeIf { it.matches(game, store, revisionOf(game.id)) }?.artwork
+    }
 
     fun hasCustomArtwork(gameId: String): Boolean {
         val dir = gameDir(gameId)
@@ -98,71 +127,140 @@ internal class GameArtworkStore(
         return runCatching { json.decodeFromString<GameArtworkMeta>(file.readText(Charsets.UTF_8)) }.getOrNull()
     }
 
-    /** Loads the best available multi-slot [GameArtwork] off the main thread without blocking on network. */
-    suspend fun load(game: Game, store: StoreCoverRef?): GameArtwork = withContext(Dispatchers.IO) {
+    /**
+     * Loads [game]'s art off the main thread without blocking on network: the card tier (icon,
+     * cover capped at [CARD_COVER_MAX], palette, blurred fill), or with [stage] also hero and logo.
+     * A cache hit returns the cached instance itself.
+     */
+    suspend fun load(game: Game, store: StoreCoverRef?, stage: Boolean = false): GameArtwork {
+        peek(game, store, stage)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val revision = revisionOf(game.id)
+            val artwork = if (stage) decodeStage(game, store) else decodeCard(game, store)
+            val entry = CachedArtwork(artwork, game.exePath, game.exeSha256, store, revision)
+            (if (stage) stageCache else cardCache).put(game.id, entry)
+            artwork
+        }
+    }
+
+    private suspend fun decodeCard(game: Game, store: StoreCoverRef?): GameArtwork {
         val dir = gameDir(game.id)
-        val iconBitmap = runCatching { ensureIcon(game) }.getOrNull()?.let { BitmapFactory.decodeFile(it.path) }
-
-        val customCover = decodeFile(File(dir, ArtworkSlot.Cover.customFile), ArtworkSlot.Cover.maxDim)
-        val customHero = decodeFile(File(dir, ArtworkSlot.Hero.customFile), ArtworkSlot.Hero.maxDim)
-        val customLogo = decodeFile(File(dir, ArtworkSlot.Logo.customFile), ArtworkSlot.Logo.maxDim)
-
-        val pluginCoverImg = if (customCover == null && store != null) {
+        val icon = decodeIcon(game)
+        val probe = probe(game)
+        val pluginCover = if (!File(dir, ArtworkSlot.Cover.customFile).isFile && store != null) {
             pluginArtwork.peekOrDisk(store.pluginId, store.sourceGameId)
         } else {
             null
         }
+        val coverFile = coverFile(dir, probe, pluginCover != null)
+        val cover = coverFile?.let { decodeArtFile(it, CARD_COVER_MAX) }?.asImageBitmap()
+            ?: pluginCover?.let { fitCard(it) }
+        val palette = palette(game, dir, probe, coverFile, pluginCover, store, icon)
+        val fill = cover?.let { blurredFill(it.asAndroidBitmap(), CARD_FILL_PX).asImageBitmap() }
+        return GameArtwork(icon = icon, cover = cover, palette = palette, fill = fill)
+    }
 
-        val autoCover = if (customCover == null && pluginCoverImg == null) {
-            decodeFile(File(dir, ArtworkSlot.Cover.autoFile), ArtworkSlot.Cover.maxDim)
+    private suspend fun decodeStage(game: Game, store: StoreCoverRef?): GameArtwork {
+        val dir = gameDir(game.id)
+        val card = peek(game, store, stage = false) ?: load(game, store, stage = false)
+        val probe = probe(game)
+        val hero = slotFile(dir, ArtworkSlot.Hero, probe.hero)?.let { decodeArtFile(it, ArtworkSlot.Hero.maxDim) }
+        val logo = slotFile(dir, ArtworkSlot.Logo, probe.logo)?.let { decodeArtFile(it, ArtworkSlot.Logo.maxDim) }
+        // Without a hero the cover itself fills the stage: decode it at full size rather than the card's.
+        val cover = if (hero == null) {
+            val pluginCover = if (!File(dir, ArtworkSlot.Cover.customFile).isFile && store != null) {
+                pluginArtwork.peekOrDisk(store.pluginId, store.sourceGameId)
+            } else {
+                null
+            }
+            coverFile(dir, probe, pluginCover != null)?.let { decodeArtFile(it, ArtworkSlot.Cover.maxDim) }
+                ?.asImageBitmap() ?: pluginCover ?: card.cover
         } else {
-            null
+            card.cover
         }
-        val autoHero = if (customHero == null) {
-            decodeFile(File(dir, ArtworkSlot.Hero.autoFile), ArtworkSlot.Hero.maxDim)
-        } else {
-            null
-        }
-        val autoLogo = if (customLogo == null) {
-            decodeFile(File(dir, ArtworkSlot.Logo.autoFile), ArtworkSlot.Logo.maxDim)
-        } else {
-            null
-        }
+        val heroImg = hero?.asImageBitmap()
+        val fill = (heroImg ?: cover)?.let { blurredFill(it.asAndroidBitmap(), STAGE_FILL_PX).asImageBitmap() }
+        return card.copy(cover = cover, hero = heroImg, logo = logo?.asImageBitmap(), fill = fill)
+    }
 
-        val localCover = if (customCover == null && pluginCoverImg == null && autoCover == null) {
-            loadLocalArtBitmap(game.exePath, LocalArtKind.Cover)
+    private suspend fun decodeIcon(game: Game): ImageBitmap? =
+        runCatching { ensureIcon(game) }.getOrNull()?.let { BitmapFactory.decodeFile(it.path) }?.asImageBitmap()
+
+    private fun probe(game: Game): LocalProbe = localProbes[game.id]?.takeIf { it.exePath == game.exePath }
+        ?: LocalProbe(
+            game.exePath,
+            findLocalArtFile(game.exePath, LocalArtKind.Cover),
+            findLocalArtFile(game.exePath, LocalArtKind.Hero),
+            findLocalArtFile(game.exePath, LocalArtKind.Logo),
+        ).also { localProbes[game.id] = it }
+
+    /** A slot's winning file: custom, then auto-fetched, then the offline file next to the exe. */
+    private fun slotFile(dir: File, slot: ArtworkSlot, local: File?): File? =
+        File(dir, slot.customFile).takeIf { it.isFile }
+            ?: File(dir, slot.autoFile).takeIf { it.isFile }
+            ?: local
+
+    /** The cover's file, unless plugin art outranks the auto-fetched and offline ones. */
+    private fun coverFile(dir: File, probe: LocalProbe, hasPluginCover: Boolean): File? = if (hasPluginCover) {
+        File(dir, ArtworkSlot.Cover.customFile).takeIf { it.isFile }
+    } else {
+        slotFile(dir, ArtworkSlot.Cover, probe.cover)
+    }
+
+    private fun fitCard(image: ImageBitmap): ImageBitmap {
+        val bitmap = image.asAndroidBitmap()
+        return if (maxOf(bitmap.width, bitmap.height) > CARD_COVER_MAX * 5 / 4) {
+            bitmap.fitWithin(CARD_COVER_MAX).asImageBitmap()
         } else {
-            null
+            image
         }
-        val localHero = if (customHero == null && autoHero == null) {
-            loadLocalArtBitmap(game.exePath, LocalArtKind.Hero)
-        } else {
-            null
+    }
+
+    /**
+     * The matte palette, from the stage's art first (hero, cover, plugin cover, icon) so card and
+     * stage agree. Cached in `palette.json` keyed by its source, so neither tier decodes a full
+     * image just for a hue.
+     */
+    private fun palette(
+        game: Game,
+        dir: File,
+        probe: LocalProbe,
+        coverFile: File?,
+        pluginCover: ImageBitmap?,
+        store: StoreCoverRef?,
+        icon: ImageBitmap?,
+    ): CoverPalette? {
+        val heroFile = slotFile(dir, ArtworkSlot.Hero, probe.hero)
+        val sourceFile = heroFile ?: coverFile
+        val key = when {
+            sourceFile != null -> "file:${sourceFile.path}:${sourceFile.length()}:${sourceFile.lastModified()}"
+            pluginCover != null && store != null -> "plugin:${store.pluginId}/${store.sourceGameId}"
+            icon != null -> "icon:${game.exeSha256 ?: game.exePath}"
+            else -> return null
         }
-        val localLogo = if (customLogo == null && autoLogo == null) {
-            loadLocalArtBitmap(game.exePath, LocalArtKind.Logo)
-        } else {
-            null
-        }
-
-        val coverBmp = customCover ?: autoCover ?: localCover
-        val heroBmp = customHero ?: autoHero ?: localHero
-        val logoBmp = customLogo ?: autoLogo ?: localLogo
-
-        val coverImg = coverBmp?.asImageBitmap() ?: pluginCoverImg
-        val heroImg = heroBmp?.asImageBitmap()
-        val logoImg = logoBmp?.asImageBitmap()
-
-        val paletteSource = heroBmp ?: coverBmp ?: pluginCoverImg?.asAndroidBitmap() ?: iconBitmap
-        val palette = paletteSource?.let(::extractCoverPalette)
-
-        GameArtwork(
-            icon = iconBitmap?.asImageBitmap(),
-            cover = coverImg,
-            palette = palette,
-            hero = heroImg,
-            logo = logoImg,
-        ).also { memoryCache[game.id] = it }
+        val cacheFile = File(dir, PALETTE_FILE)
+        runCatching { json.decodeFromString<CachedPalette>(cacheFile.readText(Charsets.UTF_8)) }.getOrNull()
+            ?.takeIf { it.key == key }
+            ?.let { cached ->
+                return if (cached.from == null ||
+                    cached.to == null
+                ) {
+                    null
+                } else {
+                    CoverPalette(Color(cached.from), Color(cached.to))
+                }
+            }
+        val source = sourceFile?.let { decodeArtFile(it, PALETTE_SOURCE_PX) }
+            ?: pluginCover?.asAndroidBitmap()
+            ?: icon?.asAndroidBitmap()
+        val palette = source?.let(::extractCoverPalette)
+        dir.mkdirs()
+        atomicWrite(
+            cacheFile,
+            json.encodeToString(CachedPalette(key, palette?.from?.toArgb(), palette?.to?.toArgb()))
+                .toByteArray(Charsets.UTF_8),
+        )
+        return palette
     }
 
     /**
@@ -439,7 +537,9 @@ internal class GameArtworkStore(
     }
 
     private fun invalidate(gameId: String) {
-        memoryCache.remove(gameId)
+        cardCache.remove(gameId)
+        stageCache.remove(gameId)
+        localProbes.remove(gameId)
         _revisions.update { map -> map + (gameId to ((map[gameId] ?: 0L) + 1L)) }
     }
 
@@ -467,17 +567,6 @@ internal class GameArtworkStore(
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         return opts.outWidth > 0 && opts.outHeight > 0
-    }
-
-    private fun decodeFile(file: File, maxDim: Int): Bitmap? {
-        if (!file.isFile || !file.canRead() || file.length() <= 0L) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        val largest = maxOf(bounds.outWidth, bounds.outHeight)
-        while (largest / sample > maxDim) sample *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun normalizePickedImage(raw: ByteArray, maxDim: Int): ByteArray? {
@@ -508,5 +597,34 @@ internal class GameArtworkStore(
         private const val TRANSIENT_BACKOFF_MS = 10L * 60 * 1000
         private const val PLUGIN_STAGE_RETRY_MS = 7L * 24 * 60 * 60 * 1000
         private const val MAX_PICKER_BYTES = 24 * 1024 * 1024
+        private const val PALETTE_FILE = "palette.json"
+        private const val CARD_COVER_MAX = 640
+        private const val CARD_FILL_PX = 48
+        private const val STAGE_FILL_PX = 96
+        private const val PALETTE_SOURCE_PX = 96
+        private const val CARD_CACHE_BYTES = 56 * 1024 * 1024
+        private const val STAGE_CACHE_ENTRIES = 3
     }
 }
+
+/** One tier's decoded art for a game, valid while its exe, store ref and revision are unchanged. */
+private class CachedArtwork(
+    val artwork: GameArtwork,
+    val exePath: String,
+    val exeSha256: String?,
+    val store: StoreCoverRef?,
+    val revision: Long,
+) {
+    val bytes: Int = listOfNotNull(artwork.icon, artwork.cover, artwork.hero, artwork.logo, artwork.fill)
+        .distinct()
+        .sumOf { it.asAndroidBitmap().allocationByteCount }
+        .coerceAtLeast(1)
+
+    fun matches(game: Game, store: StoreCoverRef?, revision: Long): Boolean =
+        exePath == game.exePath && exeSha256 == game.exeSha256 && this.store == store && this.revision == revision
+}
+
+private class LocalProbe(val exePath: String, val cover: File?, val hero: File?, val logo: File?)
+
+@Serializable
+private data class CachedPalette(val key: String, val from: Int? = null, val to: Int? = null)

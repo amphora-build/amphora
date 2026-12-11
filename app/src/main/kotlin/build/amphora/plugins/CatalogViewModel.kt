@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
+import build.amphora.game.SourceAction
 import build.amphora.plugin.ArtworkKind
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogFeed
@@ -144,7 +145,6 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
     private var searchJob: Job? = null
     private var userPickedFeed = false
     private val artwork = graph.pluginArtwork
-    private val notifiedDone = HashSet<String>()
 
     private val _ui = MutableStateFlow(CatalogUi())
     val ui: StateFlow<CatalogUi> = _ui.asStateFlow()
@@ -174,25 +174,6 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
 
     init {
         connect()
-        viewModelScope.launch {
-            var seeded = false
-            host.installs.collect { list ->
-                val done = list.filter { it.pluginId == pluginId && it.status == InstallState.STATUS_DONE }
-                if (!seeded) {
-                    done.forEach { notifiedDone += it.installId }
-                    seeded = true
-                    return@collect
-                }
-                for (item in done) {
-                    if (notifiedDone.add(item.installId)) {
-                        val title = item.title
-                            ?: graph.sdk.library.games.value?.firstOrNull { it.id == item.gameId }?.title
-                            ?: item.sourceGameId
-                        graph.messages.show(graph.string(R.string.msg_install_done, title), Message.Tone.Ok)
-                    }
-                }
-            }
-        }
     }
 
     /** Binds (or re-binds) the plugin and loads the first page once it is ready. */
@@ -509,8 +490,17 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
         _detail.value = null
     }
 
+    private val _starting = MutableStateFlow<Map<String, SourceAction>>(emptyMap())
+
+    /**
+     * Installs asked for but not yet started by the plugin, by source game: set the moment the
+     * button is pressed, so the first tap answers while the plugin binds and handshakes.
+     */
+    val starting: StateFlow<Map<String, SourceAction>> = _starting.asStateFlow()
+
     /** Installs, updates or (with [verify]) repairs [game] at [variantId], preserving the store title. */
     fun install(game: SourceGame, variantId: String, verify: Boolean) {
+        if (game.sourceGameId in _starting.value) return
         val title = game.title?.trim()?.ifEmpty { null }
         val existingEntry =
             host.managedGames.value.entries.firstOrNull { (_, record) ->
@@ -552,8 +542,25 @@ class CatalogViewModel(private val graph: AppGraph, val pluginId: String) : View
                 return
             }
         }
-        graph.pluginAction(graph.string(R.string.msg_install_started, title ?: game.sourceGameId)) {
-            host.install(pluginId, game.sourceGameId, variantId, verify = verify, title = title, sourceGame = game)
+        val id = game.sourceGameId
+        _starting.update { it + (id to if (verify) SourceAction.Verify else SourceAction.Update) }
+        graph.scope.launch {
+            try {
+                host.install(pluginId, id, variantId, verify = verify, title = title, sourceGame = game)
+                graph.messages.show(
+                    graph.string(
+                        if (verify) R.string.msg_verify_started else R.string.msg_install_started,
+                        title ?: id,
+                    ),
+                    Message.Tone.Ok,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.showPluginError(e)
+            } finally {
+                _starting.update { it - id }
+            }
         }
     }
 

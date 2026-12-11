@@ -206,9 +206,6 @@
     <string name="game_profile_fps_game">Game</string>
     <string name="game_profile_fps_unlimited">Unlimited</string>
     <string name="game_profile_fps_cap">%1$s FPS</string>
-    <string name="game_panel_expand">Expand %1$s</string>
-    <string name="game_panel_collapse">Collapse %1$s</string>
-    <string name="prefix_summary_measuring">Measuring…</string>
     <string name="game_readout_playtime">Playtime</string>
     <string name="game_readout_last">Last played</string>
     <string name="game_readout_current">Current</string>
@@ -356,7 +353,7 @@
     </plurals>
     <string name="settings_edit_desc">Edit %1$s</string>
     <string name="settings_tag_invalid">Invalid value</string>
-    <string name="settings_fix_overrides_global">Recommended setting overrides your global value: %1$s</string>
+    <string name="settings_fix_overrides_global">Recommended for this game instead of your global value (%1$s) · %2$s</string>
     <string name="settings_fix_reason">Recommended: %1$s</string>
     <string name="settings_source_global">Global</string>
     <string name="settings_source_fix">Recommended</string>
@@ -969,4 +966,37 @@
         <item quantity="other">Found %1$d games on this device</item>
     </plurals>
     <string name="library_empty_view_all_folders">View all &amp; game folders</string>
+    <string name="msg_verify_done">Verified %1$s</string>
+    <string name="msg_verify_failed">Verify failed: %1$s</string>
+    <string name="msg_install_failed">Install failed: %1$s</string>
+    <string name="downloads_clear_finished">Clear finished</string>
+    <string name="downloads_pill_failed">Download failed</string>
+    <plurals name="downloads_pill_active">
+        <item quantity="one">%1$d download</item>
+        <item quantity="other">%1$d downloads</item>
+    </plurals>
+    <string name="game_source_switch_branch">Switch branch</string>
+    <string name="game_source_starting_verify">Connecting to the source to verify files…</string>
+    <string name="game_source_starting_update">Preparing the update…</string>
+    <string name="game_source_no_variants">The source lists no builds for this game.</string>
+    <string name="game_source_switch_detail">Installs the %1$s branch in place of the current one.</string>
+    <string name="game_source_update_detail">Newer build available: %1$s</string>
+    <string name="game_source_up_to_date">Up to date with the source.</string>
+    <string name="game_source_checking_short">Checking…</string>
+    <string name="game_source_branch_installed">%1$s (installed)</string>
+    <string name="game_saves_redist_hint">Recommended runtime libraries: %1$s</string>
+    <plurals name="game_redist_badge_description">
+        <item quantity="one">%1$d recommended runtime library not installed</item>
+        <item quantity="other">%1$d recommended runtime libraries not installed</item>
+    </plurals>
+    <string name="game_saves_maintenance">Container details &amp; maintenance</string>
+    <string name="game_fixes_sheet_title">Recommended settings</string>
+    <string name="game_fix_source">Source: %1$s</string>
+    <string name="game_fix_overridden">Your setting wins here: %1$s</string>
+    <string name="game_fixes_adjust">Adjust in settings</string>
+    <string name="msg_verify_started">Verifying %1$s</string>
+    <string name="config_engine_defaults">Engine defaults · %1$d</string>
+    <string name="settings_fix_chip_overridden">recommended %1$s · now %2$s</string>
+    <string name="msg_runtime_verified">Runtime files verified · %1$s</string>
+    <string name="msg_runtime_verify_problem">Runtime check found a problem · %1$s</string>
 </resources>

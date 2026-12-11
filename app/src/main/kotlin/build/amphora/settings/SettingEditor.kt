@@ -1,6 +1,7 @@
 package build.amphora.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +115,21 @@ private fun ColumnScope.InspectorContent(
     val androidContext = LocalContext.current
     val spec = item.spec
     val setHere = context.setHere(item)
+    // A text setting's pending edit lives here, so the footer's one Done commits it: never two
+    // primary buttons, and Done never silently drops what was typed.
+    val textType = spec.type as? SettingType.Text
+    var draft by rememberSaveable(spec.id, item.value) { mutableStateOf(item.value) }
+    val draftError = textType?.validate(androidContext, draft)
+    val dirty = textType != null && draft != item.value
+    val commit = {
+        when {
+            !dirty -> onDismiss()
+            draftError == null -> {
+                onSet(draft)
+                onDismiss()
+            }
+        }
+    }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
@@ -136,7 +153,7 @@ private fun ColumnScope.InspectorContent(
     Spacer(Modifier.height(12.dp))
     Hairline()
 
-    val bodyScroll = rememberScrollState()
+    val bodyScroll = remember(spec.id) { ScrollState(0) }
     Column(
         Modifier
             .weight(1f)
@@ -182,7 +199,15 @@ private fun ColumnScope.InspectorContent(
                     label = { labels.getValue(it) },
                 )
             }
-            is SettingType.Text -> TextEditor(item, type, context, onSet)
+            is SettingType.Text -> TextEditor(
+                item = item,
+                type = type,
+                context = context,
+                draft = draft,
+                error = draftError,
+                onDraft = { draft = it },
+                onSubmit = commit,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -235,7 +260,12 @@ private fun ColumnScope.InspectorContent(
             enabled = setHere,
         )
         Spacer(Modifier.weight(1f))
-        AmphoraButton(stringResource(R.string.btn_done), onDismiss, kind = ButtonKind.Primary)
+        AmphoraButton(
+            stringResource(if (dirty) R.string.btn_save else R.string.btn_done),
+            commit,
+            kind = ButtonKind.Primary,
+            enabled = !dirty || draftError == null,
+        )
     }
 }
 
@@ -305,9 +335,13 @@ private fun OptionRow(
             .clip(shape)
             .background(if (selected) colors.accentSoft else colors.surfaceSunken)
             .border(1.dp, if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline, shape)
-            .focusableClick(shape, enabled = enabled && !selected, role = Role.RadioButton) {
-                AmphoraHaptics.tick(view)
-                onClick()
+            // The selected row stays a focus stop (choosing it must not eject gamepad focus); a
+            // second press on it is simply a no-op.
+            .focusableClick(shape, enabled = enabled, role = Role.RadioButton) {
+                if (!selected) {
+                    AmphoraHaptics.tick(view)
+                    onClick()
+                }
             }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -350,15 +384,15 @@ private fun TextEditor(
     item: ResolvedSetting,
     type: SettingType.Text,
     context: SettingsContext,
-    onSet: (String?) -> Unit,
+    draft: String,
+    error: String?,
+    onDraft: (String) -> Unit,
+    onSubmit: () -> Unit,
 ) {
-    val androidContext = LocalContext.current
-    var text by rememberSaveable(item.spec.id, item.value) { mutableStateOf(item.value) }
-    val error = type.validate(androidContext, text)
-    val changed = text != item.value
+    val changed = draft != item.value
     TextInput(
-        value = text,
-        onValueChange = { text = it },
+        value = draft,
+        onValueChange = onDraft,
         placeholder = stringResource(type.placeholderRes),
         mono = true,
         singleLine = !type.multiline,
@@ -369,17 +403,16 @@ private fun TextEditor(
         } else {
             null
         },
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = if (type.multiline) ImeAction.Default else ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
     )
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AmphoraButton(
-            stringResource(R.string.btn_save),
-            { onSet(text) },
-            kind = ButtonKind.Primary,
-            enabled = changed && error == null,
-        )
-        if (changed) AmphoraButton(stringResource(R.string.btn_restore), { text = item.value }, kind = ButtonKind.Ghost)
+    if (changed) {
+        Spacer(Modifier.height(10.dp))
+        AmphoraButton(stringResource(R.string.btn_restore), { onDraft(item.value) }, kind = ButtonKind.Ghost)
     }
 }
 

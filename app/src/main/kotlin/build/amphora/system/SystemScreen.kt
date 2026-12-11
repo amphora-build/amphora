@@ -336,6 +336,9 @@ private fun AddonsPanel(
     }
 }
 
+/** One label column for every fact on this page, so values line up panel to panel. */
+private val SYSTEM_LABEL_WIDTH = 112.dp
+
 @Composable
 private fun RuntimeReady(
     runtime: InstalledRuntime,
@@ -370,7 +373,7 @@ private fun RuntimeReady(
                 kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
                 icon = Icons.AutoMirrored.Outlined.FactCheck,
-                enabled = verify != Load.Loading,
+                enabled = verify != Load.Loading && idle,
             )
             when (verify) {
                 null -> Unit
@@ -397,20 +400,53 @@ private fun RuntimeReady(
             expanded = details,
             onToggle = { details = !details },
         ) {
-            KeyValueRow(stringResource(R.string.kv_commit), Formats.shortHash(manifest.wine.commit))
-            KeyValueRow(stringResource(R.string.kv_upstream), manifest.wine.upstreamTag)
-            KeyValueRow(stringResource(R.string.game_kv_arch), manifest.wine.archs.joinToString(" · "))
-            manifest.fex?.let { KeyValueRow("FEX", formatComponentVersion(it.version, it.commit)) }
-            manifest.dxvk?.let { KeyValueRow("DXVK", formatComponentVersion(it.version, it.commit)) }
-            manifest.vkd3d?.let { KeyValueRow("vkd3d-proton", formatComponentVersion(it.version, it.commit)) }
-            manifest.mesa?.let { KeyValueRow(stringResource(R.string.kv_gpu_driver), "Turnip · Mesa ${it.version}") }
+            KeyValueRow(
+                stringResource(R.string.kv_commit),
+                Formats.shortHash(manifest.wine.commit),
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
+            KeyValueRow(
+                stringResource(R.string.kv_upstream),
+                manifest.wine.upstreamTag,
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
+            KeyValueRow(
+                stringResource(R.string.game_kv_arch),
+                manifest.wine.archs.joinToString(" · "),
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
+            manifest.fex?.let {
+                KeyValueRow("FEX", formatComponentVersion(it.version, it.commit), labelWidth = SYSTEM_LABEL_WIDTH)
+            }
+            manifest.dxvk?.let {
+                KeyValueRow("DXVK", formatComponentVersion(it.version, it.commit), labelWidth = SYSTEM_LABEL_WIDTH)
+            }
+            manifest.vkd3d?.let {
+                KeyValueRow(
+                    "vkd3d-proton",
+                    formatComponentVersion(it.version, it.commit),
+                    labelWidth = SYSTEM_LABEL_WIDTH,
+                )
+            }
+            manifest.mesa?.let {
+                KeyValueRow(
+                    stringResource(R.string.kv_gpu_driver),
+                    "Turnip · Mesa ${it.version}",
+                    labelWidth = SYSTEM_LABEL_WIDTH,
+                )
+            }
             manifest.media?.let {
                 KeyValueRow(
                     stringResource(Component.Media.labelRes),
                     "GStreamer ${it.gstreamerVersion} · FFmpeg ${it.ffmpegVersion}",
+                    labelWidth = SYSTEM_LABEL_WIDTH,
                 )
             }
-            KeyValueRow(stringResource(R.string.kv_abi), "${manifest.abi} · API ${manifest.minSdk}+")
+            KeyValueRow(
+                stringResource(R.string.kv_abi),
+                "${manifest.abi} · API ${manifest.minSdk}+",
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
             Spacer(Modifier.height(10.dp))
             SectionLabel(stringResource(R.string.system_recipe_components))
             Spacer(Modifier.height(8.dp))
@@ -498,22 +534,33 @@ private fun DevicePanel(device: Load<DeviceInfo>) {
                     expanded = details,
                     onToggle = { details = !details },
                 ) {
-                    info.soc?.let { KeyValueRow("SoC", it) }
+                    info.soc?.let { KeyValueRow("SoC", it, labelWidth = SYSTEM_LABEL_WIDTH) }
                     KeyValueRow(
                         stringResource(R.string.kv_renderer),
                         info.gpu ?: stringResource(R.string.value_unknown),
+                        labelWidth = SYSTEM_LABEL_WIDTH,
                     )
-                    KeyValueRow("Android", "${info.android} · API ${info.sdk}")
+                    KeyValueRow("Android", "${info.android} · API ${info.sdk}", labelWidth = SYSTEM_LABEL_WIDTH)
                     KeyValueRow(
                         stringResource(R.string.kv_kernel),
                         info.kernel.substringBefore('-').substringBefore(' '),
+                        labelWidth = SYSTEM_LABEL_WIDTH,
                     )
-                    KeyValueRow(stringResource(R.string.kv_page_size), Formats.bytes(info.pageSize))
+                    KeyValueRow(
+                        stringResource(R.string.kv_page_size),
+                        Formats.bytes(info.pageSize),
+                        labelWidth = SYSTEM_LABEL_WIDTH,
+                    )
                     KeyValueRow(
                         stringResource(R.string.kv_storage),
                         "${Formats.bytes(info.storageFree)} / ${Formats.bytes(info.storageTotal)}",
+                        labelWidth = SYSTEM_LABEL_WIDTH,
                     )
-                    KeyValueRow(stringResource(R.string.kv_abi), info.abis.joinToString(" "))
+                    KeyValueRow(
+                        stringResource(R.string.kv_abi),
+                        info.abis.joinToString(" "),
+                        labelWidth = SYSTEM_LABEL_WIDTH,
+                    )
                 }
             }
         }
@@ -634,6 +681,7 @@ private fun TemplateRows(template: TemplateInfo?) {
             stringResource(R.string.kv_template),
             stringResource(R.string.system_template_pending),
             mono = false,
+            labelWidth = SYSTEM_LABEL_WIDTH,
         )
         return
     }
@@ -642,6 +690,7 @@ private fun TemplateRows(template: TemplateInfo?) {
     KeyValueRow(
         stringResource(R.string.kv_template),
         "$linksText · $filesText · ${Formats.bytes(template.bytes)}",
+        labelWidth = SYSTEM_LABEL_WIDTH,
     )
     KeyValueRow(
         stringResource(R.string.kv_built_at),
@@ -651,6 +700,7 @@ private fun TemplateRows(template: TemplateInfo?) {
             template.buildMillis / 1000,
         ),
         mono = false,
+        labelWidth = SYSTEM_LABEL_WIDTH,
     )
 }
 
@@ -939,10 +989,18 @@ private fun AboutRow(recipeId: String, dataDir: String) {
             onToggle = { details = !details },
             modifier = Modifier.padding(start = 54.dp, end = 10.dp, bottom = 6.dp),
         ) {
-            KeyValueRow(stringResource(R.string.kv_package), BuildConfig.APPLICATION_ID)
-            KeyValueRow(stringResource(R.string.kv_recipe), recipeId)
-            KeyValueRow(stringResource(R.string.kv_data), dataDir)
-            KeyValueRow(stringResource(R.string.kv_engine), "github.com/amphora-build/amphora-engine")
+            KeyValueRow(
+                stringResource(R.string.kv_package),
+                BuildConfig.APPLICATION_ID,
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
+            KeyValueRow(stringResource(R.string.kv_recipe), recipeId, labelWidth = SYSTEM_LABEL_WIDTH)
+            KeyValueRow(stringResource(R.string.kv_data), dataDir, labelWidth = SYSTEM_LABEL_WIDTH)
+            KeyValueRow(
+                stringResource(R.string.kv_engine),
+                "github.com/amphora-build/amphora-engine",
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
         }
     }
 }

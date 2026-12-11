@@ -7,6 +7,7 @@ import androidx.core.graphics.scale
 import java.io.File
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val IMAGE_EXTENSIONS = listOf("png", "jpg", "jpeg", "webp")
@@ -37,7 +38,15 @@ public fun loadLocalCoverBitmap(exePath: String): Bitmap? = loadLocalArtBitmap(e
  * Looks for an offline image of [kind] next to [exePath] (or its parent when the executable lives
  * inside a standard `bin`/`Win64` subdirectory), downsampled to the kind's maximum dimension.
  */
-public fun loadLocalArtBitmap(exePath: String, kind: LocalArtKind): Bitmap? {
+public fun loadLocalArtBitmap(exePath: String, kind: LocalArtKind): Bitmap? =
+    findLocalArtFile(exePath, kind)?.let { decodeArtFile(it, kind.maxDim) }
+
+/**
+ * The offline image of [kind] next to [exePath] (or its parent when the executable lives inside a
+ * standard `bin`/`Win64` subdirectory), without decoding it: callers that cache the probe skip the
+ * up-to-36 file stats on the next load.
+ */
+public fun findLocalArtFile(exePath: String, kind: LocalArtKind): File? {
     val exeDir = File(exePath).parentFile ?: return null
     val dirs = buildList {
         add(exeDir)
@@ -48,20 +57,100 @@ public fun loadLocalArtBitmap(exePath: String, kind: LocalArtKind): Bitmap? {
             if (grandParent != null && parent.name.lowercase() in BIN_SUBDIRS) add(grandParent)
         }
     }
-    val file = dirs.firstNotNullOfOrNull { dir ->
+    return dirs.firstNotNullOfOrNull { dir ->
         kind.stems.firstNotNullOfOrNull { stem ->
             IMAGE_EXTENSIONS.firstNotNullOfOrNull { ext ->
                 File(dir, "$stem.$ext").takeIf { it.isFile && it.canRead() && it.length() in 1L..20_000_000L }
             }
         }
-    } ?: return null
+    }
+}
+
+/**
+ * Decodes [file] with its longest side at most [maxDim]: a power-of-two subsample on decode, then
+ * one filtered scale to the exact bound, so a 1024px cover asked for at 640 is not halved to 512.
+ */
+public fun decodeArtFile(file: File, maxDim: Int): Bitmap? {
+    if (!file.isFile || !file.canRead() || file.length() <= 0L) return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
-    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-    while (maxDim / sample > kind.maxDim) sample *= 2
-    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    val largest = maxOf(bounds.outWidth, bounds.outHeight)
+    while (largest / (sample * 2) >= maxDim) sample *= 2
+    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: return null
+    return decoded.fitWithin(maxDim)
+}
+
+/** [this] scaled down (never up) so its longest side is at most [maxDim]. */
+public fun Bitmap.fitWithin(maxDim: Int): Bitmap {
+    val largest = maxOf(width, height)
+    if (largest <= maxDim) return this
+    val f = maxDim.toFloat() / largest
+    return scale((width * f).roundToInt().coerceAtLeast(1), (height * f).roundToInt().coerceAtLeast(1))
+}
+
+/**
+ * A tiny, pre-blurred copy of [source] (longest side [maxSide], three box passes of [radius] ≈ a
+ * Gaussian), for the soft fills behind art. Drawn upscaled with bilinear filtering it reads like a
+ * live 36–40dp blur at a fraction of the cost: no offscreen layer or RenderEffect per card.
+ */
+public fun blurredFill(source: Bitmap, maxSide: Int, radius: Int = 4): Bitmap {
+    var small = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+    // Halve first so the final filtered scale averages neighbours instead of skipping them.
+    while (maxOf(small.width, small.height) >= maxSide * 4) {
+        val next = small.scale((small.width / 2).coerceAtLeast(1), (small.height / 2).coerceAtLeast(1))
+        if (small !== source) small.recycle()
+        small = next
+    }
+    val fitted = small.fitWithin(maxSide)
+    if (fitted !== small && small !== source) small.recycle()
+    val w = fitted.width
+    val h = fitted.height
+    val pixels = IntArray(w * h)
+    fitted.getPixels(pixels, 0, w, 0, 0, w, h)
+    if (fitted !== source) fitted.recycle()
+    val scratch = IntArray(w * h)
+    repeat(3) {
+        boxBlur(pixels, scratch, w, h, radius, horizontal = true)
+        boxBlur(scratch, pixels, w, h, radius, horizontal = false)
+    }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+}
+
+/** One separable box-blur pass of [src] into [dst], clamping at the edges. */
+private fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val lines = if (horizontal) h else w
+    val len = if (horizontal) w else h
+    val div = 2 * r + 1
+    for (line in 0 until lines) {
+        fun at(i: Int): Int {
+            val c = i.coerceIn(0, len - 1)
+            return src[if (horizontal) line * w + c else c * w + line]
+        }
+        var a = 0
+        var rr = 0
+        var g = 0
+        var b = 0
+        for (i in -r..r) {
+            val p = at(i)
+            a += p ushr 24
+            rr += (p shr 16) and 0xFF
+            g += (p shr 8) and 0xFF
+            b += p and 0xFF
+        }
+        for (i in 0 until len) {
+            dst[if (horizontal) line * w + i else i * w + line] =
+                ((a / div) shl 24) or ((rr / div) shl 16) or ((g / div) shl 8) or (b / div)
+            val out = at(i - r)
+            val inn = at(i + r + 1)
+            a += (inn ushr 24) - (out ushr 24)
+            rr += ((inn shr 16) and 0xFF) - ((out shr 16) and 0xFF)
+            g += ((inn shr 8) and 0xFF) - ((out shr 8) and 0xFF)
+            b += (inn and 0xFF) - (out and 0xFF)
+        }
+    }
 }
 
 /**

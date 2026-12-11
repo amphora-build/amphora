@@ -3,6 +3,7 @@ package build.amphora.plugin.host
 import build.amphora.plugin.InstallState
 import build.amphora.plugin.PluginError
 import build.amphora.plugin.PluginInfo
+import build.amphora.plugin.SourceGame
 import build.amphora.sdk.session.LaunchExtras
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -86,6 +87,13 @@ public data class ActiveInstall(
     val gameId: String? = null,
     /** Store-provided display title when supplied to [PluginHost.install]. */
     val title: String? = null,
+    /** A repair (`verify`) rather than an install or update, as requested of [PluginHost.install]. */
+    val verify: Boolean = false,
+    /**
+     * The store listing this install was started with, so a retry keeps its compatibility
+     * metadata; null for installs re-attached after a host restart.
+     */
+    val sourceGame: SourceGame? = null,
 ) {
     /** Done, failed or cancelled: the plugin will report nothing more. */
     public val isTerminal: Boolean get() = status in InstallState.STATUS_DONE..InstallState.STATUS_CANCELLED

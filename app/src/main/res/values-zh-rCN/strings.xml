@@ -193,9 +193,6 @@
     <string name="game_profile_fps_game">跟随游戏</string>
     <string name="game_profile_fps_unlimited">不限帧</string>
     <string name="game_profile_fps_cap">%1$s 帧</string>
-    <string name="game_panel_expand">展开%1$s</string>
-    <string name="game_panel_collapse">收起%1$s</string>
-    <string name="prefix_summary_measuring">统计中…</string>
     <string name="game_readout_playtime">游戏时间</string>
     <string name="game_readout_last">上次</string>
     <string name="game_readout_current">本次</string>
@@ -336,7 +333,7 @@
     </plurals>
     <string name="settings_edit_desc">编辑%1$s</string>
     <string name="settings_tag_invalid">有无效值</string>
-    <string name="settings_fix_overrides_global">推荐配置覆盖了你的全局值：%1$s</string>
+    <string name="settings_fix_overrides_global">本游戏使用推荐值，替代你的全局值（%1$s）· %2$s</string>
     <string name="settings_fix_reason">推荐原因：%1$s</string>
     <string name="settings_source_global">全局</string>
     <string name="settings_source_fix">推荐</string>
@@ -916,4 +913,35 @@
         <item quantity="other">在本机找到 %1$d 个游戏</item>
     </plurals>
     <string name="library_empty_view_all_folders">查看全部与游戏文件夹</string>
+    <string name="msg_verify_done">校验完成：%1$s</string>
+    <string name="msg_verify_failed">校验失败：%1$s</string>
+    <string name="msg_install_failed">安装失败：%1$s</string>
+    <string name="downloads_clear_finished">清空已完成</string>
+    <string name="downloads_pill_failed">下载失败</string>
+    <plurals name="downloads_pill_active">
+        <item quantity="other">下载 %1$d</item>
+    </plurals>
+    <string name="game_source_switch_branch">切换分支</string>
+    <string name="game_source_starting_verify">正在连接来源并准备校验…</string>
+    <string name="game_source_starting_update">正在准备更新…</string>
+    <string name="game_source_no_variants">来源未提供此游戏的版本信息。</string>
+    <string name="game_source_switch_detail">将以 %1$s 分支替换当前安装。</string>
+    <string name="game_source_update_detail">有新版本：%1$s</string>
+    <string name="game_source_up_to_date">已是来源的最新版本。</string>
+    <string name="game_source_checking_short">检查中…</string>
+    <string name="game_source_branch_installed">%1$s（当前）</string>
+    <string name="game_saves_redist_hint">推荐安装运行库：%1$s</string>
+    <plurals name="game_redist_badge_description">
+        <item quantity="other">%1$d 个推荐运行库未安装</item>
+    </plurals>
+    <string name="game_saves_maintenance">容器详情与维护</string>
+    <string name="game_fixes_sheet_title">推荐配置</string>
+    <string name="game_fix_source">来源：%1$s</string>
+    <string name="game_fix_overridden">你的设置优先：%1$s</string>
+    <string name="game_fixes_adjust">在设置中调整</string>
+    <string name="msg_verify_started">正在校验 %1$s</string>
+    <string name="config_engine_defaults">引擎默认项 · %1$d</string>
+    <string name="settings_fix_chip_overridden">推荐 %1$s · 当前 %2$s</string>
+    <string name="msg_runtime_verified">运行库文件校验通过 · %1$s</string>
+    <string name="msg_runtime_verify_problem">运行库校验发现问题 · %1$s</string>
 </resources>

@@ -118,6 +118,21 @@ internal fun AppGraph.controlInstall(install: ActiveInstall, action: Int) = plug
     if (action == InstallAction.CANCEL) string(R.string.msg_install_cancelled) else null,
 ) { plugins.controlInstall(install.installId, action) }
 
+/** Starts [install] again as it was asked for: same variant, repair or install, title and listing. */
 internal fun AppGraph.retryInstall(install: ActiveInstall) = pluginAction(null) {
-    plugins.install(install.pluginId, install.sourceGameId, install.variantId)
+    plugins.install(
+        install.pluginId,
+        install.sourceGameId,
+        install.variantId,
+        verify = install.verify,
+        title = install.title,
+        sourceGame = install.sourceGame,
+    )
+}
+
+/** Dismisses every ended install (done, failed, cancelled) at once, as each row's Dismiss would. */
+internal fun AppGraph.clearFinishedInstalls() = pluginAction(null) {
+    plugins.installs.value.filter {
+        it.isTerminal
+    }.forEach { plugins.controlInstall(it.installId, InstallAction.FORGET) }
 }

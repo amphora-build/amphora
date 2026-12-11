@@ -17,7 +17,11 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +36,7 @@ import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.shell.shellQuote
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.IconAction
+import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Tag
@@ -112,10 +117,15 @@ private fun ReadyConfigBody(title: String, preview: LaunchPreview, onCopy: (Stri
         config.steamAppId?.let { Tag("appid=$it", tone = Tone.Info) }
     }
 
-    Spacer(Modifier.height(14.dp))
-    SectionLabel(stringResource(R.string.config_label_env, config.env.size))
-    Spacer(Modifier.height(4.dp))
-    config.env.forEach { EntryRow(it) }
+    // What this game's settings and fixes change stays in view; the engine's static defaults fold away.
+    val (engineEnv, ownEnv) = remember(config) { config.env.partition { it.fromEngine } }
+    val (engineDll, ownDll) = remember(config) { config.dllOverrides.partition { it.fromEngine } }
+    if (ownEnv.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        SectionLabel(stringResource(R.string.config_label_env, ownEnv.size))
+        Spacer(Modifier.height(4.dp))
+        ownEnv.forEach { EntryRow(it) }
+    }
 
     if (config.dxvkConfig.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
@@ -124,11 +134,25 @@ private fun ReadyConfigBody(title: String, preview: LaunchPreview, onCopy: (Stri
         config.dxvkConfig.forEach { EntryRow(it, separator = " = ") }
     }
 
-    if (config.dllOverrides.isNotEmpty()) {
+    if (ownDll.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
-        SectionLabel(stringResource(R.string.config_label_dll, config.dllOverrides.size))
+        SectionLabel(stringResource(R.string.config_label_dll, ownDll.size))
         Spacer(Modifier.height(4.dp))
-        config.dllOverrides.forEach { EntryRow(it, separator = "=") }
+        ownDll.forEach { EntryRow(it, separator = "=") }
+    }
+
+    val engineCount = engineEnv.size + engineDll.size
+    if (engineCount > 0) {
+        var engineOpen by rememberSaveable(title) { mutableStateOf(false) }
+        Spacer(Modifier.height(10.dp))
+        InlineDisclosure(
+            label = stringResource(R.string.config_engine_defaults, engineCount),
+            expanded = engineOpen,
+            onToggle = { engineOpen = !engineOpen },
+        ) {
+            engineEnv.forEach { EntryRow(it) }
+            engineDll.forEach { EntryRow(it, separator = "=") }
+        }
     }
 
     if (config.rejectedEnv.isNotEmpty()) {
@@ -200,13 +224,12 @@ private fun EntryRow(entry: ConfigEntry, separator: String = "=", struck: Boolea
                 },
             )
         }
-        SelectionContainer {
-            Text(
-                entry.value.ifEmpty { stringResource(R.string.value_empty) },
-                style = Amphora.type.monoSmall,
-                color = if (struck) colors.textFaint else colors.textMuted,
-            )
-        }
+        // Selectable through the diagnostics sheet's one SelectionContainer, not one per row.
+        Text(
+            entry.value.ifEmpty { stringResource(R.string.value_empty) },
+            style = Amphora.type.monoSmall,
+            color = if (struck) colors.textFaint else colors.textMuted,
+        )
     }
 }
 

@@ -114,8 +114,8 @@ private val COMPACT_TEXT_RISE = 30.dp
  * The home screen's stage, drawn full-bleed behind the header and the top of the list (console
  * style: the game's art is the canvas, the chrome floats on it). Blurred wash of the art across
  * the whole width, the art itself sharp on the right (below the header band), feathered left and
- * down into the page canvas; crossfades when the spotlight changes and drifts up as the list
- * scrolls ([scrollPx]).
+ * down into the page canvas; crossfades when the spotlight changes and drifts up and fades as the
+ * list carries its stage away ([stage], read only in the draw phase).
  */
 @Composable
 internal fun SpotlightBackdrop(
@@ -123,9 +123,9 @@ internal fun SpotlightBackdrop(
     artwork: GameArtwork,
     height: Dp,
     headerBand: Dp,
-    scrollPx: Float,
+    stage: StageScroll,
     modifier: Modifier = Modifier,
-) = SpotlightBackdrop(game.id, game.title, artwork, height, headerBand, scrollPx, modifier)
+) = SpotlightBackdrop(game.id, game.title, artwork, height, headerBand, stage, modifier)
 
 /** [SpotlightBackdrop] for anything with art (a store's featured game): [seed] keys the crossfade. */
 @Composable
@@ -135,7 +135,7 @@ internal fun SpotlightBackdrop(
     artwork: GameArtwork,
     height: Dp,
     headerBand: Dp,
-    scrollPx: Float,
+    stage: StageScroll,
     modifier: Modifier = Modifier,
 ) {
     val colors = Amphora.colors
@@ -144,8 +144,11 @@ internal fun SpotlightBackdrop(
             .fillMaxWidth()
             .height(height)
             .graphicsLayer {
-                translationY = -scrollPx * 0.5f
-                alpha = (1f - scrollPx / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                // Draw phase only: scrolling invalidates this layer, never the backdrop's content.
+                // A zero-alpha layer is skipped by the renderer, so a scrolled-away stage costs nothing.
+                val scroll = stage.px().coerceAtMost(stage.extentPx)
+                translationY = -scroll * 0.5f
+                alpha = stage.alpha(scroll)
                 compositingStrategy = CompositingStrategy.Offscreen
             }
             .drawWithContent {
@@ -182,6 +185,7 @@ internal fun SpotlightBackdrop(
                 GameCoverBackdrop(
                     seed = id,
                     palette = artwork.palette,
+                    blurredFill = artwork.fill,
                     art = artwork.stageArt,
                     modifier = Modifier.matchParentSize(),
                 )
@@ -319,6 +323,7 @@ private fun SpotlightArt(
             icon = artwork.icon,
             cover = artwork.stageArt,
             palette = artwork.palette,
+            blurredFill = artwork.fill,
             shape = RectangleShape,
             bordered = false,
             aspectRatio = width / height,
@@ -477,14 +482,22 @@ internal fun RecentShelf(
     val state = rememberLazyListState()
     // A just-played game jumps to the front; keyed items would otherwise keep it scrolled off-screen.
     LaunchedEffect(games.firstOrNull()?.id) { state.scrollToItem(0) }
-    val fadeEnd = state.canScrollForward
-    val fadeStart = state.canScrollBackward
     LazyRow(
         modifier
             .fillMaxWidth()
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            // Read in the draw phase: a shelf that fits needs neither the fade nor its offscreen layer.
+            .graphicsLayer {
+                compositingStrategy = if (state.canScrollBackward || state.canScrollForward) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
+            }
             .drawWithContent {
                 drawContent()
+                val fadeStart = state.canScrollBackward
+                val fadeEnd = state.canScrollForward
+                if (!fadeStart && !fadeEnd) return@drawWithContent
                 // The row's cut edge fades out instead of slicing a title mid-word.
                 val fade = 32.dp.toPx() / size.width
                 drawRect(
@@ -501,7 +514,7 @@ internal fun RecentShelf(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp),
     ) {
-        items(games, key = { it.id }) { game ->
+        items(games, key = { it.id }, contentType = { "capsule" }) { game ->
             ShelfCapsule(
                 game = game,
                 artwork = artworkOf(game),
@@ -558,6 +571,7 @@ private fun ShelfCapsule(
                 icon = artwork.icon,
                 cover = artwork.cover,
                 palette = artwork.palette,
+                blurredFill = artwork.fill,
                 shape = shape,
                 bordered = false,
                 aspectRatio = HEADER_RATIO,

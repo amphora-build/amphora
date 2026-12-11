@@ -1,8 +1,10 @@
 package build.amphora.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -82,18 +86,23 @@ import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.SearchField
+import build.amphora.ui.components.SearchFieldController
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.theme.Amphora
 
-/** Global settings when [gameId] is null, otherwise one game's overrides. */
+/**
+ * Global settings when [gameId] is null, otherwise one game's overrides; [initialRecommendedOnly]
+ * opens on the game's maintained fixes (from the game page's "N recommended" badge).
+ */
 @Composable
-fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
+fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnly: Boolean = false) {
     val graph = LocalAppGraph.current
     val model = viewModel { SettingsViewModel(graph, gameId) }
     val ui by model.state.collectAsStateWithLifecycle()
@@ -103,7 +112,22 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var modifiedOnly by rememberSaveable { mutableStateOf(false) }
-    var recommendedOnly by rememberSaveable { mutableStateOf(false) }
+    var recommendedOnly by rememberSaveable { mutableStateOf(initialRecommendedOnly) }
+    // Compact layouts swap the toolbar for the search field while searching.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val searchController = rememberSearchFieldController()
+    val focusManager = LocalFocusManager.current
+    // Back closes the search (clearing its filter) before it leaves the page.
+    BackHandler(enabled = searching || query.isNotEmpty()) {
+        query = ""
+        searching = false
+        focusManager.clearFocus()
+    }
+    val listState = rememberLazyListState()
+    // A user drag ends a search edit (never the field's own bring-into-view scroll).
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) focusManager.clearFocus() }
+    }
 
     when (val state = ui) {
         SettingsUi.Loading -> Screen(
@@ -218,6 +242,9 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                             onQuery = { query = it },
                             onLevel = model::setLevel,
                             wide = true,
+                            searching = false,
+                            onSearching = {},
+                            searchController = searchController,
                         )
                         liveSessionTitle?.let { runningTitle ->
                             LiveSessionNotice(runningTitle)
@@ -267,6 +294,7 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                                 modifier = Modifier.width(216.dp).fillMaxHeight(),
                             )
                             LazyColumn(
+                                state = listState,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 contentPadding = PaddingValues(bottom = 44.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -305,6 +333,7 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                         overline = overline,
                         maxWidth = 820.dp,
                         onBack = onBack,
+                        state = listState,
                         actions = {
                             if (state.setHere > 0) {
                                 IconAction(
@@ -324,6 +353,9 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?) {
                                 onQuery = { query = it },
                                 onLevel = model::setLevel,
                                 wide = false,
+                                searching = searching,
+                                onSearching = { searching = it },
+                                searchController = searchController,
                                 filter = {
                                     CompactGroupFilter(
                                         groups = state.groups.filter { it.items.isNotEmpty() || it.hidden > 0 },
@@ -449,6 +481,9 @@ private fun SettingsToolbar(
     onQuery: (String) -> Unit,
     onLevel: (SettingLevel) -> Unit,
     wide: Boolean,
+    searching: Boolean,
+    onSearching: (Boolean) -> Unit,
+    searchController: SearchFieldController,
     filter: @Composable () -> Unit = {},
 ) {
     val levelLabels = SettingLevel.entries.associateWith { stringResource(it.labelRes) }
@@ -467,19 +502,13 @@ private fun SettingsToolbar(
                 onQuery = onQuery,
                 placeholder = stringResource(R.string.settings_search_placeholder),
                 clearContentDescription = clearDesc,
+                controller = searchController,
                 modifier = Modifier.width(248.dp),
             )
         }
         return
     }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
     if (searching || query.isNotEmpty()) {
-        LaunchedEffect(Unit) {
-            focus.requestFocus()
-            keyboard?.show()
-        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -490,12 +519,12 @@ private fun SettingsToolbar(
                 onQuery = onQuery,
                 placeholder = stringResource(R.string.settings_search_placeholder),
                 clearContentDescription = clearDesc,
-                focusRequester = focus,
+                controller = searchController,
                 modifier = Modifier.weight(1f),
             )
             IconAction(Icons.Outlined.Close, stringResource(R.string.settings_search_close), {
                 onQuery("")
-                searching = false
+                onSearching(false)
             })
         }
     } else {
@@ -507,7 +536,11 @@ private fun SettingsToolbar(
             Segmented(SettingLevel.entries, state.level, onLevel, label = { levelLabels.getValue(it) })
             ToolbarCounts(state, shownCount = null, Modifier.weight(1f))
             filter()
-            IconAction(Icons.Outlined.Search, stringResource(R.string.settings_search_open), { searching = true })
+            // One-shot: the field takes focus and the keyboard when opened, never on scrolling back.
+            IconAction(Icons.Outlined.Search, stringResource(R.string.settings_search_open), {
+                onSearching(true)
+                searchController.activate()
+            })
         }
     }
 }
@@ -582,7 +615,18 @@ private fun RecommendedFixesBanner(items: List<ResolvedSetting>, activeCount: In
         ) {
             items.forEach { item ->
                 val active = item.source is ValueSource.Fix
-                val label = "${item.spec.doc.title(androidContext)}: ${display(item, item.value)}"
+                // A fix the player overrides still names what it recommends, next to what runs.
+                val recommended = item.fix?.values?.get(item.spec.id) ?: item.value
+                val value = if (active) {
+                    display(item, recommended)
+                } else {
+                    stringResource(
+                        R.string.settings_fix_chip_overridden,
+                        display(item, recommended),
+                        display(item, item.value),
+                    )
+                }
+                val label = "${item.spec.doc.title(androidContext)}: $value"
                 val shape = MaterialTheme.shapes.extraSmall
                 Box(Modifier.clip(shape).focusableClick(shape) { onOpenItem(item.spec.id) }) {
                     Tag(label, tone = if (active) Tone.Ok else Tone.Neutral)
@@ -932,9 +976,15 @@ private fun SettingRow(
             if (item.fixOverridesGlobal) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    stringResource(R.string.settings_fix_overrides_global, item.fix?.reason.orEmpty()),
+                    stringResource(
+                        R.string.settings_fix_overrides_global,
+                        display(item, item.globalValue.orEmpty()),
+                        item.fix?.reason.orEmpty(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.warn,
+                    color = colors.info,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             } else if (item.source is ValueSource.Fix && item.fix != null) {
                 Spacer(Modifier.height(4.dp))

@@ -384,6 +384,7 @@ public class PluginHost internal constructor(
                     sourceGame?.controllerSupport ?: managed?.controllerSupport ?: ControllerSupport.UNKNOWN,
                 ),
                 preferDirectTouch = sourceGame?.preferDirectTouch ?: managed?.preferDirectTouch ?: false,
+                verify = verify,
             )
         val duplicate =
             mutex.withLock {
@@ -403,7 +404,7 @@ public class PluginHost internal constructor(
                 pluginError(PluginError.CODE_CORRUPT, "Install id $installId is already in use"),
             )
         }
-        val active = record.toActive()
+        val active = record.toActive().copy(sourceGame = sourceGame)
         _installs.update { list ->
             list.filterNot {
                 it.installId == installId ||
@@ -1551,7 +1552,7 @@ public class PluginHost internal constructor(
     }
 
     private fun InstallRecord.toActive(): ActiveInstall =
-        ActiveInstall(installId, pluginId, sourceGameId, variantId, File(gameDir), title = title)
+        ActiveInstall(installId, pluginId, sourceGameId, variantId, File(gameDir), title = title, verify = verify)
 
     private fun unavailable(pluginId: String): PluginError =
         pluginError(PluginError.CODE_NEEDS_SETUP, "Plugin $pluginId is not enabled or not reachable", retryable = true)

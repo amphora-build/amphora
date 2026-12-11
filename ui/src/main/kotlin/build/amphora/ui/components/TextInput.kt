@@ -5,19 +5,24 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,44 +31,63 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Clears Compose focus the moment the soft keyboard transitions from visible to hidden while this
  * node is focused, preventing the classic Android Compose "blinking cursor after keyboard dismiss"
  * artifact.
  */
+@OptIn(ExperimentalLayoutApi::class)
 public fun Modifier.clearFocusOnKeyboardDismiss(): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     var keyboardAppearedSinceFocus by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    // Visibility, not the animated height: the keyboard sliding never recomposes this field.
+    val imeVisible = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(isFocused, imeVisible) {
@@ -156,13 +180,34 @@ public fun TextInput(
 }
 
 /**
- * Compact recessed search bar shared across Amphora screens (settings filter, source search).
- *
- * Uses [BasicTextField] as the outer container with a full-height [decorationBox] so every pixel
- * triggers focus/IME reliably, automatically clears focus when the keyboard closes or on submit,
- * and uses [ImeAction.Done] for consistent soft-keyboard visibility across third-party IMEs.
- * D-pad focus alone never pops the soft keyboard; a tap does.
+ * Programmatic entry into a [SearchField]'s edit mode (a gamepad Y press, a "search" button, an
+ * empty state's call to action): focuses the text and opens the soft keyboard, which focus alone
+ * never does. A request made while the field is not composed waits until it is.
  */
+@Stable
+public class SearchFieldController {
+    internal val requests = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    public fun activate() {
+        requests.tryEmit(Unit)
+    }
+}
+
+@Composable
+public fun rememberSearchFieldController(): SearchFieldController = remember { SearchFieldController() }
+
+/**
+ * Compact recessed search bar shared across Amphora screens (library, settings filter, source search).
+ *
+ * Two-stage focus, as on a console: D-pad / gamepad traversal stops on the bar itself (accent
+ * edge, no keyboard); A, a tap, or [controller] enters edit mode, which focuses the text and opens
+ * the soft keyboard. The text stays a plain `value: String` field, so an IME's composition
+ * (pinyin, kana) is never rewritten from outside. Done or dismissing the keyboard ends editing:
+ * focus returns to the bar when editing began from keys, and is cleared when it began from touch.
+ * The bar is a 48dp touch target around a 38dp pill; the clear button takes the bar's trailing
+ * 44dp at full height.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 public fun SearchField(
     query: String,
@@ -170,62 +215,136 @@ public fun SearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    focusRequester: FocusRequester? = null,
+    controller: SearchFieldController? = null,
     clearContentDescription: String? = null,
     onSubmit: (() -> Unit)? = null,
 ) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.small
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val view = LocalView.current
+    val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val inputMode = LocalInputModeManager.current
+    val barFocus = remember { FocusRequester() }
+    val textFocus = remember { FocusRequester() }
+    val barInteraction = remember { MutableInteractionSource() }
+    val textInteraction = remember { MutableInteractionSource() }
+    val barFocused by barInteraction.collectIsFocusedAsState()
+    val textFocused by textInteraction.collectIsFocusedAsState()
+    var editing by remember { mutableStateOf(false) }
+    var fromKeys by remember { mutableStateOf(false) }
+    var editRequests by remember { mutableIntStateOf(0) }
+    val showClear = query.isNotEmpty() && enabled
+
+    fun begin(keys: Boolean) {
+        if (!enabled) return
+        fromKeys = keys
+        editing = true
+        editRequests++
+    }
+
+    fun end() {
+        keyboard?.hide()
+        if (fromKeys) runCatching { barFocus.requestFocus() } else focusManager.clearFocus()
+    }
+
+    LaunchedEffect(editRequests) {
+        if (editRequests == 0) return@LaunchedEffect
+        withFrameNanos {}
+        if (runCatching { textFocus.requestFocus() }.isFailure) editing = false
+        keyboard?.show()
+    }
+    LaunchedEffect(controller) {
+        val requests = controller?.requests ?: return@LaunchedEffect
+        requests.collect {
+            requests.resetReplayCache()
+            begin(keys = inputMode.inputMode != InputMode.Touch)
+        }
+    }
+    // The keyboard closing (back, the IME's collapse key) ends the edit, so no caret blinks on.
+    val imeVisible = WindowInsets.isImeVisible
+    var imeSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(textFocused, imeVisible) {
+        when {
+            !textFocused -> imeSeen = false
+            imeVisible -> imeSeen = true
+            imeSeen -> end()
+        }
+    }
+
     val edge by animateColorAsState(
         when {
-            focused -> colors.accent.copy(alpha = 0.75f)
+            textFocused || barFocused -> colors.accent.copy(alpha = 0.75f)
             query.isNotEmpty() -> colors.accent.copy(alpha = 0.45f)
             else -> colors.hairline
         },
         label = "searchEdge",
     )
     val style = MaterialTheme.typography.bodySmall.copy(color = colors.text)
+    val clearZone = with(density) { 44.dp.toPx() }
 
-    BasicTextField(
-        value = query,
-        onValueChange = onQuery,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(colors.accent),
-        // Gamepad / keyboard traversal can land on a search field (and the window restores focus
-        // to the first focusable in non-touch mode): highlight it, but open the IME only on a tap.
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = false),
-        keyboardActions = KeyboardActions(
-            onDone = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                onSubmit?.invoke()
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            // Taps that miss the text (the glyph, the padding around the pill) still start an edit;
+            // the trailing zone is the clear button's, at the bar's full height.
+            .pointerInput(enabled, showClear) {
+                detectTapGestures { offset ->
+                    when {
+                        !enabled -> Unit
+                        showClear && offset.x >= size.width - clearZone -> onQuery("")
+                        else -> begin(keys = false)
+                    }
+                }
             },
-        ),
-        interactionSource = interaction,
-        modifier = modifier
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .clearFocusOnKeyboardDismiss(),
-        decorationBox = { innerTextField ->
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(shape)
+                .background(colors.surfaceSunken)
+                .border(1.dp, edge, shape),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .alpha(if (enabled) 1f else 0.5f)
-                    .clip(shape)
-                    .background(colors.surfaceSunken)
-                    .border(1.dp, edge, shape)
-                    .padding(horizontal = 10.dp),
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .focusRequester(barFocus)
+                    .semantics {
+                        role = Role.Button
+                        onClick {
+                            begin(keys = false)
+                            enabled
+                        }
+                    }
+                    .onKeyEvent { event ->
+                        val confirm =
+                            event.key == Key.DirectionCenter ||
+                                event.key == Key.Enter ||
+                                event.key == Key.NumPadEnter ||
+                                event.key == Key.ButtonA
+                        when {
+                            !enabled || !confirm || textFocused -> false
+                            event.type == KeyEventType.KeyUp -> {
+                                AmphoraHaptics.tick(view)
+                                begin(keys = true)
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                    .focusable(enabled, barInteraction)
+                    .padding(start = 10.dp, end = if (showClear) 0.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SearchGlyph(
-                    color = if (focused || query.isNotEmpty()) colors.accent else colors.textFaint,
+                    color = if (textFocused || barFocused || query.isNotEmpty()) colors.accent else colors.textFaint,
                     modifier = Modifier.size(16.dp),
                 )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -238,27 +357,59 @@ public fun SearchField(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    innerTextField()
-                }
-                if (query.isNotEmpty() && enabled) {
-                    CloseGlyph(
-                        color = colors.textMuted,
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQuery,
+                        enabled = enabled,
+                        singleLine = true,
+                        textStyle = style,
+                        cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                end()
+                                onSubmit?.invoke()
+                            },
+                        ),
+                        interactionSource = textInteraction,
                         modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .semantics {
-                                if (clearContentDescription !=
-                                    null
-                                ) {
-                                    contentDescription = clearContentDescription
+                            .fillMaxWidth()
+                            .focusRequester(textFocus)
+                            // Keys reach the text only in edit mode; a tap (touch mode) goes straight in.
+                            .focusProperties { canFocus = editing || inputMode.inputMode == InputMode.Touch }
+                            .onFocusChanged { state ->
+                                if (state.isFocused && !editing) {
+                                    fromKeys = inputMode.inputMode != InputMode.Touch
+                                    editing = true
+                                } else if (!state.isFocused) {
+                                    editing = false
                                 }
-                            }
-                            .clickable(role = Role.Button) { onQuery("") },
+                            },
                     )
                 }
             }
-        },
-    )
+            if (showClear) {
+                val clearInteraction = remember { MutableInteractionSource() }
+                Box(Modifier.width(44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .focusRing(clearInteraction, CircleShape)
+                            .clip(CircleShape)
+                            .semantics { clearContentDescription?.let { contentDescription = it } }
+                            .clickable(
+                                interactionSource = clearInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) { onQuery("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CloseGlyph(color = colors.textMuted, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

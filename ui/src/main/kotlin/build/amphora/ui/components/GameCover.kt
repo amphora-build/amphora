@@ -57,7 +57,8 @@ public fun defaultCoverPalette(seed: String): CoverPalette {
 /**
  * Collector-grade 3:4 game cover:
  * - Displays a [cover] image full-bleed when supplied; artwork of the other orientation (a
- *   landscape store header in a portrait sleeve) is shown whole over a blurred fill of itself.
+ *   landscape store header in a portrait sleeve) is shown whole over a blurred fill of itself
+ *   ([blurredFill], a tiny pre-blurred copy, when the caller has one; a live blur otherwise).
  * - Otherwise renders a matte gradient (harmonized from [palette] or [seed]) with a
  *   quiet architectural pattern, an enlarged frosted PE [icon] medallion (or monogram),
  *   a 1dp top specular edge, and a 40% bottom vignette.
@@ -74,13 +75,11 @@ public fun GameCover(
     shape: Shape = MaterialTheme.shapes.medium,
     bordered: Boolean = true,
     aspectRatio: Float = 3f / 4f,
+    blurredFill: ImageBitmap? = null,
 ) {
     val colors = Amphora.colors
-    val baseArt = remember(seed) { CoverArt.from(seed) }
-    val art = remember(baseArt, palette) {
-        if (palette != null) baseArt.copy(from = palette.from, to = palette.to) else baseArt
-    }
-    BoxWithConstraints(
+    // Plain Box: only the generated sleeve needs its size, so only it pays for a SubcomposeLayout.
+    Box(
         modifier =
         modifier
             .aspectRatio(aspectRatio)
@@ -96,11 +95,11 @@ public fun GameCover(
                 // its long edges feathered so the art melts into the fill instead of letterboxing.
                 val landscapeArt = imageRatio > aspectRatio
                 Image(
-                    bitmap = cover,
+                    bitmap = blurredFill ?: cover,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     filterQuality = FilterQuality.Low,
-                    modifier = Modifier.fillMaxSize().blur(40.dp),
+                    modifier = if (blurredFill != null) Modifier.fillMaxSize() else Modifier.fillMaxSize().blur(40.dp),
                 )
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
                 Image(
@@ -156,54 +155,7 @@ public fun GameCover(
                     ),
             )
         } else {
-            Canvas(Modifier.fillMaxSize()) { drawArt(art) }
-            val minEdge = minOf(maxWidth, maxHeight)
-            val medallionSize = (minEdge * 0.62f).coerceIn(52.dp, 114.dp)
-            val medallionRadius = (medallionSize * 0.23f).coerceIn(12.dp, 22.dp)
-            val medallionShape = RoundedCornerShape(medallionRadius)
-            val glowSize = medallionSize * 1.48f
-            Box(
-                Modifier
-                    .size(glowSize)
-                    .align(Alignment.Center)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(art.from.copy(alpha = 0.42f), Color.Transparent),
-                        ),
-                    ),
-            )
-            Box(
-                modifier =
-                Modifier
-                    .size(medallionSize)
-                    .align(Alignment.Center)
-                    .clip(medallionShape)
-                    .background(colors.surfaceRaised.copy(alpha = 0.88f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), medallionShape)
-                    .padding(medallionSize * 0.15f),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (icon != null) {
-                    val iconShape = RoundedCornerShape((medallionRadius * 0.55f).coerceIn(6.dp, 12.dp))
-                    Image(
-                        bitmap = icon,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        filterQuality = FilterQuality.High,
-                        modifier = Modifier.fillMaxSize().clip(iconShape),
-                    )
-                } else {
-                    Text(
-                        text = monogram(title),
-                        color = Color.White.copy(alpha = 0.90f),
-                        fontFamily = MonoFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 26.sp,
-                        letterSpacing = (-0.8).sp,
-                        maxLines = 1,
-                    )
-                }
-            }
+            GeneratedSleeve(seed, title, icon, palette)
         }
         // Subtle 1dp top glass specular highlight for physical cartridge/sleeve craft.
         if (bordered) {
@@ -222,6 +174,66 @@ public fun GameCover(
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
             )
+        }
+    }
+}
+
+/** The art-less sleeve: a matte gradient, its pattern, and the icon medallion (or monogram) sized to the card. */
+@Composable
+private fun GeneratedSleeve(seed: String, title: String, icon: ImageBitmap?, palette: CoverPalette?) {
+    val colors = Amphora.colors
+    val baseArt = remember(seed) { CoverArt.from(seed) }
+    val art = remember(baseArt, palette) {
+        if (palette != null) baseArt.copy(from = palette.from, to = palette.to) else baseArt
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) { drawArt(art) }
+        val minEdge = minOf(maxWidth, maxHeight)
+        val medallionSize = (minEdge * 0.62f).coerceIn(52.dp, 114.dp)
+        val medallionRadius = (medallionSize * 0.23f).coerceIn(12.dp, 22.dp)
+        val medallionShape = RoundedCornerShape(medallionRadius)
+        val glowSize = medallionSize * 1.48f
+        Box(
+            Modifier
+                .size(glowSize)
+                .align(Alignment.Center)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(art.from.copy(alpha = 0.42f), Color.Transparent),
+                    ),
+                ),
+        )
+        Box(
+            modifier =
+            Modifier
+                .size(medallionSize)
+                .align(Alignment.Center)
+                .clip(medallionShape)
+                .background(colors.surfaceRaised.copy(alpha = 0.88f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), medallionShape)
+                .padding(medallionSize * 0.15f),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) {
+                val iconShape = RoundedCornerShape((medallionRadius * 0.55f).coerceIn(6.dp, 12.dp))
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize().clip(iconShape),
+                )
+            } else {
+                Text(
+                    text = monogram(title),
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontFamily = MonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 26.sp,
+                    letterSpacing = (-0.8).sp,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -257,8 +269,10 @@ internal fun crossesOrientation(imageRatio: Float, frameRatio: Float): Boolean {
 }
 
 /** First letters of the first two words, or the first character of CJK titles. */
+private val MONOGRAM_SPLIT = Regex("[\\s_\\-.:]+")
+
 internal fun monogram(title: String): String {
-    val words = title.trim().split(Regex("[\\s_\\-.:]+")).filter { it.isNotEmpty() }
+    val words = title.trim().split(MONOGRAM_SPLIT).filter { it.isNotEmpty() }
     if (words.isEmpty()) return "?"
     val first = words[0]
     if (Character.isIdeographic(first.codePointAt(0))) return String(Character.toChars(first.codePointAt(0)))
@@ -318,6 +332,7 @@ public fun GameCoverBackdrop(
     modifier: Modifier = Modifier,
     palette: CoverPalette? = null,
     art: ImageBitmap? = null,
+    blurredFill: ImageBitmap? = null,
 ) {
     val colors = Amphora.colors
     val resolved = remember(seed, palette) { palette ?: defaultCoverPalette(seed) }
@@ -337,12 +352,20 @@ public fun GameCoverBackdrop(
             )
         }
         if (art != null) {
+            // A pre-blurred thumbnail upscaled bilinearly matches the 36dp blur without an offscreen pass.
             Image(
-                art,
+                blurredFill ?: art,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alpha = 0.42f,
-                modifier = Modifier.matchParentSize().blur(36.dp),
+                filterQuality = FilterQuality.Low,
+                modifier = if (blurredFill !=
+                    null
+                ) {
+                    Modifier.matchParentSize()
+                } else {
+                    Modifier.matchParentSize().blur(36.dp)
+                },
             )
         }
         Canvas(Modifier.matchParentSize()) {

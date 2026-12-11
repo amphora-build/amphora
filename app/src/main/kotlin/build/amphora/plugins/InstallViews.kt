@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallState
@@ -243,9 +248,14 @@ fun InstallRow(
     }
 }
 
+/** Pulsing while bytes are moving: not ended, not paused, no transient problem. */
+private val ActiveInstall.working: Boolean
+    get() = !isTerminal && status != InstallState.STATUS_PAUSED && error == null
+
 /**
- * Fixed-height live downloads summary bar shared by the Library home screen and each source page.
- * Tapping opens [DownloadsSideSheet] as an overlay so the underlying page never shifts or jumps.
+ * Fixed-height live downloads summary bar for a source page, under its stage. Tapping opens
+ * [DownloadsSideSheet] as an overlay so the page never shifts; [onDismissFinished] (shown once
+ * nothing is running) forgets the ended installs so a finished bar does not linger.
  */
 @Composable
 fun DownloadsSummaryBar(
@@ -253,55 +263,66 @@ fun DownloadsSummaryBar(
     titleOf: (ActiveInstall) -> String,
     onOpenSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    onDismissFinished: (() -> Unit)? = null,
 ) {
     val colors = Amphora.colors
     val running = installs.firstOrNull { !it.isTerminal } ?: installs.first()
     val activeCount = installs.count { !it.isTerminal }
     val fraction = running.fraction
-    val percent = fraction?.let { "${(it * 100).toInt()}%" }
-    val speed = running.speedBps.takeIf { it > 0 }?.let(Formats::rate)
+    val percent = fraction?.takeIf { !running.isTerminal }?.let { "${(it * 100).toInt()}%" }
+    val speed = running.speedBps.takeIf { it > 0 && !running.isTerminal }?.let(Formats::rate)
     Panel(modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .focusableClick(MaterialTheme.shapes.large, onClick = onOpenSheet)
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                StatusDot(
-                    tone = if (activeCount > 0) Tone.Accent else Tone.Ok,
-                    pulse = activeCount > 0,
-                    size = 7.dp,
-                )
-                Text(
-                    titleOf(running),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                val meta = listOfNotNull(
-                    if (activeCount > 1) {
-                        pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
-                    } else {
-                        null
-                    },
-                    percent,
-                    speed,
-                ).joinToString(" · ")
-                if (meta.isNotEmpty()) {
-                    Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .focusableClick(MaterialTheme.shapes.large, onClick = onOpenSheet)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StatusDot(tone = statusTone(running), pulse = running.working, size = 7.dp)
+                    Text(
+                        titleOf(running),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val meta = listOfNotNull(
+                        if (activeCount > 1) {
+                            pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
+                        } else {
+                            null
+                        },
+                        // An ended install says how it ended rather than a frozen percentage.
+                        if (running.isTerminal) stringResource(statusLabel(running.status)) else percent,
+                        speed,
+                    ).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(18.dp),
-                )
+                if (activeCount == 0 && onDismissFinished != null) {
+                    IconAction(
+                        Icons.Outlined.Close,
+                        stringResource(R.string.downloads_clear_finished),
+                        onClick = onDismissFinished,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
             }
             if (activeCount > 0) {
                 ProgressTrack(fraction, ticks = false, height = 2.dp)
@@ -311,14 +332,57 @@ fun DownloadsSummaryBar(
 }
 
 /**
+ * The home header's downloads light: shown only while something needs the player (running,
+ * paused or failed; a finished install is told by its toast), opening [onOpen]'s sheet. It
+ * collects the installs itself, so live progress recomposes this pill, never the library.
+ */
+@Composable
+fun DownloadsHeaderPill(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val graph = LocalAppGraph.current
+    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
+    val shown = installs.filter { !it.isTerminal || it.status == InstallState.STATUS_FAILED }
+    if (shown.isEmpty()) return
+    val lead = shown.firstOrNull { !it.isTerminal } ?: shown.first()
+    val activeCount = shown.count { !it.isTerminal }
+    val label = when {
+        activeCount == 0 -> stringResource(R.string.downloads_pill_failed)
+        else -> listOfNotNull(
+            pluralStringResource(R.plurals.downloads_pill_active, activeCount, activeCount),
+            lead.fraction?.let { "${(it * 100).toInt()}%" },
+        ).joinToString(" · ")
+    }
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.small
+    Row(
+        modifier
+            .heightIn(min = 40.dp)
+            .clip(shape)
+            .background(colors.surfaceRaised)
+            .border(1.dp, colors.hairlineStrong, shape)
+            .focusableClick(shape, onClickLabel = stringResource(R.string.downloads_sheet_title), onClick = onOpen)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatusDot(tone = statusTone(lead), pulse = lead.working, size = 7.dp)
+        Text(
+            label,
+            style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.text,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
  * Steam-style Downloads side sheet with live throughput chart, peak/current readouts, and per-task
- * controls. Renders as an overlay via [AmphoraSideSheet] so expanding never shifts the underlying page.
+ * controls. Renders as an overlay via [AmphoraSideSheet] so expanding never shifts the underlying
+ * page. The throughput telemetry is collected only while the sheet's content is composed.
  */
 @Composable
 fun DownloadsSideSheet(
     visible: Boolean,
     installs: List<ActiveInstall>,
-    telemetry: DownloadTelemetry,
     titleOf: (ActiveInstall) -> String,
     sourceOf: (ActiveInstall) -> String,
     onControl: (ActiveInstall, Int) -> Unit,
@@ -326,12 +390,16 @@ fun DownloadsSideSheet(
     onOpenGame: (String) -> Unit,
     onDismiss: () -> Unit,
     width: Dp? = 440.dp,
+    onClearFinished: (() -> Unit)? = null,
 ) {
     LaunchedEffect(installs.isEmpty(), visible) {
         if (visible && installs.isEmpty()) onDismiss()
     }
     AmphoraSideSheet(visible = visible && installs.isNotEmpty(), onDismiss = onDismiss, width = width) {
         val colors = Amphora.colors
+        val telemetry by LocalAppGraph.current.downloadTelemetry.collectAsStateWithLifecycle()
+        val activeList = installs.filter { !it.isTerminal }
+        val finishedList = installs.filter { it.isTerminal }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -355,6 +423,14 @@ fun DownloadsSideSheet(
                     )
                 }
             }
+            if (finishedList.isNotEmpty() && onClearFinished != null) {
+                AmphoraButton(
+                    stringResource(R.string.downloads_clear_finished),
+                    onClearFinished,
+                    kind = ButtonKind.Ghost,
+                    size = ButtonSize.Compact,
+                )
+            }
             IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onClick = onDismiss)
         }
 
@@ -367,8 +443,6 @@ fun DownloadsSideSheet(
             Spacer(Modifier.height(14.dp))
         }
 
-        val activeList = installs.filter { !it.isTerminal }
-        val finishedList = installs.filter { it.isTerminal }
         Column(
             Modifier
                 .fillMaxWidth()

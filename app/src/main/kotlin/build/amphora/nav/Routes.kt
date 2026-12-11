@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class GameRoute(val id: String)
 
-@Serializable data class GameSettingsRoute(val id: String)
+@Serializable data class GameSettingsRoute(val id: String, val recommendedOnly: Boolean = false)
 
 @Serializable object AddGameRoute
 
