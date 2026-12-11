@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -132,6 +133,7 @@ import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.extractCoverPalette
 import build.amphora.ui.components.rememberSearchFieldController
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -589,7 +591,8 @@ private fun CompactCatalogHeader(
                 IconAction(
                     Icons.Outlined.Refresh,
                     stringResource(R.string.btn_refresh),
-                    onClick = { if (!refreshing) onRefresh() },
+                    onClick = onRefresh,
+                    enabled = !refreshing,
                 )
             }
         }
@@ -1047,14 +1050,18 @@ private fun GameDetailSheetContent(
                 stringResource(R.string.btn_close),
                 onClick = onDismiss,
                 tint = colors.text,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(colors.canvas.copy(alpha = 0.55f)),
+                container = colors.canvas.copy(alpha = 0.55f),
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
             )
         }
-        Column(Modifier.padding(horizontal = 18.dp).offset(y = (-22).dp)) {
+        // The title rises onto the art's fade; the layout gives the overlap back so no gap is left below.
+        Column(
+            Modifier.padding(horizontal = 18.dp).layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val rise = TITLE_RISE.roundToPx()
+                layout(placeable.width, (placeable.height - rise).coerceAtLeast(0)) { placeable.place(0, -rise) }
+            },
+        ) {
             shown?.developer?.takeIf { it.isNotBlank() }?.let { dev ->
                 Text(
                     dev.uppercase(),
@@ -1074,11 +1081,13 @@ private fun GameDetailSheetContent(
             )
         }
 
+        val detailScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
+                .verticalScrollEdgeFade(detailScroll)
+                .verticalScroll(detailScroll)
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val bytes = variant?.sizeBytes?.takeIf { it > 0 } ?: shown?.sizeBytes ?: 0L
@@ -1246,7 +1255,10 @@ private fun GameDetailSheetContent(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (ready != null && variant != null && canInstall) {
                                 AmphoraButton(
                                     stringResource(R.string.btn_verify_files),
@@ -1313,3 +1325,5 @@ private fun GameDetailSheetContent(
         }
     }
 }
+
+private val TITLE_RISE = 22.dp

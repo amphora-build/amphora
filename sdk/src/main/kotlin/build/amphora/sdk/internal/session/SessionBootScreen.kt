@@ -12,6 +12,7 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -186,9 +188,14 @@ internal fun BootScreen(
     val seed = ui.gameId ?: ui.title
     var showLog by rememberSaveable { mutableStateOf(false) }
     val logVisible = failed || showLog
+    // The log keeps its layout (and its lines) until its exit animation has finished, so hiding
+    // it slides it away instead of snapping the column the moment the button is pressed.
+    val logState = remember { MutableTransitionState(logVisible) }
+    logState.targetState = logVisible
+    val logLaidOut = logState.currentState || logState.targetState
     val artwork = rememberBootArtwork(ui)
     val log =
-        if (logVisible) {
+        if (logLaidOut) {
             rememberLogTail(ui.logFile, lines = 48, pollMs = if (failed) 1_000L else 400L)
         } else {
             emptyList()
@@ -261,6 +268,7 @@ internal fun BootScreen(
             null
         }
     val emberColor = if (failed) colors.danger else colors.accent
+    val emberPaths = remember { EmberPaths() }
 
     Box(Modifier.fillMaxSize()) {
         // The boot screen as one offscreen layer, so the portal can cut the game's window out of it.
@@ -304,10 +312,18 @@ internal fun BootScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         val onAnchor: (Rect) -> Unit = { anchor = it }
-                        if (maxWidth > 720.dp) {
-                            val logWidth = ((maxWidth - 28.dp) * 0.56f).coerceAtLeast(280.dp)
+                        // Short landscape (a phone on its side) has no height to stack a log under
+                        // the status: it goes side by side too, with a smaller cover.
+                        val shortLandscape = maxWidth <= 720.dp && maxWidth > maxHeight && maxWidth > 560.dp
+                        if (maxWidth > 720.dp || shortLandscape) {
+                            val logWidth =
+                                ((maxWidth - 28.dp) * if (shortLandscape) 0.5f else 0.56f).coerceAtLeast(260.dp)
                             val coverWidth by animateDpAsState(
-                                if (logVisible) 132.dp else 196.dp,
+                                when {
+                                    shortLandscape -> if (logVisible) 72.dp else 120.dp
+                                    logVisible -> 132.dp
+                                    else -> 196.dp
+                                },
                                 spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
                                 label = "coverWidth",
                             )
@@ -323,20 +339,19 @@ internal fun BootScreen(
                                         BootStatus(
                                             ui = ui,
                                             steps = steps,
-                                            logLines = log,
                                             showLog = showLog,
                                             onToggleLog = { showLog = !showLog },
                                             motion = motion,
                                             modifier = Modifier.weight(
                                                 1f,
                                                 fill = false,
-                                            ).widthIn(min = 220.dp, max = 380.dp),
+                                            ).widthIn(min = if (shortLandscape) 160.dp else 220.dp, max = 380.dp),
                                             actions = actions,
                                         )
                                     }
                                 }
                                 AnimatedVisibility(
-                                    visible = logVisible,
+                                    visibleState = logState,
                                     enter =
                                     fadeIn(tween(220)) +
                                         expandHorizontally(
@@ -371,7 +386,7 @@ internal fun BootScreen(
                             )
                             Column(
                                 modifier =
-                                if (logVisible) {
+                                if (logLaidOut) {
                                     Modifier.fillMaxSize()
                                 } else {
                                     Modifier.widthIn(max = 420.dp).fillMaxWidth()
@@ -382,7 +397,6 @@ internal fun BootScreen(
                                 BootStatus(
                                     ui = ui,
                                     steps = steps,
-                                    logLines = log,
                                     showLog = showLog,
                                     onToggleLog = { showLog = !showLog },
                                     motion = motion,
@@ -390,11 +404,9 @@ internal fun BootScreen(
                                     actions = actions,
                                 )
                                 AnimatedVisibility(
-                                    visible = logVisible,
-                                    modifier = if (logVisible) {
-                                        Modifier.fillMaxWidth().weight(
-                                            1f,
-                                        )
+                                    visibleState = logState,
+                                    modifier = if (logLaidOut) {
+                                        Modifier.fillMaxWidth().weight(1f)
                                     } else {
                                         Modifier.fillMaxWidth()
                                     },
@@ -408,7 +420,9 @@ internal fun BootScreen(
                                         failure = ui.failure,
                                         failed = failed,
                                         live = !failed && !ready,
-                                        modifier = Modifier.fillMaxSize().bootItem(motion, 4),
+                                        // Never crushed to nothing by a tall status column: a launch
+                                        // error must stay readable.
+                                        modifier = Modifier.fillMaxSize().heightIn(min = 120.dp).bootItem(motion, 4),
                                     )
                                 }
                             }
@@ -436,6 +450,7 @@ internal fun BootScreen(
                 ember,
                 cometPhase,
                 alpha,
+                emberPaths,
             )
         }
         if (floodColor != null && !landed) {
@@ -468,7 +483,7 @@ internal fun BootScreen(
                     )
                 }
                 if (fade > 0f) {
-                    drawEmber(rect, corner.x, EmberWidth.toPx(), emberColor, ember, comet?.value, fade)
+                    drawEmber(rect, corner.x, EmberWidth.toPx(), emberColor, ember, comet?.value, fade, emberPaths)
                 }
             }
         }
@@ -538,29 +553,43 @@ internal fun DrawScope.drawEmber(
     progress: Float,
     cometPhase: Float?,
     alpha: Float,
+    paths: EmberPaths,
 ) {
     if (alpha <= 0f || rect.width <= 0f || rect.height <= 0f) return
-    val path = emberPath(rect, corner)
+    val path = emberPath(rect, corner, paths.outline)
     val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
     drawPath(path, color, alpha = 0.22f * alpha, style = stroke)
-    val measure = PathMeasure().apply { setPath(path, false) }
+    val measure = paths.measure.apply { setPath(path, false) }
     val length = measure.length
     val lit = progress.coerceIn(0f, 1f)
+    val segment = paths.segment
     if (lit > 0f) {
-        val segment = Path()
+        // getSegment appends: start from an empty path each time.
+        segment.rewind()
         measure.getSegment(0f, length * lit, segment, true)
         drawPath(segment, color, alpha = alpha, style = stroke)
     }
     if (cometPhase != null && lit < 1f) {
         val span = minOf(0.1f, 1f - lit)
         val start = lit + (1f - lit - span) * cometPhase
-        val segment = Path()
+        segment.rewind()
         measure.getSegment(length * start, length * (start + span), segment, true)
         drawPath(segment, color, alpha = alpha * sin(PI.toFloat() * cometPhase), style = stroke)
     }
 }
 
-internal fun emberPath(r: Rect, corner: Float): Path = Path().apply {
+/**
+ * The ember's reusable geometry. Drawing records paths by value, so one instance can be rewound
+ * and refilled every frame: a 120 Hz boot animation allocates no paths.
+ */
+internal class EmberPaths {
+    val outline = Path()
+    val segment = Path()
+    val measure = PathMeasure()
+}
+
+internal fun emberPath(r: Rect, corner: Float, into: Path = Path()): Path = into.apply {
+    rewind()
     val c = corner.coerceIn(0f, minOf(r.width, r.height) / 2f)
     moveTo(r.center.x, r.top)
     lineTo(r.right - c, r.top)
@@ -577,7 +606,6 @@ internal fun emberPath(r: Rect, corner: Float): Path = Path().apply {
 @Composable
 private fun BootStatus(
     ui: SessionUi,
-    logLines: List<String>,
     showLog: Boolean,
     onToggleLog: () -> Unit,
     steps: List<Stage>,
@@ -586,10 +614,8 @@ private fun BootStatus(
     actions: OverlayActions,
 ) {
     val colors = Amphora.colors
-    val context = LocalContext.current
     val failed = ui.stage == Stage.Failed
     val ready = ui.stage == Stage.Running
-    var copied by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState())) {
         Row(
             modifier = Modifier.bootItem(motion, 1),
@@ -660,25 +686,13 @@ private fun BootStatus(
                     color = colors.danger,
                 )
                 Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AmphoraButton(
-                        stringResource(R.string.amphora_btn_close),
-                        onClick = actions::close,
-                        kind = ButtonKind.Primary,
-                        icon = OverlayIcons.Close,
-                    )
-                    if (logLines.isNotEmpty()) {
-                        AmphoraButton(
-                            stringResource(if (copied) R.string.amphora_log_copied else R.string.amphora_btn_copy_log),
-                            onClick = {
-                                copyLogPayload(context, ui.title, ui.runtime, ui.failure, logLines)
-                                copied = true
-                            },
-                            kind = ButtonKind.Secondary,
-                            icon = OverlayIcons.Copy,
-                        )
-                    }
-                }
+                // Copying the log lives on the log panel, which a failure always shows.
+                AmphoraButton(
+                    stringResource(R.string.amphora_btn_close),
+                    onClick = actions::close,
+                    kind = ButtonKind.Primary,
+                    icon = OverlayIcons.Close,
+                )
             } else {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
@@ -43,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -100,14 +100,15 @@ public fun AmphoraSideSheet(
         }
     }
 
-    val dragProgress = (dragOffset.value / widthPx).coerceIn(0f, 1f)
-    val effectiveScrim = scrimAlpha * (1f - dragProgress * 0.7f)
-
     AnimatedVisibility(visible, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(colors.canvas.copy(alpha = effectiveScrim))
+                // The drag offset is read while drawing only, so a finger-tracked swipe never recomposes.
+                .drawBehind {
+                    val dragProgress = (dragOffset.value / widthPx).coerceIn(0f, 1f)
+                    drawRect(colors.canvas.copy(alpha = scrimAlpha * (1f - dragProgress * 0.7f)))
+                }
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         )
     }

@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -190,10 +191,11 @@ public fun <T> Segmented(
                     style = MaterialTheme.typography.labelMedium,
                     color = fg,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     textAlign = if (stretch) TextAlign.Center else null,
                     modifier =
                     Modifier
-                        .weight(1f, fill = stretch)
+                        .then(if (stretch) Modifier.weight(1f) else Modifier)
                         .onGloballyPositioned { coords ->
                             bounds[index] = SegmentBounds(
                                 x = coords.positionInParent().x,

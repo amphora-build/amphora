@@ -1,5 +1,6 @@
 package build.amphora.nav
 
+import androidx.annotation.Keep
 import kotlinx.serialization.Serializable
 
 // Tabs are nested graphs, so the rail can tell which tab a screen belongs to.
@@ -20,7 +21,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class BrowseRoute(val initialDir: String? = null, val pickFolder: Boolean = false)
 
-@Serializable data class HiddenRoute(val tab: Int = 0)
+/** The hidden center's two lists. Scan-scope exclusions live in the import screen's scan sheet. */
+@Keep
+enum class HiddenTab { Library, Discoveries }
+
+/** [auto] lets the screen pick the first non-empty tab when the caller did not ask for one. */
+@Serializable data class HiddenRoute(val tab: HiddenTab = HiddenTab.Library, val auto: Boolean = true)
 
 @Serializable object SettingsRoute
 

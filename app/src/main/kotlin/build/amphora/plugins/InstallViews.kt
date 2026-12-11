@@ -71,6 +71,7 @@ import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.of
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatEta
 import build.amphora.ui.theme.Amphora
@@ -443,11 +444,14 @@ fun DownloadsSideSheet(
             Spacer(Modifier.height(14.dp))
         }
 
+        val listScroll = rememberScrollState()
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
+                .verticalScrollEdgeFade(listScroll)
+                .verticalScroll(listScroll)
+                .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (activeList.isNotEmpty()) {

@@ -32,7 +32,7 @@
 | **容器与列表** | `Backdrop`、`Panel`、`SectionHeader`、`ListRow`、`Hairline`、`EmptyState`、`AmphoraSideSheet` | 列表区块标题统一 `SectionHeader`；辅助预览/操作用 `AmphoraSideSheet`（内置判空 `BackHandler`、初始焦点与 `focusGroup` 出口拦截，B 键只关面板不穿透到底层） |
 | **封面与状态** | `GameCover(aspectRatio = ...)`、`GameCoverBackdrop`、`StatusPill`、`StatusDot`、`Tag`、`ProgressTrack`、`Readout`、`KeyValueRow` | 竖版游戏库卡片默认 `3f / 4f`，商店来源卡片按 Steam 头图原比例 `460f / 215f`，不裁掉 Logo；禁止在 `:app` 复制 `GameCover` 占位/暗角实现。`Readout` 标签用原大小写（`Wine`、`GPU`），宽面板里的 `KeyValueRow` 传 `labelWidth` 让值紧跟键名，不推到屏幕另一侧 |
 | **封面卡片** | `CoverCard`、`CoverBadge`、`CoverCardSkeleton` | 游戏库 / 商店网格统一用 `CoverCard`（封面槽 + 固定高页脚 + 状态描边）；安装 / 价格等状态走页脚 `metaTone`（“● 已安装”），不压在封面 Logo 上；封面上的文字标签一律 `CoverBadge`（暗玻璃底），禁止手写 `canvas.copy(alpha=…)` 底色；首屏加载用同比例 `CoverCardSkeleton` 占位，不留空白进度条。`GameCover` 对横竖错配的商店图自动羽化长边并叠暗角，不出现硬接缝 |
-| **布局** | `MasonryColumns` | 宽屏多面板页（系统页）用瀑布流两栏：面板依次落入较短的一栏，展开任一面板后两栏底边仍接近，不用手工拆分左右栏 |
+| **布局** | `MasonryColumns` | 宽屏多面板页（系统页）用瀑布流两栏：面板按粘性列槽落入较短的一栏（仅在子项数、列数或宽度变化时重排），展开任一折叠项不会触发邻卡动画中途跨列跳动；所有 `Screen` / `FixedScreen` 固定唯一外框 `ContentMaxWidth = 1120dp`，确保全局返回键 `(x, y)` 像素对齐 |
 | **横幅与折叠** | `Callout`、`DisclosurePanel`、`InlineDisclosure` | 运行中会话、权限、设备不支持、启动失败等提示统一 `Callout`（语气描边 + 图标/状态灯 + 平板单行动作）；页面级次要详情统一 `DisclosurePanel`（`iconTint` 标危险区）；已在面板内的哈希 / 版本 / 路径用 `InlineDisclosure`（“详情 ⌄”），避免嵌套边框。路径、命令放 `CodeWell(wrap = true)`，不混在正文里断行 |
 | **对话框与菜单** | `AmphoraDialog`、`AmphoraMenu` / `AmphoraMenuItem` / `AmphoraMenuLabel` / `AmphoraMenuDivider` | 对话框正文超高自动滚动、动作按钮在窄屏自动换行（主操作放最后）；锚定弹出菜单禁止直接用 M3 `DropdownMenu`；选项标记（推荐 / 默认）放 `AmphoraMenuItem(trailing = …)`。页头次要操作（重命名、快捷方式、复制、重新加载）收进 `…` 溢出菜单，主操作独占强调色 |
 | **触觉与动效** | `AmphoraHaptics`、`Modifier.pressScale(...)`、`rememberAnimatorScale()`、`scaledMs()` | 卡片点击统一用 `Modifier.pressScale`，禁止散写 `collectIsPressedAsState` + `graphicsLayer` |
@@ -53,8 +53,9 @@
    - 浏览/搜索类列表页顶部工具区不超过 **2 行（总高 ≤ 96dp）**：第 1 行「返回 + 标题 + 弹性搜索框 + 操作图标」，第 2 行「频道/筛选 + 计数」；保证横屏平板首屏可见 ≥ 2 整行内容卡片。
 3. **输入框与 IME 焦点契约**：
    - `BasicTextField` 必须在最外层配合 `decorationBox` 铺满整个可点击区域，**禁止把输入框嵌套在 `LazyColumn` 内部的 `BoxWithConstraints` 中**（会触发 `adjustResize` 子组合打断第三方输入法展开）。
-   - 收起软键盘（返回键 / 输入法折叠键）、按键盘完成键、开始滚动列表、或点击空白画布时，必须自动 `focusManager.clearFocus()`，**禁止失焦后光标残留闪烁**。
-   - `SearchField` 设 `showKeyboardOnFocus = false`：手柄遍历或非触控模式恢复焦点只高亮输入框，点按才弹出软键盘。
+   - 根部 `AppUi` 仅向 `ScreenInsets` 透传 `systemBars ∪ displayCutout`（不含 `ime`，避免软键盘动画逐帧重组整棵界面树）；含文本输入的抽屉/编辑器由 `AmphoraSideSheet` 局部 `imePadding()` 避让键盘。
+   - 收起软键盘（返回键 / 输入法折叠键）、按键盘完成键、**用户手势拖动列表**（只监听 `DragInteraction.Start`，不监听 `isScrollInProgress` 以免误杀 `BringIntoView` 焦点）、或点击空白画布时，自动 `focusManager.clearFocus()`，**禁止失焦后光标残留闪烁**。
+   - `SearchField` 采用主机级两段式焦点并保留 `value: String`（保护中文拼音 IME 组合态）：十字键停在 `48dp` 外框高亮且不弹键盘，触控点按、手柄 `A` 或 `SearchFieldController.activate()`（如手柄 `Y`）切入编辑态聚焦文本并可靠拉起软键盘；清除 `×` 占尾端 `44dp` 全高热区且支持焦点环。
    - 第三方插件伴生 `Activity`（如账号设置弹窗）若无法直接依赖 `:ui`，也须严格复用上述同一套暗色 Token、全屏隐藏状态栏与密码掩码规范。
 
 ### 手柄快捷键（shell 层）

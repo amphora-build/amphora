@@ -331,7 +331,6 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                     Screen(
                         title = title,
                         overline = overline,
-                        maxWidth = 820.dp,
                         onBack = onBack,
                         state = listState,
                         actions = {
@@ -528,19 +527,27 @@ private fun SettingsToolbar(
             })
         }
     } else {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Segmented(SettingLevel.entries, state.level, onLevel, label = { levelLabels.getValue(it) })
-            ToolbarCounts(state, shownCount = null, Modifier.weight(1f))
-            filter()
-            // One-shot: the field takes focus and the keyboard when opened, never on scrolling back.
-            IconAction(Icons.Outlined.Search, stringResource(R.string.settings_search_open), {
-                onSearching(true)
-                searchController.activate()
-            })
+        // A 360dp phone cannot fit the level switch, counts and two buttons on one line: the
+        // counts drop to a quiet subline and the switch takes whatever width is left.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    Segmented(SettingLevel.entries, state.level, onLevel, label = { levelLabels.getValue(it) })
+                }
+                filter()
+                // One-shot: the field takes focus and the keyboard when opened, never on scrolling back.
+                IconAction(Icons.Outlined.Search, stringResource(R.string.settings_search_open), {
+                    onSearching(true)
+                    searchController.activate()
+                })
+            }
+            if (state.setHere > 0 || state.activeFixCount > 0) {
+                ToolbarCounts(state, shownCount = null, Modifier.padding(start = 2.dp))
+            }
         }
     }
 }
@@ -560,6 +567,7 @@ private fun ToolbarCounts(state: SettingsUi.Ready, shownCount: Int?, modifier: M
                 style = Amphora.type.monoSmall,
                 color = colors.textFaint,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (state.setHere > 0) {
@@ -570,6 +578,7 @@ private fun ToolbarCounts(state: SettingsUi.Ready, shownCount: Int?, modifier: M
                 style = Amphora.type.monoSmall,
                 color = colors.accent,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (state.activeFixCount > 0) {

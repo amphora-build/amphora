@@ -65,7 +65,8 @@ data class ScreenLayout(val width: Dp) {
 }
 
 /**
- * A screen: a header and a scrolling column, centered and width-limited,
+ * A screen: a header and a scrolling column, centered and width-limited to [ContentMaxWidth]
+ * (every screen shares it, so headers and back buttons sit at the same place),
  * scrolling under the system bars. [content] gets the content width. [itemSpacing]
  * overrides the gap between items (0 for screens that draw [build.amphora.ui.components.panelSlice]
  * rows as separate items and space their own sections).
@@ -76,7 +77,6 @@ fun Screen(
     modifier: Modifier = Modifier,
     overline: String? = null,
     subtitle: String? = null,
-    maxWidth: Dp = ContentMaxWidth,
     onBack: (() -> Unit)? = null,
     state: LazyListState = rememberLazyListState(),
     header: (@Composable () -> Unit)? = null,
@@ -88,11 +88,11 @@ fun Screen(
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = this.maxWidth < 600.dp
         val gutter = if (compact) 12.dp else 28.dp
-        val contentWidth = minOf(this.maxWidth, maxWidth)
+        val contentWidth = minOf(this.maxWidth, ContentMaxWidth)
         val layout = ScreenLayout(contentWidth - gutter * 2)
         LazyColumn(
             state = state,
-            modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
             contentPadding =
             PaddingValues(
                 start = gutter,
@@ -137,7 +137,6 @@ fun FixedScreen(
     modifier: Modifier = Modifier,
     overline: String? = null,
     subtitle: String? = null,
-    maxWidth: Dp = ContentMaxWidth,
     edgeToEdgeBottom: Boolean = false,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -147,11 +146,11 @@ fun FixedScreen(
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = this.maxWidth < 600.dp
         val gutter = if (compact) 12.dp else 28.dp
-        val contentWidth = minOf(this.maxWidth, maxWidth)
+        val contentWidth = minOf(this.maxWidth, ContentMaxWidth)
         val layout = ScreenLayout(contentWidth - gutter * 2)
         Column(
             Modifier
-                .widthIn(max = maxWidth)
+                .widthIn(max = ContentMaxWidth)
                 .fillMaxSize()
                 .padding(
                     start = gutter,

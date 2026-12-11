@@ -380,7 +380,7 @@ internal class SessionActivity : ComponentActivity() {
         }
 
         onBackPressedDispatcher.addCallback(this) {
-            if (OverlayLayouts.editing.value != null) OverlayLayouts.cancel() else SessionHost.toggleMenu()
+            if (!dismissSessionLayer()) SessionHost.toggleMenu()
         }
         SessionHost.attach(surface) { closeActivity() }
 
@@ -532,14 +532,40 @@ internal class SessionActivity : ComponentActivity() {
         syncPointerCapture(hasFocus)
     }
 
+    /**
+     * Back, gamepad B or Esc on one of the session's own layers, innermost first: the layout
+     * editor cancels, a failed boot leaves, the trackpad guide closes, the menu closes. False when
+     * none is up, so the caller decides (Back opens the menu).
+     */
+    private fun dismissSessionLayer(): Boolean {
+        if (OverlayLayouts.editing.value != null) {
+            OverlayLayouts.cancel()
+            return true
+        }
+        val ui = SessionHost.ui.value ?: return false
+        when {
+            ui.stage == Stage.Failed -> SessionHost.exit()
+            ui.menuOpen -> SessionHost.closeMenu()
+            ui.trackpadGuideVisible -> SessionHost.dismissTrackpadGuide()
+            else -> return false
+        }
+        return true
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (::overlayHost.isInitialized) {
-            if (overlayHost.interceptTouches) {
-                if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                    if (event.action == KeyEvent.ACTION_UP && SessionHost.ui.value?.menuOpen == true) {
-                        SessionHost.closeMenu()
-                    }
+            val dismissKey = event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+            if (OverlayLayouts.editing.value != null) {
+                // The editor owns the controller: B / Esc cancel, nothing reaches the paused game.
+                if (dismissKey) {
+                    if (event.action == KeyEvent.ACTION_UP) OverlayLayouts.cancel()
+                    return true
+                }
+                if (KeyEvent.isGamepadButton(event.keyCode)) return true
+            } else if (overlayHost.interceptTouches) {
+                if (dismissKey) {
+                    if (event.action == KeyEvent.ACTION_UP) dismissSessionLayer()
                     return true
                 }
             } else if (SessionHost.dispatchGamepadKey(event)) {
@@ -550,7 +576,11 @@ internal class SessionActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (::overlayHost.isInitialized && !overlayHost.interceptTouches && SessionHost.dispatchGamepadMotion(event)) {
+        if (::overlayHost.isInitialized &&
+            !overlayHost.interceptTouches &&
+            OverlayLayouts.editing.value == null &&
+            SessionHost.dispatchGamepadMotion(event)
+        ) {
             return true
         }
         return super.dispatchGenericMotionEvent(event)
@@ -559,7 +589,9 @@ internal class SessionActivity : ComponentActivity() {
     private fun syncPointerCapture(focused: Boolean = hasWindowFocus()) {
         if (!::overlayHost.isInitialized) return
         val target = SessionHost.focusTarget ?: return
-        val shouldCapture = focused && !overlayHost.interceptTouches && SessionHost.pointerCapture.value
+        val shouldCapture =
+            focused && !overlayHost.interceptTouches && OverlayLayouts.editing.value == null &&
+                SessionHost.pointerCapture.value
         if (shouldCapture) {
             if (!target.hasPointerCapture()) {
                 target.requestFocus()

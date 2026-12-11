@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,13 +66,16 @@ import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.GameCover
 import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -111,6 +117,7 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
     var results by remember(game.id) { mutableStateOf<List<ArtworkSearchCandidate>>(emptyList()) }
     var hasCustom by remember(game.id, artwork) { mutableStateOf(artworkStore.hasCustomArtwork(game.id)) }
     var pendingSlot by remember { mutableStateOf(ArtworkSlot.Cover) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
 
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -133,14 +140,17 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
             focusManager.clearFocus()
             keyboard?.hide()
         }
+        // A newer query (typed or the automatic first one) always wins over one still in flight.
+        searchJob?.cancel()
         val trimmed = raw.trim()
         if (trimmed.length < 2) {
+            searching = false
             results = emptyList()
             hasSearched = false
             searchError = false
             return
         }
-        scope.launch {
+        searchJob = scope.launch {
             searching = true
             searchError = false
             val found = artworkStore.api.search(trimmed, limit = 8)
@@ -165,11 +175,16 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
         }
     }
 
+    val scroll = rememberScrollState()
+    // Only a finger drag dismisses the keyboard; focus-driven scrolling (IME, D-pad) must not.
+    LaunchedEffect(scroll) {
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) focusManager.clearFocus() }
+    }
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().verticalScrollEdgeFade(scroll).verticalScroll(scroll).padding(bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GameCover(
                 seed = game.id,
                 title = game.title,
@@ -200,6 +215,7 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
                     if (hasCustom) Tag(stringResource(R.string.artwork_tag_custom), tone = Tone.Accent)
                 }
             }
+            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onClick = onDismiss)
         }
 
         FlowRow(
@@ -229,12 +245,22 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
             AmphoraButton(
                 stringResource(if (hasCustom) R.string.artwork_btn_reset else R.string.artwork_btn_rematch),
                 onClick = {
+                    val resetting = hasCustom
                     scope.launch {
                         applyingId = "reset"
-                        artworkStore.resetCustomArtwork(game, store)
+                        if (resetting) {
+                            artworkStore.resetCustomArtwork(game, store)
+                        } else {
+                            artworkStore.rematchArtwork(game, store)
+                        }
                         hasCustom = false
                         applyingId = null
-                        graph.messages.show(graph.string(R.string.artwork_msg_reset), Message.Tone.Info)
+                        graph.messages.show(
+                            graph.string(
+                                if (resetting) R.string.artwork_msg_reset else R.string.artwork_msg_rematching,
+                            ),
+                            Message.Tone.Info,
+                        )
                     }
                 },
                 kind = ButtonKind.Ghost,
@@ -264,7 +290,7 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
                 onClick = { runSearch(query, dismissIme = true) },
                 kind = ButtonKind.Primary,
                 size = ButtonSize.Compact,
-                enabled = !searching && applyingId == null && query.trim().length >= 2,
+                enabled = applyingId == null && query.trim().length >= 2,
             )
         }
 
@@ -307,29 +333,34 @@ private fun ArtworkPickerContent(game: Game, store: StoreCoverRef?, artwork: Gam
             results.isNotEmpty() -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     results.forEach { candidate ->
-                        CandidateRow(
-                            candidate = candidate,
-                            applying = applyingId == candidate.id,
-                            enabled = applyingId == null,
-                            onDownloadThumb = { url -> artworkStore.api.downloadImage(url) },
-                            onClick = {
-                                scope.launch {
-                                    applyingId = candidate.id
-                                    val ok = artworkStore.applyCandidate(game, candidate)
-                                    applyingId = null
-                                    if (ok) {
-                                        hasCustom = true
-                                        graph.messages.show(graph.string(R.string.artwork_msg_updated), Message.Tone.Ok)
-                                        onDismiss()
-                                    } else {
-                                        graph.messages.show(
-                                            graph.string(R.string.artwork_msg_failed),
-                                            Message.Tone.Error,
-                                        )
+                        key(candidate.id) {
+                            CandidateRow(
+                                candidate = candidate,
+                                applying = applyingId == candidate.id,
+                                enabled = applyingId == null,
+                                onDownloadThumb = { url -> artworkStore.api.downloadImage(url) },
+                                onClick = {
+                                    scope.launch {
+                                        applyingId = candidate.id
+                                        val ok = artworkStore.applyCandidate(game, candidate)
+                                        applyingId = null
+                                        if (ok) {
+                                            hasCustom = true
+                                            graph.messages.show(
+                                                graph.string(R.string.artwork_msg_updated),
+                                                Message.Tone.Ok,
+                                            )
+                                            onDismiss()
+                                        } else {
+                                            graph.messages.show(
+                                                graph.string(R.string.artwork_msg_failed),
+                                                Message.Tone.Error,
+                                            )
+                                        }
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -348,7 +379,9 @@ private fun CandidateRow(
 ) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.medium
-    val thumb by produceState<ImageBitmap?>(null, candidate.coverUrl) {
+    val thumb by produceState<ImageBitmap?>(null, candidate.id, candidate.coverUrl) {
+        // A recycled slot must not keep showing the previous candidate's thumbnail while this one loads.
+        value = null
         val url = candidate.coverUrl ?: return@produceState
         val bytes = onDownloadThumb(url) ?: return@produceState
         value = withContext(Dispatchers.IO) { decodePreview(bytes) }

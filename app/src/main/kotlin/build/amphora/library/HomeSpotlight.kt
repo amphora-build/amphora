@@ -662,7 +662,12 @@ internal fun ShowcaseStage(
                 Text(byline, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted, maxLines = 1)
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Wraps instead of clipping when a phone cannot fit every action on one line.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 actions()
             }
         }

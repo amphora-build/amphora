@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -45,10 +47,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -125,7 +129,7 @@ fun SystemScreen(
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
     val hiddenCount =
         remember(games, discoveryConfig) {
-            games.orEmpty().count { it.hidden } + discoveryConfig.hiddenItemCount
+            games.orEmpty().count { it.hidden } + discoveryConfig.hiddenDiscoveryCount
         }
 
     Screen(title = stringResource(R.string.system_title)) { layout ->
@@ -841,6 +845,13 @@ private fun GeneralPanel(
     var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifGranted = granted || hasNotificationPermission(context)
+        // Denied with no rationale means Android will not ask again: only the settings page can grant it.
+        val activity = context.findActivity()
+        if (!notifGranted && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            openNotificationSettings(context)
+        }
     }
     LifecycleResumeEffect(context) {
         notifGranted = hasNotificationPermission(context)
@@ -855,7 +866,9 @@ private fun GeneralPanel(
         ListRow(
             stringResource(R.string.system_section_logs),
             detail =
-            if (logList.isEmpty()) {
+            if (logs is Load.Loading) {
+                stringResource(R.string.system_logs_checking)
+            } else if (logList.isEmpty()) {
                 stringResource(R.string.system_logs_empty)
             } else {
                 pluralStringResource(
@@ -867,7 +880,8 @@ private fun GeneralPanel(
             },
             leading = { IconTile(Icons.AutoMirrored.Outlined.Article) },
             trailing = chevron,
-            onClick = if (logList.isNotEmpty()) onOpenLogs else null,
+            // Always open: the logs screen has its own empty state, and a dead chevron reads as broken.
+            onClick = onOpenLogs,
         )
         Hairline()
         LanguageRow()
@@ -903,6 +917,14 @@ private fun GeneralPanel(
         Hairline()
         AboutRow(recipeId, dataDir)
     }
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }
 
 private fun hasNotificationPermission(context: Context): Boolean =
@@ -961,10 +983,12 @@ private fun AutoArtworkRow() {
         stringResource(R.string.system_auto_artwork_title),
         detail = stringResource(R.string.system_auto_artwork_desc),
         leading = { IconTile(Icons.Outlined.Image) },
+        // One focus stop: the row toggles; the switch only shows the state.
         trailing = {
             AmphoraSwitch(
                 checked = enabled,
-                onCheckedChange = graph.prefs::setAutoFetchArtwork,
+                onCheckedChange = null,
+                modifier = Modifier.focusProperties { canFocus = false },
             )
         },
         onClick = { graph.prefs.setAutoFetchArtwork(!enabled) },

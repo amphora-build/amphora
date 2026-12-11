@@ -44,6 +44,19 @@ internal data class SlotBounds(val base: Rect, val pivotX: Float = 0.5f, val piv
     }
 }
 
+/**
+ * The part of a drag ([dx], [dy] px) that keeps at least half of [rect] inside [area], so a
+ * handle can never be lost off-screen or under the editor bar. A control already outside may
+ * still move back in; it is only never pushed further out.
+ */
+internal fun clampDrag(rect: Rect, dx: Float, dy: Float, area: Rect): Pair<Float, Float> {
+    val minDx = area.left - rect.width / 2f - rect.left
+    val maxDx = area.right - rect.width / 2f - rect.left
+    val minDy = area.top - rect.height / 2f - rect.top
+    val maxDy = area.bottom - rect.height / 2f - rect.top
+    return dx.coerceIn(minOf(minDx, 0f), maxOf(maxDx, 0f)) to dy.coerceIn(minOf(minDy, 0f), maxOf(maxDy, 0f))
+}
+
 /** The two on-screen control sets with their own layouts. */
 internal enum class LayoutTarget(val prefKey: String, val idPrefix: String) {
     Gamepad("layout_gamepad", "pad."),

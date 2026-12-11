@@ -6,8 +6,11 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
@@ -95,13 +99,37 @@ fun LogScreen(id: String, onBack: () -> Unit) {
     val displayTitle = remember(name, games) { name.displayTitle(games) }
 
     val lines = text?.lines.orEmpty()
-    val counts = remember(lines) {
-        Filter.entries.associateWith { f -> lines.count { f.accepts(LineKind.of(it)) } }
+    // Classify each line once; counts, filtering and coloring all reuse it.
+    val classified = remember(lines) { lines.mapIndexed { index, line -> LogLine(index, line, LineKind.of(line)) } }
+    val counts = remember(classified) {
+        Filter.entries.associateWith { f -> classified.count { f.accepts(it.kind) } }
     }
-    val shown = remember(lines, filter) { lines.withIndex().filter { filter.accepts(LineKind.of(it.value)) } }
+    val shown = remember(classified, filter) { classified.filter { filter.accepts(it.kind) } }
+    val truncated = text?.truncated == true
     val list = rememberLazyListState()
-    LaunchedEffect(shown.size, follow) {
-        if (shown.isNotEmpty() && (follow || list.firstVisibleItemIndex == 0)) list.scrollToItem(shown.lastIndex)
+    var scrolledInitial by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(shown.size, live, follow) {
+        if (shown.isEmpty()) return@LaunchedEffect
+        val lastItem = shown.lastIndex + if (truncated) 1 else 0
+        // Open at the newest line once; after that only a live, followed log moves by itself.
+        if (!scrolledInitial || (live && follow)) {
+            scrolledInitial = true
+            list.scrollToItem(lastItem)
+        }
+    }
+    // Grabbing the log pauses following; letting go back at the bottom resumes it.
+    LaunchedEffect(list) {
+        var wasFollowing = false
+        list.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    wasFollowing = model.follow.value
+                    if (wasFollowing) model.follow.value = false
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel ->
+                    if (wasFollowing && !list.canScrollForward) model.follow.value = true
+            }
+        }
     }
 
     val copyLabel = stringResource(R.string.log_copy_label)
@@ -133,7 +161,7 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                         stringResource(R.string.log_menu_copy_visible),
                         {
                             menu = false
-                            copy(copyLabel, shown.joinToString("\n") { it.value })
+                            copy(copyLabel, shown.joinToString("\n") { it.text })
                         },
                         icon = Icons.Outlined.ContentCopy,
                     )
@@ -195,7 +223,13 @@ fun LogScreen(id: String, onBack: () -> Unit) {
             )
         },
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val meta =
+            listOfNotNull(
+                name.startedAt?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")),
+                text?.let { Formats.bytes(it.bytes.coerceAtLeast(0)) },
+                linesCount,
+            ).joinToString("  ·  ")
+        val chips: @Composable () -> Unit = {
             Filter.entries.forEach { option ->
                 val count = counts[option] ?: 0
                 val label =
@@ -206,19 +240,8 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                     }
                 Chip(label, selected = option == filter, onClick = { filter = option })
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                listOfNotNull(
-                    name.startedAt?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")),
-                    text?.let { Formats.bytes(it.bytes.coerceAtLeast(0)) },
-                    linesCount,
-                ).joinToString("  ·  "),
-                style = Amphora.type.monoSmall,
-                color = Amphora.colors.textFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+        }
+        val pill: @Composable () -> Unit = {
             if (live) {
                 StatusPill(
                     stringResource(if (follow) R.string.pill_following else R.string.pill_live),
@@ -227,20 +250,57 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                 )
             }
         }
+        if (Amphora.compact) {
+            // Phones: chips scroll sideways and the facts take their own line, so nothing clips.
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    chips()
+                    pill()
+                }
+                Text(
+                    meta,
+                    style = Amphora.type.monoSmall,
+                    color = Amphora.colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                chips()
+                Spacer(Modifier.weight(1f))
+                Text(
+                    meta,
+                    style = Amphora.type.monoSmall,
+                    color = Amphora.colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                pill()
+            }
+        }
         Terminal(
             shown,
             loading = text == null,
-            truncated = text?.truncated == true,
+            truncated = truncated,
             list = list,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
+/** One log line with its 0-based position in the whole log and its kind, classified once. */
+private data class LogLine(val index: Int, val text: String, val kind: LineKind)
+
 /** The log as a terminal would show it: numbered, colored by kind, selectable. */
 @Composable
 private fun Terminal(
-    lines: List<IndexedValue<String>>,
+    lines: List<LogLine>,
     loading: Boolean,
     truncated: Boolean,
     list: androidx.compose.foundation.lazy.LazyListState,
@@ -281,7 +341,7 @@ private fun Terminal(
                                 )
                             }
                         }
-                        items(lines, key = { it.index }) { (index, line) ->
+                        items(lines, key = { it.index }) { (index, line, kind) ->
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                                 Text(
                                     (index + 1).toString().padStart(5),
@@ -289,7 +349,6 @@ private fun Terminal(
                                     color = colors.textFaint.copy(alpha = 0.6f),
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                val kind = LineKind.of(line)
                                 val tag = "amphora:"
                                 if (kind == LineKind.Amphora && line.startsWith(tag)) {
                                     // Only the SDK's tag is lit; the message itself reads as plain text.

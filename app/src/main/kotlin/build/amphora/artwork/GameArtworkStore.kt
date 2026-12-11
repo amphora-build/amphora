@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -288,7 +289,8 @@ internal class GameArtworkStore(
                 Log.w(TAG, "artwork enrichment failed for ${game.id}", e)
                 transientBackoffUntil[game.id] = nowMs() + TRANSIENT_BACKOFF_MS
             } finally {
-                inflight.remove(game.id)
+                // A re-match may already have replaced this job; only clear our own entry.
+                inflight.remove(game.id, coroutineContext[Job])
             }
         }
         inflight[game.id] = job
@@ -367,9 +369,24 @@ internal class GameArtworkStore(
         }
 
     /** Clears user custom overrides and negative cache so default plugin/auto artwork takes over. */
-    suspend fun resetCustomArtwork(game: Game, store: StoreCoverRef?) = withContext(Dispatchers.IO) {
+    suspend fun resetCustomArtwork(game: Game, store: StoreCoverRef?) = reset(game, store, dropAuto = false)
+
+    /**
+     * Re-match: also drops the auto-fetched art (`auto_*.img`) so enrichment matches from scratch
+     * instead of finding every slot already filled. Auto art is kept when nothing could fetch it
+     * again (a local game with automatic artwork turned off).
+     */
+    suspend fun rematchArtwork(game: Game, store: StoreCoverRef?) =
+        reset(game, store, dropAuto = store != null || autoFetchEnabled())
+
+    private suspend fun reset(game: Game, store: StoreCoverRef?, dropAuto: Boolean) = withContext(Dispatchers.IO) {
+        // An enrichment still running would write its (old) match after the files are gone.
+        inflight[game.id]?.cancelAndJoin()
         val dir = gameDir(game.id)
-        ArtworkSlot.entries.forEach { File(dir, it.customFile).delete() }
+        ArtworkSlot.entries.forEach {
+            File(dir, it.customFile).delete()
+            if (dropAuto) File(dir, it.autoFile).delete()
+        }
         val prev = readMeta(game.id)
         if (prev != null) {
             writeMeta(game.id, prev.copy(negativeUntilMs = 0L, autoFetchedAtMs = 0L, pluginStageFetchedAtMs = 0L))

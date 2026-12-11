@@ -6,7 +6,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -58,7 +65,9 @@ internal fun OverlayLayoutEditor(target: LayoutTarget) {
     val layout by OverlayLayouts.layout(target).collectAsStateWithLifecycle()
     val selected by OverlayLayouts.selected.collectAsStateWithLifecycle()
     val gridColor = Color.White.copy(alpha = 0.05f)
-    Box(
+    // Bottom edge of the editor bar in window px: handles are kept below it while dragging.
+    val barBottom = remember { mutableFloatStateOf(0f) }
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.26f))
@@ -77,26 +86,34 @@ internal fun OverlayLayoutEditor(target: LayoutTarget) {
             }
             .pointerInput(Unit) { detectTapGestures { OverlayLayouts.select(null) } },
     ) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val area = { Rect(0f, barBottom.floatValue, widthPx, heightPx) }
         bounds.filterKeys { it.startsWith(target.idPrefix) }.forEach { (id, slot) ->
             key(id) {
                 val transform = layout[id] ?: SlotTransform()
-                SlotHandle(id, slot.drawn(transform, density), selected == id, transform.scale)
+                SlotHandle(id, slot.drawn(transform, density), selected == id, transform.scale, area)
             }
         }
         EditorBar(
             selectedScale = selected?.let { layout[it]?.scale ?: 1f },
             onStep = { step -> selected?.let { OverlayLayouts.stepScale(it, step) } },
-            modifier = Modifier.align(Alignment.TopCenter),
+            narrow = maxWidth < 600.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onGloballyPositioned { barBottom.floatValue = it.boundsInWindow().bottom },
         )
     }
 }
 
 @Composable
-private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float) {
+private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float, area: () -> Rect) {
     val colors = Amphora.colors
     val density = LocalDensity.current
     val stroke = if (selected) colors.accent else Color.White.copy(alpha = 0.62f)
     val fill = if (selected) colors.accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f)
+    // The gesture outlives recompositions; it reads the box as currently drawn.
+    val currentRect by rememberUpdatedState(rect)
     Box(
         Modifier
             .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
@@ -105,7 +122,8 @@ private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float) 
             .pointerInput(id) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     OverlayLayouts.select(id)
-                    OverlayLayouts.move(id, pan.x / density.density, pan.y / density.density)
+                    val (dx, dy) = clampDrag(currentRect, pan.x, pan.y, area())
+                    OverlayLayouts.move(id, dx / density.density, dy / density.density)
                     if (zoom != 1f) OverlayLayouts.scaleBy(id, zoom)
                 }
             }
@@ -145,21 +163,25 @@ private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float) 
     }
 }
 
+/**
+ * Title, size steps, reset, cancel and save. It swallows taps on its own background so a miss
+ * between its buttons never deselects the control being tuned; narrow portrait windows stack the
+ * title over wrapping buttons so Cancel and Save always fit.
+ */
 @Composable
-private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, modifier: Modifier = Modifier) {
+private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, narrow: Boolean, modifier: Modifier = Modifier) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.large
-    Row(
+    val barModifier =
         modifier
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(top = 12.dp)
+            .padding(top = 12.dp, start = 12.dp, end = 12.dp)
             .widthIn(max = 760.dp)
             .background(colors.surfaceRaised.copy(alpha = 0.94f), shape)
             .border(1.dp, colors.hairlineStrong, shape)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+            .pointerInput(Unit) { detectTapGestures {} }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    val heading: @Composable () -> Unit = {
         Column(Modifier.widthIn(max = 260.dp)) {
             Text(
                 stringResource(R.string.amphora_layout_title),
@@ -175,6 +197,8 @@ private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, modifier: 
                 maxLines = 2,
             )
         }
+    }
+    val controls: @Composable () -> Unit = {
         if (selectedScale != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AmphoraButton("−", onClick = { onStep(-STEP) }, size = ButtonSize.Compact)
@@ -204,6 +228,25 @@ private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, modifier: 
             kind = ButtonKind.Primary,
             size = ButtonSize.Compact,
         )
+    }
+    if (narrow) {
+        Column(barModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            heading()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) { controls() }
+        }
+    } else {
+        Row(
+            barModifier,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            heading()
+            controls()
+        }
     }
 }
 

@@ -1082,8 +1082,8 @@ private fun BranchSelector(
                 { open = true },
                 kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
-                icon = Icons.Outlined.KeyboardArrowDown,
                 enabled = enabled,
+                trailingIcon = Icons.Outlined.KeyboardArrowDown,
             )
             AmphoraMenu(expanded = open, onDismiss = { open = false }) {
                 variants.forEach { v ->
@@ -1518,40 +1518,47 @@ private fun RecommendedFixesSheet(
                 .padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            fixes.forEachIndexed { index, item ->
+            // One maintained fix often sets several settings for the same reason: say why once per fix.
+            val groups = fixes.filter { it.fix != null }.groupBy { it.fix!!.reason to it.fix!!.source }
+            groups.entries.forEachIndexed { index, (key, items) ->
                 if (index > 0) Hairline()
-                val fix = item.fix ?: return@forEachIndexed
-                val recommended = fix.values[item.spec.id] ?: item.value
-                val overridden = item.source !is ValueSource.Fix
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            item.spec.doc.title(androidContext),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.text,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Tag(
-                            display(item, recommended),
-                            tone = if (overridden) Tone.Neutral else Tone.Ok,
-                        )
+                val (reason, source) = key
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.forEach { item ->
+                        val recommended = item.fix!!.values[item.spec.id] ?: item.value
+                        val overridden = item.source !is ValueSource.Fix
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    item.spec.doc.title(androidContext),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.text,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Tag(
+                                    display(item, recommended),
+                                    tone = if (overridden) Tone.Neutral else Tone.Ok,
+                                )
+                            }
+                            if (overridden) {
+                                Text(
+                                    stringResource(R.string.game_fix_overridden, display(item, item.value)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.info,
+                                )
+                            }
+                        }
                     }
-                    Text(fix.reason, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                    Spacer(Modifier.height(2.dp))
+                    Text(reason, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                     Text(
-                        stringResource(R.string.game_fix_source, fix.source),
+                        stringResource(R.string.game_fix_source, source),
                         style = Amphora.type.monoSmall,
                         color = colors.textFaint,
                     )
-                    if (overridden) {
-                        Text(
-                            stringResource(R.string.game_fix_overridden, display(item, item.value)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.info,
-                        )
-                    }
                 }
             }
         }
@@ -1585,7 +1592,7 @@ private fun RedistSideSheet(
                 .fillMaxWidth()
                 .verticalScrollEdgeFade(scroll)
                 .verticalScroll(scroll)
-                .padding(top = 12.dp),
+                .padding(top = 12.dp, bottom = 16.dp),
         ) {
             CommonRedistSection(game = game, recommended = recommended, installedIds = installedIds, idle = idle)
         }
@@ -1620,7 +1627,7 @@ private fun DiagnosticsSideSheet(
                 .fillMaxWidth()
                 .verticalScrollEdgeFade(scroll)
                 .verticalScroll(scroll)
-                .padding(top = 12.dp),
+                .padding(top = 12.dp, bottom = 16.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),

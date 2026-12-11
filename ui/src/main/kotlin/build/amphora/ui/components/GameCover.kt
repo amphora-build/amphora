@@ -101,7 +101,8 @@ public fun GameCover(
                     filterQuality = FilterQuality.Low,
                     modifier = if (blurredFill != null) Modifier.fillMaxSize() else Modifier.fillMaxSize().blur(40.dp),
                 )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
+                // Light enough that the feathered edge of the art and the fill meet at nearly one brightness.
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
                 Image(
                     bitmap = cover,
                     contentDescription = null,

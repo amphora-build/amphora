@@ -127,6 +127,7 @@ internal fun EndingScreen(ui: SessionUi, gameRect: Rect?, onCovered: () -> Unit)
                 }
             }
         }
+        val emberPaths = remember { EmberPaths() }
         Canvas(Modifier.fillMaxSize()) {
             val gap = EmberGap.toPx()
             val corner = AnchorCorner.toPx()
@@ -143,6 +144,7 @@ internal fun EndingScreen(ui: SessionUi, gameRect: Rect?, onCovered: () -> Unit)
                     1f,
                     null,
                     c,
+                    emberPaths,
                 )
                 return@Canvas
             }

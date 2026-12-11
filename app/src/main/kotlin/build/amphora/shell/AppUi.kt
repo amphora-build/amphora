@@ -448,7 +448,7 @@ private fun AppNavHost(nav: NavHostController) {
                     onBack = nav::popBackStack,
                     onOpenGame = { id -> nav.navigate(GameRoute(id)) },
                     onBrowse = { dir, pickFolder -> nav.navigate(BrowseRoute(dir, pickFolder)) },
-                    onOpenHidden = { tab -> nav.navigate(HiddenRoute(tab)) },
+                    onOpenHidden = { tab -> nav.navigate(HiddenRoute(tab, auto = false)) },
                 )
             }
             composable<BrowseRoute> { entry ->
@@ -510,8 +510,10 @@ private fun AppNavHost(nav: NavHostController) {
             }
         }
         composable<HiddenRoute> { entry ->
+            val route = entry.toRoute<HiddenRoute>()
             HiddenGamesScreen(
-                initialTab = entry.toRoute<HiddenRoute>().tab,
+                initialTab = route.tab,
+                autoPickTab = route.auto,
                 onBack = nav::popBackStack,
                 onOpenGame = { nav.navigate(GameRoute(it)) },
             )

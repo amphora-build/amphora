@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -108,7 +109,7 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     AmphoraSideSheet(
         visible = ui.menuOpen,
         onDismiss = actions::resume,
-        width = 388.dp,
+        width = if (Amphora.compact) null else 388.dp,
         scrimAlpha = 0.30f,
         contentPadding = PaddingValues(18.dp),
     ) {
@@ -128,6 +129,8 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
         Spacer(Modifier.height(12.dp))
         Hairline()
         val bodyScroll = rememberScrollState()
+        // Each tab opens at its top, not at the previous tab's scroll position.
+        LaunchedEffect(activeTab) { bodyScroll.scrollTo(0) }
         Column(
             modifier =
             Modifier
@@ -538,7 +541,9 @@ private fun hudLabel(context: Context, mode: HudMode): String = context.getStrin
 private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
     val context = LocalContext.current
     val colors = Amphora.colors
-    val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+    // The session's own resources decide (an in-app language choice), not the process default.
+    val locale = LocalConfiguration.current.locales[0]
+    val isChinese = remember(locale) { locale.language.startsWith("zh", ignoreCase = true) }
     val padConnected = ui.physicalGamepads > 0
     val presetVisible = ui.overlayMode == VirtualOverlayMode.Kbm || (padConnected && ui.gamepadKbmActive)
     val preset = KbmPresets.resolveOrDefault(ui.kbmPresetId)

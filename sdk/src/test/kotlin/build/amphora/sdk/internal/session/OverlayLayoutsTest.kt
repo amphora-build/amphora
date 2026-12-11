@@ -26,6 +26,20 @@ class OverlayLayoutsTest {
     }
 
     @Test
+    fun `drags keep half of a control inside the editable area`() {
+        val area = Rect(0f, 100f, 1000f, 600f)
+        val rect = Rect(900f, 500f, 1000f, 600f)
+        // Right and down are capped at half the control's size past the edges.
+        assertEquals(50f to 50f, clampDrag(rect, 400f, 400f, area))
+        // Up is capped at half the control above the editor bar's bottom edge.
+        assertEquals(0f to -450f, clampDrag(rect, 0f, -900f, area))
+        // A control already outside is never pushed further out but may come back in.
+        val outside = Rect(-200f, 300f, -100f, 400f)
+        assertEquals(0f to 0f, clampDrag(outside, -10f, 0f, area))
+        assertEquals(30f to 0f, clampDrag(outside, 30f, 0f, area))
+    }
+
+    @Test
     fun `stored scales are clamped`() {
         assertEquals(OverlayLayouts.MAX_SCALE, OverlayLayouts.decode("pad.a:0:0:9")["pad.a"]!!.scale, 0f)
         assertEquals(OverlayLayouts.MIN_SCALE, OverlayLayouts.decode("pad.a:0:0:0.1")["pad.a"]!!.scale, 0f)

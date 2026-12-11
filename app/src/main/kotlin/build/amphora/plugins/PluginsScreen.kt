@@ -492,7 +492,6 @@ private fun StoreTile(
 
 @Composable
 private fun StoreTileMenu(onDetails: () -> Unit, onDisable: () -> Unit) {
-    val colors = Amphora.colors
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.plugins_store_more), { open = true })
@@ -512,7 +511,7 @@ private fun StoreTileMenu(onDetails: () -> Unit, onDisable: () -> Unit) {
                     onDisable()
                 },
                 icon = Icons.Outlined.Block,
-                iconTint = colors.danger,
+                danger = true,
             )
         }
     }

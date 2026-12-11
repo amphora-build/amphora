@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -91,6 +92,7 @@ public fun AmphoraMenuItem(
             .widthIn(min = 120.dp, max = 320.dp)
             .fillMaxWidth()
             .heightIn(min = if (detail != null) 48.dp else 40.dp)
+            .clip(MaterialTheme.shapes.small)
             .focusableClick(MaterialTheme.shapes.small, enabled = enabled) {
                 AmphoraHaptics.tick(view)
                 onClick()

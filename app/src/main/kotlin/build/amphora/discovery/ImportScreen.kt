@@ -5,9 +5,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,18 +17,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,17 +65,17 @@ import build.amphora.Message
 import build.amphora.R
 import build.amphora.files.StorageRoots
 import build.amphora.game.ExeRole
+import build.amphora.nav.HiddenTab
 import build.amphora.sdk.library.AddResult
-import build.amphora.shell.PageTabsShortcut
 import build.amphora.shell.Screen
 import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberNow
-import build.amphora.shell.stepFrom
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMenu
 import build.amphora.ui.components.AmphoraMenuDivider
 import build.amphora.ui.components.AmphoraMenuItem
+import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.AmphoraSwitch
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
@@ -81,34 +88,32 @@ import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.ListRow
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.ProgressTrack
-import build.amphora.ui.components.Segmented
+import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.keyActivatable
 import build.amphora.ui.components.panelSlice
+import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
 import java.io.File
 import kotlinx.coroutines.launch
 
-private enum class ImportTab { Discover, Folders }
-
 private data class AddedSessionItem(val group: DiscoveredGroup, val gameId: String)
 
 /**
- * Unified local game import screen:
- * - **Discover**: instant MediaStore index + pinned folder supplemental scan, grouped by game root
- *   with inline primary-exe switcher and collapsed "Other programs".
- * - **Folders**: transparent control over whole-device indexing, pinned folders, and manual browsing.
+ * Local game import: one list of discoveries (instant MediaStore index + pinned-folder
+ * supplemental scan, grouped by game root, with an inline primary-exe switcher and collapsed
+ * "Other programs"). The scan-scope bar states where discovery looks; [ScanFoldersSheet] edits it.
  */
 @Composable
 fun ImportScreen(
     onBack: () -> Unit,
     onOpenGame: (String) -> Unit,
     onBrowse: (initialDir: String?, pickFolder: Boolean) -> Unit,
-    onOpenHidden: (tab: Int) -> Unit,
+    onOpenHidden: (HiddenTab) -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -118,12 +123,12 @@ fun ImportScreen(
     val now by rememberNow(periodMillis = 30_000)
     val colors = Amphora.colors
 
-    var tab by rememberSaveable { mutableStateOf(ImportTab.Discover) }
+    // Saveable: picking a folder navigates away, and the sheet should be there on return.
+    var scanSheetOpen by rememberSaveable { mutableStateOf(false) }
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var addingKey by remember { mutableStateOf<String?>(null) }
     var addingAll by remember { mutableStateOf(false) }
     var othersExpanded by rememberSaveable { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
 
     // Per-session exe overrides chosen from the inline `▾` menu before tapping Add.
     val selectedExeByRoot = remember { mutableStateMapOf<String, String>() }
@@ -136,10 +141,9 @@ fun ImportScreen(
         graph.discovery.refreshIfStale(minIntervalMs = 5_000L)
         onPauseOrDispose {}
     }
-    PageTabsShortcut { delta -> tab = ImportTab.entries.stepFrom(tab, delta) }
 
-    LaunchedEffect(tab, snapshot.hasScanned, snapshot.games.size) {
-        if (tab == ImportTab.Discover && snapshot.hasScanned) {
+    LaunchedEffect(snapshot.hasScanned, snapshot.games.size) {
+        if (snapshot.hasScanned) {
             graph.discovery.markCurrentGamesSeen()
         }
     }
@@ -292,146 +296,92 @@ fun ImportScreen(
         )
     }
 
-    val subtitle =
-        if (tab == ImportTab.Discover) {
-            val scopeText =
-                if (config.scanWholeDevice && hasStorageAccess) {
-                    if (config.pinnedFolders.isEmpty()) {
-                        stringResource(R.string.import_scope_whole_device)
-                    } else {
-                        pluralStringResource(
-                            R.plurals.import_scope_device_and_folders,
-                            config.pinnedFolders.size,
-                            config.pinnedFolders.size,
-                        )
-                    }
-                } else {
-                    pluralStringResource(
-                        R.plurals.import_scope_folders_only,
-                        config.pinnedFolders.size,
-                        config.pinnedFolders.size,
+    val wholeDevice = config.scanWholeDevice && hasStorageAccess
+    val pinnedCount = config.pinnedFolders.size
+    val scopeText =
+        when {
+            wholeDevice && pinnedCount == 0 -> stringResource(R.string.import_scope_whole_device)
+            wholeDevice -> pluralStringResource(R.plurals.import_scope_device_and_folders, pinnedCount, pinnedCount)
+            pinnedCount == 0 -> stringResource(R.string.import_scope_none)
+            else -> pluralStringResource(R.plurals.import_scope_folders_only, pinnedCount, pinnedCount)
+        }
+    val scopeLine = if (snapshot.scannedAt > 0L) "$scopeText · ${formatAgo(snapshot.scannedAt, now)}" else scopeText
+    val confidentPending = pendingGames.count { it.isConfidentGame }
+    val hiddenDiscoveries = config.hiddenDiscoveryCount
+
+    Box(Modifier.fillMaxSize()) {
+        Screen(
+            title = stringResource(R.string.add_game_title),
+            onBack = onBack,
+            // Rows are separate lazy items drawn as panel slices; sections space themselves.
+            itemSpacing = 0.dp,
+            actions = {
+                if (confidentPending >= 2) {
+                    AmphoraButton(
+                        stringResource(R.string.import_btn_add_all, confidentPending),
+                        onClick = ::addAllConfident,
+                        kind = ButtonKind.Primary,
+                        size = ButtonSize.Compact,
+                        icon = Icons.Outlined.Add,
+                        enabled = !addingAll && addingKey == null,
                     )
                 }
-            if (snapshot.scannedAt > 0L) "$scopeText · ${formatAgo(snapshot.scannedAt, now)}" else scopeText
-        } else {
-            stringResource(R.string.import_folders_reassurance)
-        }
-    val confidentPending = pendingGames.count { it.isConfidentGame }
-
-    Screen(
-        title = stringResource(R.string.add_game_title),
-        subtitle = subtitle,
-        maxWidth = 880.dp,
-        onBack = onBack,
-        // Rows are separate lazy items drawn as panel slices; sections space themselves.
-        itemSpacing = 0.dp,
-        actions = {
-            if (tab == ImportTab.Discover && confidentPending >= 2) {
-                AmphoraButton(
-                    stringResource(R.string.import_btn_add_all, confidentPending),
-                    onClick = ::addAllConfident,
-                    kind = ButtonKind.Primary,
-                    size = ButtonSize.Compact,
-                    icon = Icons.Outlined.Add,
-                    enabled = !addingAll && addingKey == null,
-                )
-            }
-            IconAction(
-                Icons.Outlined.Refresh,
-                stringResource(R.string.btn_refresh),
-                onClick = { graph.discovery.refresh() },
-                enabled = !snapshot.scanning,
-            )
-            Box {
-                IconAction(
-                    Icons.Outlined.MoreHoriz,
-                    stringResource(R.string.import_more_actions),
-                    onClick = { overflowOpen = true },
-                )
-                AmphoraMenu(expanded = overflowOpen, onDismiss = { overflowOpen = false }) {
-                    AmphoraMenuItem(
-                        stringResource(R.string.import_menu_browse_manual),
-                        onClick = {
-                            overflowOpen = false
-                            onBrowse(null, false)
-                        },
+                // A phone header cannot fit two labelled buttons beside the title: browse folds to its icon.
+                if (Amphora.compact && confidentPending >= 2) {
+                    IconAction(
+                        Icons.Outlined.FolderOpen,
+                        stringResource(R.string.import_btn_browse_files),
+                        onClick = { onBrowse(null, false) },
+                    )
+                } else {
+                    AmphoraButton(
+                        stringResource(R.string.import_btn_browse_files),
+                        onClick = { onBrowse(null, false) },
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
                         icon = Icons.Outlined.FolderOpen,
                     )
-                    AmphoraMenuItem(
-                        stringResource(R.string.import_menu_view_hidden),
-                        onClick = {
-                            overflowOpen = false
-                            onOpenHidden(if (tab == ImportTab.Folders) 2 else 1)
+                }
+                IconAction(
+                    Icons.Outlined.Refresh,
+                    stringResource(R.string.btn_refresh),
+                    onClick = { graph.discovery.refresh() },
+                    enabled = !snapshot.scanning,
+                )
+            },
+        ) { layout ->
+            sectionGap("gap-header")
+            item(key = "import-scope") {
+                ScanScopeBar(text = scopeLine, onManage = { scanSheetOpen = true })
+            }
+            if (snapshot.scanning) {
+                item(key = "import-progress") {
+                    ProgressTrack(null, ticks = false, height = 3.dp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            sectionGap("gap-scope")
+
+            if (!hasStorageAccess) {
+                item(key = "import-storage-permission") {
+                    Callout(
+                        title = stringResource(R.string.import_access_title),
+                        tone = Tone.Warn,
+                        icon = Icons.Outlined.Key,
+                        detail = stringResource(R.string.import_access_detail),
+                        actions = {
+                            AmphoraButton(
+                                stringResource(R.string.btn_grant_access),
+                                onClick = { StorageAccess.request(context) },
+                                kind = ButtonKind.Primary,
+                                size = ButtonSize.Compact,
+                                icon = Icons.Outlined.Key,
+                            )
                         },
-                        icon = Icons.Outlined.VisibilityOff,
                     )
                 }
+                sectionGap("gap-permission")
             }
-        },
-    ) {
-        sectionGap("gap-header")
-        item(key = "import-tabs") {
-            val discoverLabel =
-                if (pendingGames.isNotEmpty()) {
-                    stringResource(R.string.import_tab_discover_count, pendingGames.size)
-                } else {
-                    stringResource(R.string.import_tab_discover)
-                }
-            val foldersLabel =
-                if (config.pinnedFolders.isNotEmpty()) {
-                    stringResource(R.string.import_tab_folders_count, config.pinnedFolders.size)
-                } else {
-                    stringResource(R.string.import_tab_folders)
-                }
-            Segmented(
-                options = ImportTab.entries,
-                selected = tab,
-                onSelect = { tab = it },
-                label = { item ->
-                    when (item) {
-                        ImportTab.Discover -> discoverLabel
-                        ImportTab.Folders -> foldersLabel
-                    }
-                },
-            )
-        }
-        sectionGap("gap-tabs")
 
-        if (snapshot.scanning) {
-            item(key = "import-progress") {
-                ProgressTrack(null, ticks = false, height = 3.dp)
-            }
-            sectionGap("gap-progress")
-        }
-
-        if (!hasStorageAccess) {
-            item(key = "import-storage-permission") {
-                Callout(
-                    title = stringResource(R.string.import_access_title),
-                    tone = Tone.Warn,
-                    icon = Icons.Outlined.Key,
-                    detail = stringResource(R.string.import_access_detail),
-                    actions = {
-                        AmphoraButton(
-                            stringResource(R.string.btn_grant_access),
-                            onClick = { StorageAccess.request(context) },
-                            kind = ButtonKind.Primary,
-                            size = ButtonSize.Compact,
-                            icon = Icons.Outlined.Key,
-                        )
-                        AmphoraButton(
-                            stringResource(R.string.import_menu_browse_manual),
-                            onClick = { onBrowse(null, false) },
-                            kind = ButtonKind.Ghost,
-                            size = ButtonSize.Compact,
-                        )
-                    },
-                )
-            }
-            sectionGap("gap-permission")
-        }
-
-        if (tab == ImportTab.Discover) {
             if (displayGameRows.isEmpty() && !snapshot.scanning) {
                 item(key = "discover-empty") {
                     Panel(Modifier.fillMaxWidth()) {
@@ -440,16 +390,19 @@ fun ImportScreen(
                             title = stringResource(R.string.import_empty_title),
                             detail = stringResource(R.string.import_empty_detail),
                             action = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
                                     AmphoraButton(
-                                        stringResource(R.string.import_menu_browse_manual),
+                                        stringResource(R.string.import_btn_browse_files),
                                         onClick = { onBrowse(null, false) },
                                         kind = ButtonKind.Primary,
                                         icon = Icons.Outlined.FolderOpen,
                                     )
                                     AmphoraButton(
-                                        stringResource(R.string.import_btn_manage_folders),
-                                        onClick = { tab = ImportTab.Folders },
+                                        stringResource(R.string.import_btn_scan_folders),
+                                        onClick = { scanSheetOpen = true },
                                         kind = ButtonKind.Secondary,
                                         icon = Icons.Outlined.Folder,
                                     )
@@ -483,11 +436,11 @@ fun ImportScreen(
                             addedGameId = addedInSession[group.rootCanonicalPath]?.gameId,
                             busy = addingKey == group.rootCanonicalPath || addingAll,
                             enabled = addingKey == null && !addingAll,
+                            wide = layout.wide,
                             onSelectExe = { exe -> selectedExeByRoot[group.rootCanonicalPath] = exe.canonicalPath },
                             onAdd = { addOne(group, chosenExe) },
                             onOpenGame = onOpenGame,
                             onHide = { hide(group) },
-                            onExcludeFolder = { exclude(group.rootCanonicalPath) },
                             onBrowseFolder = { onBrowse(group.rootDir.path, false) },
                         )
                     }
@@ -554,64 +507,13 @@ fun ImportScreen(
                 }
                 sectionGap("gap-others")
             }
-        } else {
-            item(key = "folders-panel") {
-                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
-                    ListRow(
-                        title = stringResource(R.string.import_whole_device_title),
-                        detail = stringResource(R.string.import_whole_device_detail),
-                        leading = { IconTile(Icons.Outlined.PhoneAndroid, tint = colors.accent) },
-                        trailing = {
-                            AmphoraSwitch(
-                                checked = config.scanWholeDevice && hasStorageAccess,
-                                enabled = hasStorageAccess,
-                                onCheckedChange = { graph.discovery.setScanWholeDevice(it) },
-                            )
-                        },
-                        onClick = if (hasStorageAccess) {
-                            { graph.discovery.setScanWholeDevice(!config.scanWholeDevice) }
-                        } else {
-                            null
-                        },
-                    )
-                    config.pinnedFolders.forEach { path ->
-                        Hairline()
-                        PinnedFolderRow(
-                            friendlyPath = graph.discovery.friendlyPath(path, storageRoots),
-                            stats = snapshot.folderStats[path],
-                            onBrowse = { onBrowse(path, false) },
-                            onUnpin = { graph.discovery.unpinFolder(path) },
-                            onExclude = { exclude(path) },
-                        )
-                    }
-                    Hairline()
-                    ListRow(
-                        title = stringResource(R.string.import_btn_add_folder),
-                        detail = stringResource(R.string.import_btn_add_folder_detail),
-                        leading = { IconTile(Icons.Outlined.Add, tint = colors.accent) },
-                        trailing = {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = colors.textFaint,
-                            )
-                        },
-                        onClick = { onBrowse(null, true) },
-                    )
-                }
-            }
-            sectionGap("gap-folders")
 
-            if (config.excludedFolders.isNotEmpty()) {
-                item(key = "folders-excluded-footer") {
-                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+            if (hiddenDiscoveries > 0) {
+                item(key = "import-hidden-footer") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         AmphoraButton(
-                            pluralStringResource(
-                                R.plurals.import_excluded_folders_footer,
-                                config.excludedFolders.size,
-                                config.excludedFolders.size,
-                            ),
-                            onClick = { onOpenHidden(2) },
+                            pluralStringResource(R.plurals.import_hidden_footer, hiddenDiscoveries, hiddenDiscoveries),
+                            onClick = { onOpenHidden(HiddenTab.Discoveries) },
                             kind = ButtonKind.Ghost,
                             size = ButtonSize.Compact,
                             icon = Icons.Outlined.VisibilityOff,
@@ -619,10 +521,38 @@ fun ImportScreen(
                     }
                 }
             }
+            item(key = "import-toast-clearance") {
+                Spacer(Modifier.height(44.dp))
+            }
         }
-        item(key = "import-toast-clearance") {
-            Spacer(Modifier.height(44.dp))
-        }
+
+        ScanFoldersSheet(
+            visible = scanSheetOpen,
+            onDismiss = { scanSheetOpen = false },
+            wholeDeviceOn = wholeDevice,
+            hasStorageAccess = hasStorageAccess,
+            pinnedFolders = config.pinnedFolders,
+            excludedFolders = config.excludedFolders,
+            folderStats = snapshot.folderStats,
+            now = now,
+            friendlyPath = { graph.discovery.friendlyPath(it, storageRoots) },
+            onSetWholeDevice = { graph.discovery.setScanWholeDevice(it) },
+            onBrowse = { onBrowse(it, false) },
+            onUnpin = { graph.discovery.unpinFolder(it) },
+            onExclude = ::exclude,
+            onAddFolder = { onBrowse(null, true) },
+            onRestoreFolder = { path ->
+                graph.discovery.restoreFolder(path)
+                graph.messages.show(
+                    graph.string(R.string.msg_hidden_folder_restored, File(path).name),
+                    Message.Tone.Ok,
+                )
+            },
+            onRestoreAll = {
+                graph.discovery.restoreAllFolders()
+                graph.messages.show(graph.string(R.string.msg_hidden_folders_restored_all), Message.Tone.Ok)
+            },
+        )
     }
 }
 
@@ -638,11 +568,11 @@ private fun DiscoverGameRow(
     addedGameId: String?,
     busy: Boolean,
     enabled: Boolean,
+    wide: Boolean,
     onSelectExe: (DiscoveredExe) -> Unit,
     onAdd: () -> Unit,
     onOpenGame: (String) -> Unit,
     onHide: () -> Unit,
-    onExcludeFolder: () -> Unit,
     onBrowseFolder: () -> Unit,
 ) {
     val colors = Amphora.colors
@@ -662,6 +592,19 @@ private fun DiscoverGameRow(
             }
         }
 
+    val exeSummary: @Composable (Modifier) -> Unit = { modifier ->
+        ExeSummary(
+            group = group,
+            selectedExe = selectedExe,
+            meta = metaParts.joinToString(" · "),
+            stacked = wide,
+            menuOpen = exeMenuOpen,
+            onMenuOpen = { exeMenuOpen = it },
+            onSelectExe = onSelectExe,
+            modifier = modifier,
+        )
+    }
+
     // One controller stop per row: A adds (or opens), X opens the row menu. Touch keeps the
     // row's own buttons, which are therefore not separate focus stops.
     Row(
@@ -679,7 +622,7 @@ private fun DiscoverGameRow(
             Icons.Outlined.SportsEsports,
             tint = if (addedGameId != null) colors.ok else colors.accent,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(if (wide) 1.15f else 1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 group.title,
                 style = MaterialTheme.typography.titleSmall,
@@ -694,91 +637,12 @@ private fun DiscoverGameRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (addedGameId == null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (group.exes.size > 1) {
-                        Box {
-                            val chipShape = MaterialTheme.shapes.small
-                            Row(
-                                modifier =
-                                Modifier
-                                    .clip(chipShape)
-                                    .background(colors.surfaceRaised)
-                                    .border(1.dp, colors.hairline, chipShape)
-                                    .focusProperties { canFocus = false }
-                                    .focusableClick(chipShape) { exeMenuOpen = true }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    selectedExe.relativePath,
-                                    style = Amphora.type.monoSmall,
-                                    color = colors.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.import_pick_exe),
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            AmphoraMenu(expanded = exeMenuOpen, onDismiss = { exeMenuOpen = false }) {
-                                group.exes.forEach { candidate ->
-                                    val isCurrent = candidate.canonicalPath == selectedExe.canonicalPath
-                                    val note =
-                                        buildList {
-                                            when (candidate.languageTag) {
-                                                "CHS" -> add(stringResource(R.string.launch_options_lang_chs))
-                                                "CHT" -> add(stringResource(R.string.launch_options_lang_cht))
-                                            }
-                                            if (candidate.isRecommended) {
-                                                add(stringResource(R.string.browse_tag_recommended))
-                                            }
-                                            if (candidate.role == ExeRole.Utility) {
-                                                add(stringResource(R.string.browse_tag_utility))
-                                            }
-                                        }.joinToString(" · ")
-                                    val label =
-                                        if (note.isNotEmpty()) {
-                                            "${candidate.relativePath}  ($note)"
-                                        } else {
-                                            candidate.relativePath
-                                        }
-                                    AmphoraMenuItem(
-                                        text = label,
-                                        onClick = {
-                                            exeMenuOpen = false
-                                            onSelectExe(candidate)
-                                        },
-                                        icon = if (isCurrent) Icons.Outlined.Check else null,
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            metaParts.joinToString(" · "),
-                            style = Amphora.type.monoSmall,
-                            color = colors.textFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        Text(
-                            (listOf(selectedExe.relativePath) + metaParts).joinToString(" · "),
-                            style = Amphora.type.monoSmall,
-                            color = colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+            // Phones stack the executable under the title; wide rows give it its own middle column.
+            if (addedGameId == null && !wide) exeSummary(Modifier)
+        }
+        // Wide rows keep the middle column even once added, so the trailing controls never jump.
+        if (wide) {
+            Box(Modifier.weight(1f)) { if (addedGameId == null) exeSummary(Modifier) }
         }
 
         if (addedGameId != null) {
@@ -833,15 +697,6 @@ private fun DiscoverGameRow(
                         icon = Icons.Outlined.VisibilityOff,
                     )
                     AmphoraMenuItem(
-                        stringResource(R.string.import_action_exclude_folder),
-                        onClick = {
-                            rowMenuOpen = false
-                            onExcludeFolder()
-                        },
-                        icon = Icons.Outlined.Block,
-                    )
-                    AmphoraMenuDivider()
-                    AmphoraMenuItem(
                         stringResource(R.string.import_action_browse_folder),
                         onClick = {
                             rowMenuOpen = false
@@ -851,6 +706,129 @@ private fun DiscoverGameRow(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The executable a discovered game will launch: a picker chip when there is a choice, plus its facts. */
+@Composable
+private fun ExeSummary(
+    group: DiscoveredGroup,
+    selectedExe: DiscoveredExe,
+    meta: String,
+    stacked: Boolean,
+    menuOpen: Boolean,
+    onMenuOpen: (Boolean) -> Unit,
+    onSelectExe: (DiscoveredExe) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Amphora.colors
+    if (group.exes.size <= 1) {
+        if (stacked) {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    selectedExe.relativePath,
+                    style = Amphora.type.monoSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    meta,
+                    style = Amphora.type.monoSmall,
+                    color = colors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                "${selectedExe.relativePath} · $meta",
+                modifier = modifier,
+                style = Amphora.type.monoSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+    val chip: @Composable () -> Unit = {
+        Box {
+            val chipShape = MaterialTheme.shapes.small
+            Row(
+                modifier =
+                Modifier
+                    .clip(chipShape)
+                    .background(colors.surfaceRaised)
+                    .border(1.dp, colors.hairline, chipShape)
+                    .focusProperties { canFocus = false }
+                    .focusableClick(chipShape) { onMenuOpen(true) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    selectedExe.relativePath,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = Amphora.type.monoSmall,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.import_pick_exe),
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            AmphoraMenu(expanded = menuOpen, onDismiss = { onMenuOpen(false) }) {
+                group.exes.forEach { candidate ->
+                    val isCurrent = candidate.canonicalPath == selectedExe.canonicalPath
+                    val note =
+                        buildList {
+                            when (candidate.languageTag) {
+                                "CHS" -> add(stringResource(R.string.launch_options_lang_chs))
+                                "CHT" -> add(stringResource(R.string.launch_options_lang_cht))
+                            }
+                            if (candidate.isRecommended) add(stringResource(R.string.browse_tag_recommended))
+                            if (candidate.role == ExeRole.Utility) add(stringResource(R.string.browse_tag_utility))
+                        }.joinToString(" · ")
+                    AmphoraMenuItem(
+                        text = if (note.isNotEmpty()) "${candidate.relativePath}  ($note)" else candidate.relativePath,
+                        onClick = {
+                            onMenuOpen(false)
+                            onSelectExe(candidate)
+                        },
+                        icon = if (isCurrent) Icons.Outlined.Check else null,
+                    )
+                }
+            }
+        }
+    }
+    val metaText: @Composable () -> Unit = {
+        Text(
+            meta,
+            style = Amphora.type.monoSmall,
+            color = colors.textFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (stacked) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            chip()
+            metaText()
+        }
+    } else {
+        Row(
+            modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            chip()
+            metaText()
         }
     }
 }
@@ -940,6 +918,7 @@ private fun OtherExeRow(
 private fun PinnedFolderRow(
     friendlyPath: String,
     stats: FolderScanStat?,
+    canExclude: Boolean,
     onBrowse: () -> Unit,
     onUnpin: () -> Unit,
     onExclude: () -> Unit,
@@ -1006,15 +985,239 @@ private fun PinnedFolderRow(
                     },
                     icon = Icons.Outlined.FolderOpen,
                 )
-                AmphoraMenuItem(
-                    stringResource(R.string.import_action_exclude_folder),
-                    onClick = {
-                        menuOpen = false
-                        onExclude()
-                    },
-                    icon = Icons.Outlined.Block,
-                )
+                // Excluding only means something while whole-device indexing would still find it.
+                if (canExclude) {
+                    AmphoraMenuItem(
+                        stringResource(R.string.import_action_exclude_folder),
+                        onClick = {
+                            menuOpen = false
+                            onExclude()
+                        },
+                        icon = Icons.Outlined.Block,
+                    )
+                }
             }
         }
+    }
+}
+
+/** One line stating what discovery reads, with the way into [ScanFoldersSheet]. */
+@Composable
+private fun ScanScopeBar(text: String, onManage: () -> Unit) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface.copy(alpha = 0.72f))
+            .border(1.dp, colors.hairline, shape)
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Outlined.Folder, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        AmphoraButton(
+            stringResource(R.string.import_btn_scan_folders),
+            onClick = onManage,
+            kind = ButtonKind.Secondary,
+            size = ButtonSize.Compact,
+        )
+    }
+}
+
+/**
+ * Everything that decides where discovery looks: whole-device indexing, pinned folders, and
+ * folders the user stopped scanning. Hidden discoveries live in the hidden center, not here.
+ */
+@Composable
+private fun ScanFoldersSheet(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    wholeDeviceOn: Boolean,
+    hasStorageAccess: Boolean,
+    pinnedFolders: List<String>,
+    excludedFolders: List<ExcludedFolderEntry>,
+    folderStats: Map<String, FolderScanStat>,
+    now: Long,
+    friendlyPath: (String) -> String,
+    onSetWholeDevice: (Boolean) -> Unit,
+    onBrowse: (String) -> Unit,
+    onUnpin: (String) -> Unit,
+    onExclude: (String) -> Unit,
+    onAddFolder: () -> Unit,
+    onRestoreFolder: (String) -> Unit,
+    onRestoreAll: () -> Unit,
+) {
+    AmphoraSideSheet(visible = visible, onDismiss = onDismiss, width = if (Amphora.compact) null else 440.dp) {
+        val colors = Amphora.colors
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.import_btn_scan_folders),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                Text(
+                    stringResource(R.string.import_folders_reassurance),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+            IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onClick = onDismiss)
+        }
+        Spacer(Modifier.height(12.dp))
+        Hairline()
+        Spacer(Modifier.height(12.dp))
+
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScrollEdgeFade(scroll)
+                .verticalScroll(scroll)
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                // The row is the single focus/click target; the switch only mirrors the state.
+                ListRow(
+                    title = stringResource(R.string.import_whole_device_title),
+                    detail = stringResource(R.string.import_whole_device_detail),
+                    leading = { IconTile(Icons.Outlined.PhoneAndroid, tint = colors.accent) },
+                    trailing = {
+                        AmphoraSwitch(
+                            checked = wholeDeviceOn,
+                            onCheckedChange = null,
+                            enabled = hasStorageAccess,
+                            modifier = Modifier.focusProperties { canFocus = false },
+                        )
+                    },
+                    onClick = if (hasStorageAccess) {
+                        { onSetWholeDevice(!wholeDeviceOn) }
+                    } else {
+                        null
+                    },
+                )
+            }
+
+            SectionHeader(
+                if (pinnedFolders.isNotEmpty()) {
+                    "${stringResource(R.string.import_pinned_section)} · ${pinnedFolders.size}"
+                } else {
+                    stringResource(R.string.import_pinned_section)
+                },
+            )
+            Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                pinnedFolders.forEach { path ->
+                    PinnedFolderRow(
+                        friendlyPath = friendlyPath(path),
+                        stats = folderStats[path],
+                        canExclude = wholeDeviceOn,
+                        onBrowse = { onBrowse(path) },
+                        onUnpin = { onUnpin(path) },
+                        onExclude = { onExclude(path) },
+                    )
+                    Hairline()
+                }
+                ListRow(
+                    title = stringResource(R.string.import_btn_add_folder),
+                    detail = stringResource(R.string.import_btn_add_folder_detail),
+                    leading = { IconTile(Icons.Outlined.Add, tint = colors.accent) },
+                    trailing = {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textFaint,
+                        )
+                    },
+                    onClick = onAddFolder,
+                )
+            }
+
+            if (excludedFolders.isNotEmpty()) {
+                SectionHeader(
+                    "${stringResource(R.string.import_excluded_section)} · ${excludedFolders.size}",
+                ) {
+                    if (excludedFolders.size >= 2) {
+                        AmphoraButton(
+                            stringResource(R.string.import_btn_resume_all),
+                            onClick = onRestoreAll,
+                            kind = ButtonKind.Ghost,
+                            size = ButtonSize.Compact,
+                        )
+                    }
+                }
+                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                    excludedFolders.forEachIndexed { index, entry ->
+                        if (index > 0) Hairline()
+                        ExcludedFolderRow(
+                            entry = entry,
+                            friendlyPath = friendlyPath(entry.path),
+                            now = now,
+                            onRestore = { onRestoreFolder(entry.path) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExcludedFolderRow(entry: ExcludedFolderEntry, friendlyPath: String, now: Long, onRestore: () -> Unit) {
+    val colors = Amphora.colors
+    val meta =
+        buildList {
+            add(stringResource(R.string.hidden_reason_excluded_folder))
+            if (entry.excludedAt > 0L) add(formatAgo(entry.excludedAt, now))
+        }.joinToString(" · ")
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .keyActivatable(MaterialTheme.shapes.small, onActivate = onRestore)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        IconTile(Icons.Outlined.FolderOff)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                friendlyPath,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AmphoraButton(
+            stringResource(R.string.import_btn_resume_scan),
+            onClick = onRestore,
+            modifier = Modifier.focusProperties { canFocus = false },
+            kind = ButtonKind.Secondary,
+            size = ButtonSize.Compact,
+            icon = Icons.Outlined.Restore,
+        )
     }
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
-import build.amphora.discovery.ExcludedFolderEntry
 import build.amphora.discovery.HideReason
 import build.amphora.files.StorageRoots
+import build.amphora.nav.HiddenTab
 import build.amphora.sdk.library.Game
 import build.amphora.shell.PageTabsShortcut
 import build.amphora.shell.Screen
@@ -59,14 +58,17 @@ import build.amphora.ui.theme.Amphora
 import java.io.File
 import kotlinx.coroutines.launch
 
-private enum class HiddenTab { Games, Exes, Folders }
-
 /**
- * Single recovery center for everything hidden from Amphora:
- * hidden library games, hidden/removed executables, and excluded discovery folders.
+ * Single recovery center for everything hidden from Amphora: hidden library games and hidden or
+ * removed discoveries. Folders excluded from scanning are scan scope, edited in the import screen.
  */
 @Composable
-fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialTab: Int = 0) {
+fun HiddenGamesScreen(
+    onBack: () -> Unit,
+    onOpenGame: (String) -> Unit,
+    initialTab: HiddenTab = HiddenTab.Library,
+    autoPickTab: Boolean = true,
+) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,42 +93,31 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                     }
                 ).sortedByDescending { it.hiddenAt }
         }
-    val excludedFolders = discoveryConfig.excludedFolders
 
-    var tab by rememberSaveable {
-        mutableStateOf(
-            when (initialTab) {
-                1 -> HiddenTab.Exes
-                2 -> HiddenTab.Folders
-                else -> HiddenTab.Games
-            },
-        )
-    }
-    var autoPicked by rememberSaveable { mutableStateOf(initialTab != 0) }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var autoPicked by rememberSaveable { mutableStateOf(!autoPickTab) }
     PageTabsShortcut { delta -> tab = HiddenTab.entries.stepFrom(tab, delta) }
-    LaunchedEffect(allGames, hiddenGames.size, hiddenExes.size, excludedFolders.size) {
+    LaunchedEffect(allGames, hiddenGames.size, hiddenExes.size) {
         if (!autoPicked && allGames != null) {
             autoPicked = true
-            if (hiddenGames.isEmpty()) {
-                when {
-                    hiddenExes.isNotEmpty() -> tab = HiddenTab.Exes
-                    excludedFolders.isNotEmpty() -> tab = HiddenTab.Folders
-                }
-            }
+            if (hiddenGames.isEmpty() && hiddenExes.isNotEmpty()) tab = HiddenTab.Discoveries
         }
     }
 
     val activeCount =
         when (tab) {
-            HiddenTab.Games -> hiddenGames.size
-            HiddenTab.Exes -> hiddenExes.size
-            HiddenTab.Folders -> excludedFolders.size
+            HiddenTab.Library -> hiddenGames.size
+            HiddenTab.Discoveries -> hiddenExes.size
         }
 
     Screen(
         title = stringResource(R.string.hidden_title),
-        subtitle = stringResource(R.string.hidden_subtitle),
-        maxWidth = 880.dp,
+        subtitle = stringResource(
+            when (tab) {
+                HiddenTab.Library -> R.string.hidden_subtitle_library
+                HiddenTab.Discoveries -> R.string.hidden_subtitle_discoveries
+            },
+        ),
         onBack = onBack,
         actions = {
             if (activeCount >= 2) {
@@ -134,7 +125,7 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                     stringResource(R.string.hidden_btn_restore_all),
                     onClick = {
                         when (tab) {
-                            HiddenTab.Games ->
+                            HiddenTab.Library ->
                                 scope.launch {
                                     hiddenGames.forEach { graph.sdk.library.setHidden(it.id, false) }
                                     graph.messages.show(
@@ -142,17 +133,10 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                                         Message.Tone.Ok,
                                     )
                                 }
-                            HiddenTab.Exes -> {
+                            HiddenTab.Discoveries -> {
                                 graph.discovery.restoreAllHidden()
                                 graph.messages.show(
                                     graph.string(R.string.msg_hidden_exes_restored_all),
-                                    Message.Tone.Ok,
-                                )
-                            }
-                            HiddenTab.Folders -> {
-                                graph.discovery.restoreAllFolders()
-                                graph.messages.show(
-                                    graph.string(R.string.msg_hidden_folders_restored_all),
                                     Message.Tone.Ok,
                                 )
                             }
@@ -178,28 +162,21 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                 } else {
                     stringResource(R.string.hidden_tab_exes)
                 }
-            val foldersLabel =
-                if (excludedFolders.isNotEmpty()) {
-                    stringResource(R.string.hidden_tab_folders_count, excludedFolders.size)
-                } else {
-                    stringResource(R.string.hidden_tab_folders)
-                }
             Segmented(
                 options = HiddenTab.entries,
                 selected = tab,
                 onSelect = { tab = it },
                 label = { item ->
                     when (item) {
-                        HiddenTab.Games -> gamesLabel
-                        HiddenTab.Exes -> exesLabel
-                        HiddenTab.Folders -> foldersLabel
+                        HiddenTab.Library -> gamesLabel
+                        HiddenTab.Discoveries -> exesLabel
                     }
                 },
             )
         }
 
         when (tab) {
-            HiddenTab.Games -> {
+            HiddenTab.Library -> {
                 if (hiddenGames.isEmpty()) {
                     item(key = "hidden-games-empty") {
                         Panel(Modifier.fillMaxWidth()) {
@@ -238,7 +215,7 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                     }
                 }
             }
-            HiddenTab.Exes -> {
+            HiddenTab.Discoveries -> {
                 if (hiddenExes.isEmpty()) {
                     item(key = "hidden-exes-empty") {
                         Panel(Modifier.fillMaxWidth()) {
@@ -273,40 +250,6 @@ fun HiddenGamesScreen(onBack: () -> Unit, onOpenGame: (String) -> Unit, initialT
                                         }
                                         graph.messages.show(
                                             graph.string(R.string.msg_hidden_exe_restored, entry.displayName),
-                                            Message.Tone.Ok,
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            HiddenTab.Folders -> {
-                if (excludedFolders.isEmpty()) {
-                    item(key = "hidden-folders-empty") {
-                        Panel(Modifier.fillMaxWidth()) {
-                            EmptyState(
-                                icon = Icons.Outlined.FolderOff,
-                                title = stringResource(R.string.hidden_folders_empty_title),
-                                detail = stringResource(R.string.hidden_folders_empty_detail),
-                            )
-                        }
-                    }
-                } else {
-                    item(key = "hidden-folders-list") {
-                        Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
-                            excludedFolders.forEachIndexed { index, entry ->
-                                if (index > 0) Hairline()
-                                val friendly = graph.discovery.friendlyPath(entry.path, storageRoots)
-                                ExcludedFolderRow(
-                                    entry = entry,
-                                    friendlyPath = friendly,
-                                    now = now,
-                                    onRestore = {
-                                        graph.discovery.restoreFolder(entry.path)
-                                        graph.messages.show(
-                                            graph.string(R.string.msg_hidden_folder_restored, File(entry.path).name),
                                             Message.Tone.Ok,
                                         )
                                     },
@@ -445,47 +388,6 @@ private fun HiddenExeRow(entry: HiddenDiscovery, friendlyParent: String, now: Lo
             stringResource(R.string.hidden_btn_restore),
             onClick = onRestore,
             modifier = Modifier.focusProperties { canFocus = false },
-            kind = ButtonKind.Secondary,
-            size = ButtonSize.Compact,
-            icon = Icons.Outlined.Restore,
-        )
-    }
-}
-
-@Composable
-private fun ExcludedFolderRow(entry: ExcludedFolderEntry, friendlyPath: String, now: Long, onRestore: () -> Unit) {
-    val colors = Amphora.colors
-    val meta =
-        buildList {
-            add(stringResource(R.string.hidden_reason_excluded_folder))
-            if (entry.excludedAt > 0L) add(formatAgo(entry.excludedAt, now))
-        }.joinToString(" · ")
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IconTile(Icons.Outlined.FolderOff)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                friendlyPath,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(4.dp))
-        AmphoraButton(
-            stringResource(R.string.hidden_btn_restore),
-            onClick = onRestore,
             kind = ButtonKind.Secondary,
             size = ButtonSize.Compact,
             icon = Icons.Outlined.Restore,

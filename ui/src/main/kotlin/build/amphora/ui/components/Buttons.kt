@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 public enum class ButtonKind {
@@ -58,7 +59,8 @@ public enum class ButtonSize { Large, Regular, Compact }
  * so emphasis is a parameter that reviews can see.
  *
  * A positive [badge] draws a count pill after the label; [badgeDescription] is what
- * accessibility services announce for it (defaults to the bare number).
+ * accessibility services announce for it (defaults to the bare number). [trailingIcon] draws
+ * after the label, for disclosure affordances such as a dropdown chevron.
  */
 @Composable
 public fun AmphoraButton(
@@ -71,6 +73,7 @@ public fun AmphoraButton(
     enabled: Boolean = true,
     badge: Int = 0,
     badgeDescription: String? = null,
+    trailingIcon: ImageVector? = null,
 ) {
     val colors = build.amphora.ui.theme.Amphora.colors
     val view = LocalView.current
@@ -169,7 +172,11 @@ public fun AmphoraButton(
             color = fg,
             style = textStyle,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (trailingIcon != null) {
+            Icon(trailingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize))
+        }
         if (badge > 0) {
             val badgeBg = if (kind == ButtonKind.Primary) colors.onAccent.copy(alpha = 0.22f) else colors.accent
             val badgeFg = colors.onAccent
@@ -193,7 +200,10 @@ public fun AmphoraButton(
     }
 }
 
-/** A square icon-only button with a hairline, 40dp visual size inside a 48dp accessible touch target. */
+/**
+ * A square icon-only button with a hairline, 36dp visual size inside a 48dp accessible touch target.
+ * [container] fills the visual square only (e.g. a scrim when the button sits over artwork).
+ */
 @Composable
 public fun IconAction(
     icon: ImageVector,
@@ -202,6 +212,7 @@ public fun IconAction(
     modifier: Modifier = Modifier,
     tint: Color = build.amphora.ui.theme.Amphora.colors.textMuted,
     enabled: Boolean = true,
+    container: Color = Color.Transparent,
 ) {
     val colors = build.amphora.ui.theme.Amphora.colors
     val shape = MaterialTheme.shapes.medium
@@ -230,6 +241,7 @@ public fun IconAction(
                 .size(36.dp)
                 .alpha(if (enabled) 1f else 0.45f)
                 .clip(shape)
+                .background(container)
                 .border(
                     width = if (focused && enabled) 2.dp else 1.dp,
                     color = if (focused && enabled) colors.accent else colors.hairline,

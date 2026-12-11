@@ -59,7 +59,8 @@ data class DiscoveryState(
     val excludedFolders: List<ExcludedFolderEntry> = emptyList(),
     val seenRoots: Set<String> = emptySet(),
 ) {
-    val hiddenItemCount: Int get() = hiddenRoots.size + hiddenExes.size + excludedFolders.size
+    /** Hidden discoveries (game folders + loose executables); scan-scope exclusions are not hidden items. */
+    val hiddenDiscoveryCount: Int get() = hiddenRoots.size + hiddenExes.size
 
     /** Whether discovery should skip [canon], an executable's canonical path. */
     fun hides(canon: String): Boolean = hiddenExes.any { it.path == canon } ||
