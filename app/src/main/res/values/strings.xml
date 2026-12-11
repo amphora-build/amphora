@@ -5,7 +5,6 @@
     <!-- Tabs & Shell -->
     <string name="tab_library">Library</string>
     <string name="tab_settings">Settings</string>
-    <string name="tab_system">System</string>
     <string name="nav_back">Back</string>
     <string name="status_resume_session">Resume session</string>
     <string name="status_runtime">Runtime</string>
@@ -70,7 +69,6 @@
     <string name="library_sort_recent">Recent</string>
     <string name="library_sort_name">Name</string>
     <string name="library_sort_playtime">Playtime</string>
-    <string name="library_section_more_games">More Games</string>
     <string name="playtime_less_than_min">&lt; 1m</string>
     <string name="playtime_minutes">%1$dm</string>
     <string name="playtime_hours_minutes">%1$dh %2$dm</string>
@@ -106,8 +104,6 @@
     <string name="library_section_results">Results</string>
     <string name="library_search_empty_title">No games match “%1$s”</string>
     <string name="library_search_empty_detail">Try another word, or clear the search.</string>
-    <string name="library_add_local_detail">Pick an .exe from device storage</string>
-    <string name="library_add_source_detail">Browse and install</string>
     <string name="pill_running">Running</string>
     <string name="pill_live">Live</string>
     <string name="pill_following">Following</string>
@@ -323,9 +319,9 @@
     <string name="runtime_err_io_body">Error while extracting or writing files — usually low storage or a permission issue.</string>
 
     <!-- Settings & Setting Editor -->
-    <string name="settings_title">Settings</string>
+    <string name="settings_title">Game defaults</string>
     <string name="settings_game_title">Game Settings</string>
-    <string name="settings_overline_global">Global defaults</string>
+    <string name="settings_overline_global">Settings</string>
     <string name="settings_overline_game">Game Settings</string>
     <string name="settings_subtitle_game">Applies only to this game; unchanged items inherit global settings.</string>
     <string name="settings_subtitle_global">Defaults for all games; individual games can override them.</string>
@@ -427,7 +423,7 @@
     </plurals>
 
     <!-- System -->
-    <string name="system_title">System</string>
+    <string name="system_title">Settings</string>
     <string name="system_uninstall_title">Uninstall Runtime?</string>
     <string name="system_uninstall_body">Deletes the installed Wine runtime and download cache (~%1$s). Games, settings, and saves are kept; prefixes link into the runtime and will rebuild on first launch after reinstalling.</string>
     <string name="btn_uninstall">Uninstall</string>
@@ -529,7 +525,7 @@
 
     <!-- Game sources (plugins, 17-PLUGIN-ARCHITECTURE) -->
     <string name="plugins_title">Game Sources</string>
-    <string name="plugins_subtitle">Plugin apps that bring store catalogs and downloads. Sign-in happens inside each plugin; Amphora never sees your account.</string>
+    <string name="plugins_subtitle">Each store is a plugin app that brings its catalog and downloads. Sign-in happens inside the plugin; Amphora never sees your account.</string>
     <string name="plugins_section_installs">Installs</string>
     <string name="plugins_empty_title">No plugins installed</string>
     <string name="plugins_empty_detail">Install a game source plugin APK, then tap Refresh. Plugins stay disabled until you enable them here.</string>
@@ -606,7 +602,6 @@
     <string name="catalog_empty_library_title">Your %1$s library is empty</string>
     <string name="catalog_empty_library_search_detail">Search %1$s above to install free games, or add games to your collection on the website and refresh.</string>
     <string name="catalog_empty_library_detail">Add games to your library or collections on %1$s, then refresh to install them here.</string>
-    <string name="catalog_manage_sources">Manage Sources</string>
     <string name="catalog_open_store_page">Open on Store</string>
     <string name="catalog_game_page">Game Page</string>
     <plurals name="catalog_installs_active">
@@ -616,7 +611,6 @@
     <string name="catalog_play">Play</string>
     <string name="msg_install_done">Installed %1$s</string>
     <string name="sources_feed_library">My Library</string>
-    <string name="sources_local_folder">Local Folder (.exe)</string>
     <string name="sources_menu_account">Account &amp; Settings</string>
     <string name="btn_load_more">Load More</string>
     <string name="catalog_no_install">This plugin only lists games; it cannot install them.</string>
@@ -767,8 +761,8 @@
     <string name="logs_group_today">Today</string>
     <string name="logs_group_yesterday">Yesterday</string>
     <string name="logs_group_undated">Other</string>
-    <string name="plugins_section_enabled">In use</string>
-    <string name="plugins_section_available">Ready to enable</string>
+    <string name="plugins_section_enabled">Your stores</string>
+    <string name="plugins_section_available">More sources</string>
     <string name="readout_userdata">User data</string>
     <string name="settings_filter_desc">Filter by group</string>
     <plurals name="catalog_count">
@@ -780,4 +774,18 @@
         <item quantity="other">%d+ games</item>
     </plurals>
     <string name="library_spec_arch">Arch</string>
+    <string name="tab_store">Store</string>
+    <string name="system_game_defaults_title">Game defaults</string>
+    <string name="system_game_defaults_detail">Display, graphics and input defaults for every game. Each game can override them from its page.</string>
+    <string name="library_browse_store">Browse store</string>
+    <string name="library_add_local">Add local game</string>
+    <string name="library_section_recent">Recently played</string>
+    <string name="library_section_all">All games</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_store">Store</string>
+    <string name="library_filter_local">Local</string>
+    <string name="plugins_store_browse">Browse the catalog</string>
+    <string name="pill_checking">Checking</string>
+    <string name="plugins_store_more">Store options</string>
+    <string name="library_spotlight_just_ended">Just ended · %1$s this time</string>
 </resources>

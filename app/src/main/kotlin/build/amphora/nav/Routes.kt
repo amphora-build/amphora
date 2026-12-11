@@ -6,9 +6,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable object LibraryGraph
 
-@Serializable object SettingsGraph
+@Serializable object StoreGraph
 
-@Serializable object SystemGraph
+@Serializable object SettingsGraph
 
 @Serializable object LibraryRoute
 

@@ -3,7 +3,6 @@
     <!-- Tabs & Shell -->
     <string name="tab_library">游戏库</string>
     <string name="tab_settings">设置</string>
-    <string name="tab_system">系统</string>
     <string name="nav_back">返回</string>
     <string name="status_resume_session">回到会话</string>
     <string name="status_runtime">运行时</string>
@@ -68,7 +67,6 @@
     <string name="library_sort_recent">最近</string>
     <string name="library_sort_name">名称</string>
     <string name="library_sort_playtime">时长</string>
-    <string name="library_section_more_games">更多游戏</string>
     <string name="playtime_less_than_min">&lt; 1 分钟</string>
     <string name="playtime_minutes">%1$d 分钟</string>
     <string name="playtime_hours_minutes">%1$d 小时 %2$d 分</string>
@@ -100,8 +98,6 @@
     <string name="library_section_results">搜索结果</string>
     <string name="library_search_empty_title">没有匹配「%1$s」的游戏</string>
     <string name="library_search_empty_detail">换个关键词，或清空搜索。</string>
-    <string name="library_add_local_detail">从设备存储里选一个 .exe</string>
-    <string name="library_add_source_detail">浏览商店并安装</string>
     <string name="pill_running">运行中</string>
     <string name="pill_live">实时</string>
     <string name="pill_following">跟随中</string>
@@ -309,9 +305,9 @@
     <string name="runtime_err_io_body">解包或写文件时出错，多半是空间或权限问题。</string>
 
     <!-- Settings & Setting Editor -->
-    <string name="settings_title">设置</string>
+    <string name="settings_title">游戏默认设置</string>
     <string name="settings_game_title">游戏设置</string>
-    <string name="settings_overline_global">全局默认</string>
+    <string name="settings_overline_global">设置</string>
     <string name="settings_overline_game">游戏设置</string>
     <string name="settings_subtitle_game">只对这个游戏生效；没改的跟随全局设置。</string>
     <string name="settings_subtitle_global">所有游戏的默认值，单个游戏可以在它的设置里覆盖。</string>
@@ -406,7 +402,7 @@
     </plurals>
 
     <!-- System -->
-    <string name="system_title">系统</string>
+    <string name="system_title">设置</string>
     <string name="system_uninstall_title">卸载运行时？</string>
     <string name="system_uninstall_body">删除已安装的 Wine 运行时和下载缓存（约 %1$s）。游戏、设置和存档都保留；前缀链接着运行时，重新安装后第一次启动时重建。</string>
     <string name="btn_uninstall">卸载</string>
@@ -500,7 +496,7 @@
 
     <!-- 游戏来源（插件，17-PLUGIN-ARCHITECTURE） -->
     <string name="plugins_title">游戏来源</string>
-    <string name="plugins_subtitle">提供商店目录和下载的插件应用。登录在插件自己里面完成，Amphora 接触不到你的账号。</string>
+    <string name="plugins_subtitle">每个商店都是一个插件应用，带来自己的目录和下载。登录在插件里完成，Amphora 接触不到你的账号。</string>
     <string name="plugins_section_installs">安装任务</string>
     <string name="plugins_empty_title">没有安装插件</string>
     <string name="plugins_empty_detail">先安装游戏来源插件 APK，再点刷新。插件在这里启用之前一直是停用的。</string>
@@ -574,7 +570,6 @@
     <string name="catalog_empty_library_title">你的 %1$s 库目前为空</string>
     <string name="catalog_empty_library_search_detail">可直接在上方搜索 %1$s 游戏安装，或在平台官网收藏/领取后点击刷新同步。</string>
     <string name="catalog_empty_library_detail">在 %1$s 官网收藏或领取游戏后，点击刷新即可同步到这里安装。</string>
-    <string name="catalog_manage_sources">管理来源</string>
     <string name="catalog_open_store_page">在浏览器查看</string>
     <string name="catalog_game_page">游戏页</string>
     <plurals name="catalog_installs_active">
@@ -583,7 +578,6 @@
     <string name="catalog_play">开始游戏</string>
     <string name="msg_install_done">已安装 %1$s</string>
     <string name="sources_feed_library">我的库</string>
-    <string name="sources_local_folder">本机文件夹（.exe）</string>
     <string name="sources_menu_account">账号与设置</string>
     <string name="btn_load_more">加载更多</string>
     <string name="catalog_no_install">这个插件只列出游戏，不能安装。</string>
@@ -730,8 +724,8 @@
     <string name="logs_group_today">今天</string>
     <string name="logs_group_yesterday">昨天</string>
     <string name="logs_group_undated">其他</string>
-    <string name="plugins_section_enabled">使用中</string>
-    <string name="plugins_section_available">可启用</string>
+    <string name="plugins_section_enabled">我的商店</string>
+    <string name="plugins_section_available">可添加的来源</string>
     <string name="readout_userdata">用户数据</string>
     <string name="settings_filter_desc">按分组筛选</string>
     <plurals name="catalog_count">
@@ -741,4 +735,18 @@
         <item quantity="other">%d+ 款</item>
     </plurals>
     <string name="library_spec_arch">架构</string>
+    <string name="tab_store">商店</string>
+    <string name="system_game_defaults_title">游戏默认设置</string>
+    <string name="system_game_defaults_detail">所有游戏默认的画面、图形与输入设置；单个游戏可在自己的详情页里覆盖。</string>
+    <string name="library_browse_store">浏览商店</string>
+    <string name="library_add_local">添加本机游戏</string>
+    <string name="library_section_recent">最近游玩</string>
+    <string name="library_section_all">全部游戏</string>
+    <string name="library_filter_all">全部</string>
+    <string name="library_filter_store">商店</string>
+    <string name="library_filter_local">本机</string>
+    <string name="plugins_store_browse">浏览目录</string>
+    <string name="pill_checking">检查中</string>
+    <string name="plugins_store_more">商店选项</string>
+    <string name="library_spotlight_just_ended">刚刚结束 · 本次 %1$s</string>
 </resources>

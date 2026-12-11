@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,25 +21,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SettingsApplications
 import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,10 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
@@ -72,46 +58,34 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
-import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.plugins.DownloadsSideSheet
 import build.amphora.plugins.DownloadsSummaryBar
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.retryInstall
-import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
-import build.amphora.sdk.settings.ResolvedSettings
-import build.amphora.shell.LaunchGate
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
 import build.amphora.shell.gridItems
-import build.amphora.shell.launchAnchor
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.shell.rememberNow
 import build.amphora.system.StorageAccess
 import build.amphora.ui.components.AmphoraButton
-import build.amphora.ui.components.AmphoraMenu
-import build.amphora.ui.components.AmphoraMenuDivider
-import build.amphora.ui.components.AmphoraMenuItem
-import build.amphora.ui.components.AmphoraMenuLabel
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Callout
 import build.amphora.ui.components.CoverBadge
 import build.amphora.ui.components.CoverCard
-import build.amphora.ui.components.DisclosurePanel
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.GameCover
-import build.amphora.ui.components.IconTile
 import build.amphora.ui.components.Panel
 import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.Segmented
-import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.defaultCoverPalette
 import build.amphora.ui.format.Formats
@@ -127,8 +101,7 @@ private const val SEARCH_MIN_GAMES = 6
 fun LibraryScreen(
     onOpenGame: (String) -> Unit,
     onAddGame: () -> Unit,
-    onOpenSource: (String) -> Unit,
-    onOpenSourcesManager: () -> Unit,
+    onOpenStore: () -> Unit,
     onOpenLog: (String) -> Unit,
 ) {
     val graph = LocalAppGraph.current
@@ -156,7 +129,7 @@ fun LibraryScreen(
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var hasNotifications by remember { mutableStateOf(hasNotificationPermission(context)) }
     var notifDismissed by rememberSaveable { mutableStateOf(false) }
-    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -188,8 +161,11 @@ fun LibraryScreen(
     val normalEnded =
         (ui.session as? SessionState.Idle)?.let { ui.ended }
             ?.takeIf { it.reachedDesktop && it.problem == null }
+    // A game's normal end is told by the spotlight it returns to (that game, "just ended", with its
+    // log one tap away); only tools, which have no spotlight, still get a toast.
+    val endedInSpotlight = normalEnded?.takeIf { ended -> games.orEmpty().any { it.id == ended.gameId } }
     LaunchedEffect(normalEnded?.id) {
-        val ended = normalEnded ?: return@LaunchedEffect
+        val ended = normalEnded?.takeIf { it !== endedInSpotlight } ?: return@LaunchedEffect
         model.dismissEnded(ended.id)
         graph.messages.show(
             text = graph.string(R.string.session_ended_ok_snackbar, ended.title, Formats.clock(ended.seconds)),
@@ -230,10 +206,7 @@ fun LibraryScreen(
                     games = games,
                     query = ui.query,
                     onQuery = model::setQuery,
-                    enabledPlugins = enabledPlugins,
                     onAddGame = onAddGame,
-                    onOpenSource = onOpenSource,
-                    onOpenSourcesManager = onOpenSourcesManager,
                 )
             },
         ) { layout ->
@@ -337,12 +310,7 @@ fun LibraryScreen(
                                 title = stringResource(R.string.library_empty_title),
                                 detail = stringResource(R.string.library_empty_detail),
                                 action = {
-                                    EmptyLibraryActions(
-                                        firstSource = enabledPlugins.firstOrNull(),
-                                        onOpenSource = onOpenSource,
-                                        onAddGame = onAddGame,
-                                        onOpenSourcesManager = onOpenSourcesManager,
-                                    )
+                                    EmptyLibraryActions(onOpenStore = onOpenStore, onAddGame = onAddGame)
                                 },
                             )
                         }
@@ -378,34 +346,60 @@ fun LibraryScreen(
                 }
                 else -> {
                     val spotlight = hero!!
-                    val rest = ui.rest
-                    item(key = "hero:${spotlight.id}", contentType = "hero") {
-                        HeroGameCard(
+                    item(key = "spotlight", contentType = "hero") {
+                        SpotlightBanner(
                             game = spotlight,
-                            source = sourceOf(spotlight.id),
+                            sourceLabel = sourceOf(spotlight.id)?.label,
                             artwork = heroArtwork ?: GameArtwork(),
                             resolved = ui.heroSettings,
-                            prefix = ui.heroPrefix,
                             running = ui.liveGameId == spotlight.id,
                             canLaunch = ui.canLaunch,
-                            wide = layout.wide,
                             onOpen = { onOpenGame(spotlight.id) },
                             onPlay = { origin -> gate.request(LaunchTarget.Play(spotlight), origin) },
                             onResume = model::resume,
+                            justEnded = endedInSpotlight?.takeIf { it.gameId == spotlight.id },
+                            onOpenLog = onOpenLog,
                         )
                     }
-                    if (rest.isNotEmpty()) {
-                        item(key = "more-games-header", contentType = "section") {
-                            GridHeader(
-                                title = stringResource(R.string.library_section_more_games),
-                                count = rest.size,
-                                sort = ui.sort,
-                                showSort = rest.size >= 3,
-                                onSort = model::setSort,
-                            )
+                    val recent = ui.recent
+                    if (recent.size >= 2) {
+                        item(key = "recent", contentType = "shelf") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SectionHeader(stringResource(R.string.library_section_recent))
+                                RecentShelf(
+                                    games = recent,
+                                    selectedId = spotlight.id,
+                                    artworkOf = { rememberGameArtwork(it, sourceOf(it.id)?.cover) },
+                                    onSelect = model::spotlight,
+                                    onOpen = onOpenGame,
+                                    capsuleWidth = shelfCapsuleWidth(layout.width),
+                                )
+                            }
                         }
-                        gameGrid(rest, layout, ui.liveGameId, sourceOf, onOpenGame)
                     }
+                    val hasStore = games.any { managedGames.containsKey(it.id) }
+                    val hasLocal = games.any { !managedGames.containsKey(it.id) }
+                    val activeFilter = if (hasStore && hasLocal) filter else LibraryFilter.All
+                    val shown = ui.all.filter { game ->
+                        when (activeFilter) {
+                            LibraryFilter.All -> true
+                            LibraryFilter.Store -> managedGames.containsKey(game.id)
+                            LibraryFilter.Local -> !managedGames.containsKey(game.id)
+                        }
+                    }
+                    item(key = "all-games-header", contentType = "section") {
+                        GridHeader(
+                            title = stringResource(R.string.library_section_all),
+                            count = shown.size,
+                            sort = ui.sort,
+                            showSort = games.size >= 3,
+                            onSort = model::setSort,
+                            filter = activeFilter.takeIf { hasStore && hasLocal },
+                            onFilter = { filter = it },
+                            compact = !layout.wide,
+                        )
+                    }
+                    gameGrid(shown, layout, ui.liveGameId, sourceOf, onOpenGame)
                 }
             }
 
@@ -431,19 +425,6 @@ fun LibraryScreen(
                 }
             }
 
-            if (!ui.searching) {
-                item(key = "tools-disclosure", contentType = "tools") {
-                    UtilitiesPanel(
-                        expanded = toolsExpanded,
-                        ready = ui.ready,
-                        canLaunch = ui.canLaunch,
-                        columns = layout.columns(232.dp),
-                        gate = gate,
-                        onToggle = { toolsExpanded = !toolsExpanded },
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
             if (showNotifPrompt) {
                 item(key = "notif", contentType = "callout") {
                     Callout(
@@ -501,15 +482,7 @@ private fun hasNotificationPermission(context: Context): Boolean =
  * enough to need one) and the Add menu. Phones move the filter to a second row.
  */
 @Composable
-private fun LibraryHeader(
-    games: List<Game>?,
-    query: String,
-    onQuery: (String) -> Unit,
-    enabledPlugins: List<DiscoveredPlugin>,
-    onAddGame: () -> Unit,
-    onOpenSource: (String) -> Unit,
-    onOpenSourcesManager: () -> Unit,
-) {
+private fun LibraryHeader(games: List<Game>?, query: String, onQuery: (String) -> Unit, onAddGame: () -> Unit) {
     val colors = Amphora.colors
     val compact = Amphora.compact
     val showSearch = (games?.size ?: 0) >= SEARCH_MIN_GAMES || query.isNotEmpty()
@@ -558,127 +531,96 @@ private fun LibraryHeader(
                 search(Modifier.width(300.dp))
             }
             Spacer(Modifier.width(10.dp))
-            AddMenuButton(enabledPlugins, onAddGame, onOpenSource, onOpenSourcesManager)
+            AmphoraButton(
+                stringResource(R.string.btn_add),
+                onAddGame,
+                kind = ButtonKind.Secondary,
+                icon = Icons.Outlined.Add,
+            )
         }
         if (showSearch && compact) search(Modifier.fillMaxWidth())
     }
 }
 
-/** "+ Add": a local .exe, any enabled game source, or the source manager. */
 @Composable
-private fun AddMenuButton(
-    enabledPlugins: List<DiscoveredPlugin>,
-    onAddGame: () -> Unit,
-    onOpenSource: (String) -> Unit,
-    onOpenSourcesManager: () -> Unit,
-) {
-    val colors = Amphora.colors
-    var open by remember { mutableStateOf(false) }
-    Box {
-        AmphoraButton(
-            stringResource(R.string.btn_add),
-            { open = true },
-            kind = ButtonKind.Secondary,
-            icon = Icons.Outlined.Add,
-        )
-        AmphoraMenu(expanded = open, onDismiss = { open = false }, minWidth = 260.dp) {
-            AmphoraMenuItem(
-                stringResource(R.string.sources_local_folder),
-                onClick = {
-                    open = false
-                    onAddGame()
-                },
-                detail = stringResource(R.string.library_add_local_detail),
-                icon = Icons.Outlined.Folder,
-            )
-            AmphoraMenuDivider()
-            AmphoraMenuLabel(stringResource(R.string.plugins_title))
-            enabledPlugins.forEach { plugin ->
-                AmphoraMenuItem(
-                    plugin.displayName.ifBlank { plugin.pluginId },
-                    onClick = {
-                        open = false
-                        onOpenSource(plugin.pluginId)
-                    },
-                    detail = stringResource(R.string.library_add_source_detail),
-                    icon = Icons.Outlined.Explore,
-                    iconTint = colors.accent,
-                )
-            }
-            AmphoraMenuItem(
-                stringResource(R.string.catalog_manage_sources),
-                onClick = {
-                    open = false
-                    onOpenSourcesManager()
-                },
-                icon = Icons.Outlined.Extension,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyLibraryActions(
-    firstSource: DiscoveredPlugin?,
-    onOpenSource: (String) -> Unit,
-    onAddGame: () -> Unit,
-    onOpenSourcesManager: () -> Unit,
-) {
+private fun EmptyLibraryActions(onOpenStore: () -> Unit, onAddGame: () -> Unit) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (firstSource != null) {
-            AmphoraButton(
-                firstSource.displayName.ifBlank { firstSource.pluginId },
-                { onOpenSource(firstSource.pluginId) },
-                kind = ButtonKind.Primary,
-                icon = Icons.Outlined.Explore,
-            )
-        }
         AmphoraButton(
-            stringResource(R.string.sources_local_folder),
+            stringResource(R.string.library_browse_store),
+            onOpenStore,
+            kind = ButtonKind.Primary,
+            icon = Icons.Outlined.Storefront,
+        )
+        AmphoraButton(
+            stringResource(R.string.library_add_local),
             onAddGame,
-            kind = if (firstSource == null) ButtonKind.Primary else ButtonKind.Secondary,
+            kind = ButtonKind.Secondary,
             icon = Icons.Outlined.Folder,
         )
-        if (firstSource == null) {
-            AmphoraButton(
-                stringResource(R.string.catalog_manage_sources),
-                onOpenSourcesManager,
-                kind = ButtonKind.Secondary,
-                icon = Icons.Outlined.Extension,
-            )
-        }
     }
 }
 
-/** A grid's section header: title, how many, and the sort switch. */
+/** Which games the grid shows: everything, store installs, or local executables. */
+private enum class LibraryFilter { All, Store, Local }
+
+/** A grid's section header: title and count, the source filter, and the sort switch. */
 @Composable
-private fun GridHeader(title: String, count: Int, sort: LibrarySort, showSort: Boolean, onSort: (LibrarySort) -> Unit) {
+private fun GridHeader(
+    title: String,
+    count: Int,
+    sort: LibrarySort,
+    showSort: Boolean,
+    onSort: (LibrarySort) -> Unit,
+    filter: LibraryFilter? = null,
+    onFilter: (LibraryFilter) -> Unit = {},
+    compact: Boolean = false,
+) {
     val sortLabels = mapOf(
         LibrarySort.Recent to stringResource(R.string.library_sort_recent),
         LibrarySort.Name to stringResource(R.string.library_sort_name),
         LibrarySort.Playtime to stringResource(R.string.library_sort_playtime),
     )
-    SectionHeader("$title · $count", Modifier.padding(top = 4.dp)) {
-        if (showSort) {
+    val filterLabels = mapOf(
+        LibraryFilter.All to stringResource(R.string.library_filter_all),
+        LibraryFilter.Store to stringResource(R.string.library_filter_store),
+        LibraryFilter.Local to stringResource(R.string.library_filter_local),
+    )
+    val filterControl = @Composable {
+        if (filter != null) {
             Segmented(
-                options = LibrarySort.entries,
-                selected = sort,
-                onSelect = onSort,
-                label = { sortLabels.getValue(it) },
+                options = LibraryFilter.entries,
+                selected = filter,
+                onSelect = onFilter,
+                label = { filterLabels.getValue(it) },
             )
         }
+    }
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader("$title · $count") {
+            if (!compact) filterControl()
+            if (showSort) {
+                Spacer(Modifier.width(10.dp))
+                Segmented(
+                    options = LibrarySort.entries,
+                    selected = sort,
+                    onSelect = onSort,
+                    label = { sortLabels.getValue(it) },
+                )
+            }
+        }
+        if (compact) filterControl()
     }
 }
 
 /**
- * Cover grid cells: six across a landscape tablet (a full row under the Hero), three on a ~500dp
- * portrait, two on phones under 400dp, so titles and playtime stay whole.
+ * Header-ratio cells (the store art's own shape, as in the catalog): four across a landscape
+ * tablet, two or three on portrait, so titles and playtime stay whole.
  */
 private fun ScreenLayout.gameColumns(compact: Boolean): Int =
-    columns(if (compact) 136.dp else 140.dp, gridSpacing(compact))
+    columns(if (compact) 168.dp else 216.dp, gridSpacing(compact))
 
 private fun gridSpacing(compact: Boolean): Dp = if (compact) 10.dp else 14.dp
 
@@ -706,46 +648,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.gameGrid(
     }
 }
 
-/** The Wine utilities, folded away until asked for: the library is for games. */
-@Composable
-private fun UtilitiesPanel(
-    expanded: Boolean,
-    ready: Boolean,
-    canLaunch: Boolean,
-    columns: Int,
-    gate: LaunchGate,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val count = BuiltinTool.entries.size
-    DisclosurePanel(
-        title = stringResource(R.string.library_section_tools),
-        expanded = expanded,
-        onToggle = onToggle,
-        modifier = modifier,
-        icon = Icons.Outlined.Terminal,
-        summary = stringResource(if (ready) R.string.library_tools_ready else R.string.library_tools_need_runtime),
-        toggleLabel =
-        if (expanded) {
-            stringResource(R.string.library_utilities_toggle_collapse)
-        } else {
-            pluralStringResource(R.plurals.library_utilities_toggle_expand, count, count)
-        },
-        headerTrailing = { Tag("$count") },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BuiltinTool.entries.chunked(columns.coerceAtLeast(1)).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { tool ->
-                        Box(Modifier.weight(1f)) { ToolTile(tool, enabled = canLaunch, gate = gate, inset = true) }
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun playTotal(games: List<Game>): String {
     val seconds = games.sumOf { it.playSeconds }
@@ -758,95 +660,6 @@ private fun playTotal(games: List<Game>): String {
 
 /** Where a plugin-installed game came from, and the store cover to fall back on. */
 private data class GameSource(val label: String, val cover: StoreCoverRef)
-
-@Composable
-private fun HeroGameCard(
-    game: Game,
-    source: GameSource?,
-    artwork: GameArtwork,
-    resolved: ResolvedSettings?,
-    prefix: PrefixInfo?,
-    running: Boolean,
-    canLaunch: Boolean,
-    wide: Boolean,
-    onOpen: () -> Unit,
-    onPlay: (Rect?) -> Unit,
-    onResume: () -> Unit,
-) {
-    val colors = Amphora.colors
-    val now by rememberNow(periodMillis = 60_000)
-    var playBounds by remember { mutableStateOf<Rect?>(null) }
-    val meta = buildList {
-        game.lastPlayedAt?.let { add(formatAgo(it, now)) }
-        if (game.playSeconds > 0L) add(formatHeroPlaytime(game.playSeconds))
-    }.joinToString(" · ")
-    val buttonSize = if (wide) ButtonSize.Large else ButtonSize.Compact
-    GameStage(
-        game = game,
-        artwork = artwork,
-        resolved = resolved,
-        prefix = prefix,
-        running = running,
-        wide = wide,
-        title = game.title,
-        onClick = onOpen,
-        onClickLabel = stringResource(R.string.library_open_game, game.title),
-        eyebrowTrailing = { if (source != null) Tag(text = source.label, tone = Tone.Accent) },
-        body = {
-            Text(
-                meta.ifEmpty { stringResource(R.string.library_never_played) },
-                style = Amphora.type.mono,
-                color = colors.textMuted,
-                maxLines = 1,
-            )
-        },
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (running) {
-                AmphoraButton(
-                    stringResource(R.string.game_btn_resume),
-                    onClick = onResume,
-                    kind = ButtonKind.Primary,
-                    size = buttonSize,
-                    icon = Icons.Outlined.PlayArrow,
-                )
-            } else {
-                AmphoraButton(
-                    stringResource(R.string.game_btn_play),
-                    onClick = { onPlay(playBounds) },
-                    modifier =
-                    Modifier.launchAnchor(LocalAppGraph.current.launcher.anchors, LaunchTarget.Play(game)) {
-                        playBounds = it
-                    },
-                    kind = ButtonKind.Primary,
-                    size = buttonSize,
-                    icon = Icons.Outlined.PlayArrow,
-                    enabled = canLaunch,
-                )
-            }
-            AmphoraButton(
-                stringResource(R.string.library_hero_details),
-                onClick = onOpen,
-                kind = ButtonKind.Secondary,
-                size = buttonSize,
-                icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            )
-        }
-    }
-}
-
-@Composable
-private fun formatHeroPlaytime(seconds: Long): String {
-    val mins = seconds / 60L
-    return when {
-        mins < 1L -> stringResource(R.string.playtime_less_than_min)
-        mins < 60L -> stringResource(R.string.playtime_minutes, mins)
-        else -> stringResource(R.string.playtime_hours_minutes, mins / 60L, mins % 60L)
-    }
-}
 
 /** Playtime short enough for a card footer: "45 min", "12.5 hr". */
 @Composable
@@ -865,7 +678,7 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
     val meta =
         when {
             playedAt == null -> stringResource(R.string.library_never_played)
-            game.playSeconds <= 0L -> formatAgo(playedAt, now)
+            game.playSeconds < 60L -> formatAgo(playedAt, now)
             else -> "${formatAgo(playedAt, now)} · ${formatCardPlaytime(game.playSeconds)}"
         }
     CoverCard(
@@ -883,6 +696,7 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
             palette = artwork.palette,
             shape = coverShape,
             bordered = false,
+            aspectRatio = HEADER_RATIO,
             modifier = Modifier.fillMaxWidth(),
         )
         if (running) {
@@ -903,59 +717,3 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
         }
     }
 }
-
-@Composable
-private fun ToolTile(tool: BuiltinTool, enabled: Boolean, gate: LaunchGate, inset: Boolean = false) {
-    val colors = Amphora.colors
-    var tileBounds by remember { mutableStateOf<Rect?>(null) }
-    Panel(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .launchAnchor(LocalAppGraph.current.launcher.anchors, LaunchTarget.Tool(tool)) { tileBounds = it }
-            .alpha(if (enabled) 1f else 0.5f),
-        color = if (inset) colors.surfaceRaised else colors.surface,
-        shape = MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(12.dp),
-        onClick = if (enabled) ({ gate.request(LaunchTarget.Tool(tool), tileBounds, accentMorph = false) }) else null,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(tool.icon, tint = colors.accent)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        stringResource(tool.titleRes),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.text,
-                        maxLines = 1,
-                    )
-                    Text(tool.command.first(), style = Amphora.type.monoSmall, color = colors.textFaint, maxLines = 1)
-                }
-                Text(
-                    stringResource(tool.detailRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-private val BuiltinTool.icon: ImageVector
-    get() =
-        when (this) {
-            BuiltinTool.Console -> Icons.Outlined.Terminal
-            BuiltinTool.Notepad -> Icons.Outlined.EditNote
-            BuiltinTool.Explorer -> Icons.Outlined.FolderOpen
-            BuiltinTool.Regedit -> Icons.Outlined.AccountTree
-            BuiltinTool.Winecfg -> Icons.Outlined.Tune
-            BuiltinTool.TaskManager -> Icons.Outlined.QueryStats
-            BuiltinTool.Control -> Icons.Outlined.SettingsApplications
-            BuiltinTool.Minesweeper -> Icons.Outlined.GridOn
-        }

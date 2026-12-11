@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -45,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.BuildConfig
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.library.UtilitiesPanel
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.runtime.RuntimePanel
 import build.amphora.sdk.AmphoraLocale
@@ -64,6 +66,7 @@ import build.amphora.sdk.logs.LogFile
 import build.amphora.sdk.session.SessionState
 import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.Screen
+import build.amphora.shell.rememberLaunchGate
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
@@ -88,7 +91,12 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicenses: () -> Unit) {
+fun SystemScreen(
+    onOpenGameDefaults: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onOpenSources: () -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
     val graph = LocalAppGraph.current
     val model = viewModel { SystemViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
@@ -102,6 +110,8 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
         onPauseOrDispose {}
     }
     val idle = session is SessionState.Idle && !ui.busy
+    val gate = rememberLaunchGate()
+    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
 
     Screen(title = stringResource(R.string.system_title)) { layout ->
         val runtimePanel: @Composable () -> Unit = {
@@ -136,11 +146,22 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
                 onOpenLicenses = onOpenLicenses,
             )
         }
+        val toolsPanel: @Composable () -> Unit = {
+            UtilitiesPanel(
+                expanded = toolsExpanded,
+                ready = runtime is RuntimeState.Ready,
+                canLaunch = runtime is RuntimeState.Ready && session is SessionState.Idle,
+                columns = if (layout.wide) 1 else layout.columns(232.dp),
+                gate = gate,
+                onToggle = { toolsExpanded = !toolsExpanded },
+            )
+        }
         val devicePanel: @Composable () -> Unit = { DevicePanel(ui.device) }
         val prefixPanel: @Composable () -> Unit = {
             PrefixPanel(ui.prefixes, games.orEmpty(), idle) { confirm = Danger.ResetPrefix }
         }
 
+        item(key = "game-defaults") { GameDefaultsPanel(onOpenGameDefaults) }
         if (layout.wide) {
             item(key = "columns") {
                 MasonryColumns {
@@ -148,6 +169,7 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
                     devicePanel()
                     prefixPanel()
                     addonsPanel()
+                    toolsPanel()
                     generalPanel()
                 }
             }
@@ -156,6 +178,7 @@ fun SystemScreen(onOpenLogs: () -> Unit, onOpenSources: () -> Unit, onOpenLicens
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
             if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
+            item(key = "tools") { toolsPanel() }
             item(key = "general") { generalPanel() }
         }
     }
@@ -481,8 +504,27 @@ private fun PrefixPanel(prefixes: Load<PrefixOverview>, games: List<Game>, idle:
     Panel(Modifier.fillMaxWidth()) {
         when (prefixes) {
             Load.Loading -> {
-                SectionHeader(stringResource(R.string.system_section_prefixes))
-                ProgressTrack(null, ticks = false, height = 4.dp)
+                // Same skeleton as the loaded card (pill, blurb, readouts) so the panel never collapses
+                // to a hairline while dozens of prefixes are being measured.
+                SectionHeader(stringResource(R.string.system_section_prefixes)) {
+                    StatusPill(stringResource(R.string.pill_checking), Tone.Neutral, pulse = true)
+                }
+                Text(
+                    stringResource(R.string.system_prefixes_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Readout(stringResource(R.string.readout_prefixes), "—")
+                    Readout(stringResource(R.string.readout_disk_used), "—")
+                    Readout(stringResource(R.string.readout_userdata), "—")
+                }
+                Spacer(Modifier.height(14.dp))
+                ProgressTrack(null, ticks = false, height = 3.dp)
             }
             is Load.Failed -> {
                 SectionHeader(stringResource(R.string.system_section_prefixes))
@@ -631,6 +673,33 @@ private fun PrefixRow(info: PrefixInfo, games: List<Game>) {
             }
         },
     )
+}
+
+/**
+ * The engine's per-game defaults (the global SettingsCatalog layer), first in Settings: it is the
+ * one thing here a player tunes on purpose; everything below is the machine's state.
+ */
+@Composable
+private fun GameDefaultsPanel(onOpen: () -> Unit) {
+    val colors = Amphora.colors
+    Panel(Modifier.fillMaxWidth(), onClick = onOpen, contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconTile(Icons.Outlined.DisplaySettings, tint = colors.accent)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.system_game_defaults_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                Text(
+                    stringResource(R.string.system_game_defaults_detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textMuted)
+        }
+    }
 }
 
 /** Everything that is a place to go or a single choice: one calm list instead of five panels. */

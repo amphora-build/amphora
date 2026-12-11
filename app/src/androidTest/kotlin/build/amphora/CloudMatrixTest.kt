@@ -84,9 +84,25 @@ class CloudMatrixTest {
             waitForUi(1_500)
             snap("01_library_empty.png")
 
-            // Navigate to Settings tab.
-            val settingsLabel = context.getString(R.string.tab_settings)
-            tapTab(settingsLabel)
+            // Settings tab: the hub (Runtime + Device probe cards) first.
+            tapTab(context.getString(R.string.tab_settings))
+            waitForUi(1_200)
+            snap("03_system.png")
+
+            // Scroll the hub to capture lower cards (Prefix, Storage, Language, About).
+            swipeUp()
+            waitForUi(800)
+            snap("04_system_scrolled.png")
+            device.pressBack()
+            waitForUi(600)
+
+            // Game defaults: the global settings catalog, one row away from the hub.
+            tapTab(context.getString(R.string.tab_settings))
+            waitForUi(800)
+            device.wait(
+                Until.findObject(By.text(context.getString(R.string.system_game_defaults_title))),
+                3_000,
+            )?.click()
             waitForUi(1_000)
             snap("02_settings.png")
 
@@ -100,17 +116,6 @@ class CloudMatrixTest {
                 if (doneBtn != null) doneBtn.click() else device.pressBack()
                 waitForUi(600)
             }
-
-            // Navigate to System tab (shows Runtime + Device probe cards).
-            val systemLabel = context.getString(R.string.tab_system)
-            tapTab(systemLabel)
-            waitForUi(1_200)
-            snap("03_system.png")
-
-            // Scroll System screen to capture lower cards (Prefix, Storage, Language, About).
-            swipeUp()
-            waitForUi(800)
-            snap("04_system_scrolled.png")
 
             // Return to Library tab cleanly.
             val libraryLabel = context.getString(R.string.tab_library)
@@ -307,7 +312,7 @@ class CloudMatrixTest {
                 waitForUi(800)
             }
 
-            tapTab(context.getString(R.string.tab_system))
+            tapTab(context.getString(R.string.tab_settings))
             waitForUi(1_200)
             snap("07_system_ready.png")
 

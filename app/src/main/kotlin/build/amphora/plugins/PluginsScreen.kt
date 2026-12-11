@@ -2,9 +2,11 @@ package build.amphora.plugins
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
@@ -23,13 +26,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,13 +46,17 @@ import build.amphora.R
 import build.amphora.plugin.host.DiscoveredPlugin
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.shell.Screen
+import build.amphora.shell.gridItems
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraDialog
+import build.amphora.ui.components.AmphoraMenu
+import build.amphora.ui.components.AmphoraMenuItem
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.CodeWell
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.InlineDisclosure
 import build.amphora.ui.components.KeyValueRow
 import build.amphora.ui.components.ListRow
@@ -54,6 +65,7 @@ import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Tag
+import build.amphora.ui.components.focusableClick
 import build.amphora.ui.theme.Amphora
 
 /**
@@ -62,19 +74,20 @@ import build.amphora.ui.theme.Amphora
  * comparing its package and signing certificate (17 §5.3).
  */
 @Composable
-fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGame: (String) -> Unit) {
+fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpenGame: (String) -> Unit) {
     val graph = LocalAppGraph.current
     val model = viewModel { PluginsViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
     var trusting by rememberSaveable { mutableStateOf<String?>(null) }
     var disabling by rememberSaveable { mutableStateOf<String?>(null) }
+    var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(model) {
         model.refresh()
         onPauseOrDispose {}
     }
 
     Screen(
-        title = stringResource(R.string.plugins_title),
+        title = stringResource(R.string.tab_store),
         subtitle = stringResource(R.string.plugins_subtitle),
         onBack = onBack,
         actions = {
@@ -87,7 +100,7 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                 enabled = !ui.refreshing,
             )
         },
-    ) {
+    ) { layout ->
         if (ui.installs.isNotEmpty()) {
             item(key = "installs") {
                 Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
@@ -124,11 +137,37 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                 }
             }
         }
-        // Sources in use first (tap to browse), then the ones waiting to be trusted.
+        // The storefront first (one tile per enabled store), then every source's trust and identity.
         val (enabled, available) = ui.plugins.partition { it.trust == TrustStatus.Enabled }
         val hueSlots = ui.plugins.map { it.packageName }.sorted()
+        if (enabled.isNotEmpty()) {
+            item(key = "stores-header") { SectionHeader(stringResource(R.string.plugins_section_enabled)) }
+            gridItems(
+                enabled,
+                layout.columns(380.dp, 14.dp),
+                key = { "store:${it.key}" },
+                contentType = "store",
+                spacing = 14.dp,
+            ) { plugin ->
+                StoreTile(
+                    plugin = plugin,
+                    hueSlot = hueSlots.indexOf(plugin.packageName),
+                    games = ui.managedBy(plugin),
+                    onBrowse = { onOpenCatalog(plugin.pluginId) },
+                    onDetails = { inspecting = plugin.key },
+                    onDisable = {
+                        if (ui.managedBy(plugin) > 0) {
+                            disabling = plugin.key
+                        } else {
+                            model.disable(plugin, removeInstalledFiles = false)
+                        }
+                    },
+                )
+            }
+        }
+        // Enabled stores live only as tiles (their identity and Disable sit in each tile's menu);
+        // this list is for sources still waiting to be trusted.
         listOf(
-            R.string.plugins_section_enabled to enabled,
             R.string.plugins_section_available to available,
         ).filter { it.second.isNotEmpty() }.forEach { (titleRes, group) ->
             item(key = "plugins-$titleRes") {
@@ -154,7 +193,6 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
                                     model.disable(plugin, removeInstalledFiles = false)
                                 }
                             },
-                            onBrowse = { onOpenCatalog(plugin.pluginId) },
                         )
                     }
                 }
@@ -171,6 +209,9 @@ fun PluginsScreen(onBack: () -> Unit, onOpenCatalog: (String) -> Unit, onOpenGam
 
     ui.plugins.firstOrNull { it.key == trusting }?.let { plugin ->
         TrustDialog(plugin, onConfirm = { model.enable(plugin, it) }, onDismiss = { trusting = null })
+    }
+    ui.plugins.firstOrNull { it.key == inspecting }?.let { plugin ->
+        PluginDetailsDialog(plugin, onDismiss = { inspecting = null })
     }
     ui.plugins.firstOrNull { it.key == disabling }?.let { plugin ->
         DisableDialog(
@@ -196,7 +237,6 @@ private fun PluginRow(
     games: Int,
     onEnable: () -> Unit,
     onDisable: () -> Unit,
-    onBrowse: () -> Unit,
 ) {
     val colors = Amphora.colors
     val enabled = plugin.trust == TrustStatus.Enabled
@@ -212,8 +252,7 @@ private fun PluginRow(
             leading = { PluginIcon(hueSlot, plugin.displayName.ifBlank { plugin.packageName }, enabled) },
             trailing = {
                 when (plugin.trust) {
-                    TrustStatus.Enabled ->
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
+                    TrustStatus.Enabled -> TrustPill(plugin.trust)
                     TrustStatus.Available, TrustStatus.SignatureChanged -> {
                         if (plugin.trust == TrustStatus.SignatureChanged) TrustPill(plugin.trust)
                         AmphoraButton(
@@ -233,7 +272,6 @@ private fun PluginRow(
                     else -> TrustPill(plugin.trust)
                 }
             },
-            onClick = if (enabled) onBrowse else null,
         )
         Column(Modifier.padding(start = 54.dp, end = 10.dp, bottom = 8.dp)) {
             trustDetail(plugin.trust)?.let {
@@ -277,6 +315,125 @@ private fun PluginRow(
 }
 
 /**
+ * One enabled store as a storefront door: its hue washed across the tile, a large monogram, the
+ * name and what it already put in the library. The whole tile opens the catalog.
+ */
+@Composable
+private fun StoreTile(
+    plugin: DiscoveredPlugin,
+    hueSlot: Int,
+    games: Int,
+    onBrowse: () -> Unit,
+    onDetails: () -> Unit,
+    onDisable: () -> Unit,
+) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.large
+    val hue = pluginHue(hueSlot)
+    val name = plugin.displayName.ifBlank { plugin.packageName }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(112.dp)
+            .clip(shape)
+            .background(colors.surface)
+            .background(Brush.horizontalGradient(listOf(hue.copy(alpha = 0.22f), hue.copy(alpha = 0.04f))))
+            .border(1.dp, hue.copy(alpha = 0.30f), shape)
+            .focusableClick(shape, onClickLabel = name, onClick = onBrowse)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(hue.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.trim().firstOrNull()?.uppercase() ?: "?",
+                style = MaterialTheme.typography.headlineSmall,
+                color = hue,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleLarge, color = colors.text, maxLines = 1)
+            Text(
+                if (games > 0) {
+                    pluralStringResource(R.plurals.plugins_games_installed, games, games)
+                } else {
+                    stringResource(R.string.plugins_store_browse)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+            )
+            Text(
+                plugin.packageName,
+                style = Amphora.type.monoSmall,
+                color = colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        StoreTileMenu(onDetails, onDisable)
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textMuted)
+    }
+}
+
+@Composable
+private fun StoreTileMenu(onDetails: () -> Unit, onDisable: () -> Unit) {
+    val colors = Amphora.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconAction(Icons.Outlined.MoreHoriz, stringResource(R.string.plugins_store_more), { open = true })
+        AmphoraMenu(expanded = open, onDismiss = { open = false }) {
+            AmphoraMenuItem(
+                stringResource(R.string.plugins_details_show),
+                {
+                    open = false
+                    onDetails()
+                },
+                icon = Icons.Outlined.VerifiedUser,
+            )
+            AmphoraMenuItem(
+                stringResource(R.string.btn_disable),
+                {
+                    open = false
+                    onDisable()
+                },
+                icon = Icons.Outlined.Block,
+                iconTint = colors.danger,
+            )
+        }
+    }
+}
+
+/** An enabled store's identity: package, plugin id and the signing certificate it was trusted with. */
+@Composable
+private fun PluginDetailsDialog(plugin: DiscoveredPlugin, onDismiss: () -> Unit) {
+    AmphoraDialog(
+        title = plugin.displayName.ifBlank { plugin.packageName },
+        onDismiss = onDismiss,
+        icon = Icons.Outlined.VerifiedUser,
+        maxWidth = 560.dp,
+        actions = { AmphoraButton(stringResource(R.string.btn_done), onDismiss, kind = ButtonKind.Secondary) },
+    ) {
+        val keyWidth = 88.dp
+        KeyValueRow(stringResource(R.string.kv_package), plugin.packageName, labelWidth = keyWidth)
+        KeyValueRow(stringResource(R.string.kv_plugin_id), plugin.pluginId.ifEmpty { "—" }, labelWidth = keyWidth)
+        plugin.certSha256.forEach { cert ->
+            KeyValueRow("SHA-256", certFingerprintLines(cert, 16).joinToString("\n"), labelWidth = keyWidth)
+        }
+    }
+}
+
+@Composable
+private fun pluginHue(hueSlot: Int): Color {
+    val colors = Amphora.colors
+    val hues = listOf(colors.accent, colors.info, colors.ok, colors.warn, colors.danger)
+    return hues[hueSlot.coerceAtLeast(0) % hues.size]
+}
+
+/**
  * A monogram in a per-package hue ([hueSlot] is the package's place among installed plugins, so
  * neighbours never share a color). Plugin APKs rarely ship a real launcher icon (the system
  * substitutes the stock robot), so the hue is what tells two "Steam" sources apart.
@@ -285,8 +442,7 @@ private fun PluginRow(
 private fun PluginIcon(hueSlot: Int, title: String, enabled: Boolean) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.small
-    val hues = listOf(colors.accent, colors.info, colors.ok, colors.warn, colors.danger)
-    val hue = hues[hueSlot.coerceAtLeast(0) % hues.size].copy(alpha = if (enabled) 1f else 0.6f)
+    val hue = pluginHue(hueSlot).copy(alpha = if (enabled) 1f else 0.6f)
     Box(
         Modifier
             .size(36.dp)

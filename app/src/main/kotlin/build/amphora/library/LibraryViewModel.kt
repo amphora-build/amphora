@@ -27,6 +27,15 @@ import kotlinx.coroutines.launch
 
 enum class LibrarySort { Recent, Name, Playtime }
 
+private const val RECENT_SHELF_MAX = 12
+
+private fun spotlightOf(games: List<Game>?, liveId: String?, pickedId: String?): Game? {
+    val list = games?.takeIf { it.isNotEmpty() } ?: return null
+    return pickedId?.let { id -> list.firstOrNull { it.id == id } }
+        ?: liveId?.let { id -> list.firstOrNull { it.id == id } }
+        ?: list.first()
+}
+
 data class LibraryUi(
     /** Null while the library loads. */
     val games: List<Game>?,
@@ -43,6 +52,8 @@ data class LibraryUi(
     val unsupported: Support.Unsupported? = null,
     /** The title filter typed into the library search field. */
     val query: String = "",
+    /** The game the player put in the spotlight from the Recent shelf; null follows recency. */
+    val spotlightId: String? = null,
 ) {
     /** A title filter is active: the grid shows every match and the Hero steps aside. */
     val searching: Boolean get() = query.isNotBlank()
@@ -61,14 +72,19 @@ data class LibraryUi(
 
     val liveGameId: String? get() = (session as? SessionState.Live)?.session?.gameId
 
-    /** The spotlighted game: whichever is currently running, else most recently played. */
-    val hero: Game?
+    /** The spotlighted game: the player's pick from the shelf, else whatever runs, else the most recent. */
+    val hero: Game? get() = spotlightOf(games, liveGameId, spotlightId)
+
+    /** Played games, most recent first (the running one leads): the home shelf. */
+    val recent: List<Game>
         get() {
-            val list = games ?: return null
-            if (list.isEmpty()) return null
-            val liveId = liveGameId
-            return if (liveId != null) list.firstOrNull { it.id == liveId } ?: list.first() else list.first()
+            val played = games.orEmpty().filter { it.lastPlayedAt != null }
+            val liveId = liveGameId ?: return played.take(RECENT_SHELF_MAX)
+            return played.sortedByDescending { it.id == liveId }.take(RECENT_SHELF_MAX)
         }
+
+    /** Every game in the user's chosen order: the home grid. */
+    val all: List<Game> get() = sorted(games.orEmpty())
 
     /** Remaining games sorted by the user's chosen order. */
     val rest: List<Game>
@@ -95,9 +111,16 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
     private val dismissed = MutableStateFlow<String?>(null)
     private val sort = MutableStateFlow(LibrarySort.Recent)
     private val query = MutableStateFlow("")
+    private val spotlight = MutableStateFlow<String?>(null)
     private val unsupported = MutableStateFlow<Support.Unsupported?>(null)
 
     init {
+        // A session starting takes the spotlight back, so "Resume" is the first thing on screen.
+        viewModelScope.launch {
+            sdk.sessions.state.map { it is SessionState.Live }.distinctUntilChanged().collect { live ->
+                if (live) spotlight.value = null
+            }
+        }
         viewModelScope.launch {
             try {
                 unsupported.value = sdk.device().support as? Support.Unsupported
@@ -120,11 +143,8 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), sdk.library.games.value)
 
     private val heroGame: StateFlow<Game?> =
-        combine(orderedGames, sdk.sessions.state) { games, session ->
-            val list = games ?: return@combine null
-            if (list.isEmpty()) return@combine null
-            val liveId = (session as? SessionState.Live)?.session?.gameId
-            if (liveId != null) list.firstOrNull { it.id == liveId } ?: list.first() else list.first()
+        combine(orderedGames, sdk.sessions.state, spotlight) { games, session, picked ->
+            spotlightOf(games, (session as? SessionState.Live)?.session?.gameId, picked)
         }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.prefixId == b?.prefixId }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -163,9 +183,15 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
             heroSettings,
             heroPrefix,
             unsupported,
-            query,
-        ) { base, settings, prefix, unsupportedDevice, filter ->
-            base.copy(heroSettings = settings, heroPrefix = prefix, unsupported = unsupportedDevice, query = filter)
+            combine(query, spotlight, ::Pair),
+        ) { base, settings, prefix, unsupportedDevice, (filter, picked) ->
+            base.copy(
+                heroSettings = settings,
+                heroPrefix = prefix,
+                unsupported = unsupportedDevice,
+                query = filter,
+                spotlightId = picked,
+            )
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
@@ -188,6 +214,10 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setSort(mode: LibrarySort) {
         sort.value = mode
+    }
+
+    fun spotlight(id: String) {
+        spotlight.value = id
     }
 
     fun setQuery(text: String) {

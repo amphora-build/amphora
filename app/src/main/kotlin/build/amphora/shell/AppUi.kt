@@ -39,8 +39,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -113,7 +113,7 @@ import build.amphora.nav.PluginCatalogRoute
 import build.amphora.nav.PluginsRoute
 import build.amphora.nav.SettingsGraph
 import build.amphora.nav.SettingsRoute
-import build.amphora.nav.SystemGraph
+import build.amphora.nav.StoreGraph
 import build.amphora.nav.SystemRoute
 import build.amphora.plugins.CatalogScreen
 import build.amphora.plugins.PluginsScreen
@@ -138,16 +138,16 @@ import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any, val root: Any) {
     Library(R.string.tab_library, Icons.Outlined.SportsEsports, LibraryGraph, LibraryRoute),
-    Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph, SettingsRoute),
-    System(R.string.tab_system, Icons.Outlined.Memory, SystemGraph, SystemRoute),
+    Store(R.string.tab_store, Icons.Outlined.Storefront, StoreGraph, PluginsRoute),
+    Settings(R.string.tab_settings, Icons.Outlined.Tune, SettingsGraph, SystemRoute),
 }
 
 /** The tab a destination belongs to; null for screens outside the tabs (logs). */
 private fun NavDestination.tab(): Tab? = hierarchy.firstNotNullOfOrNull { destination ->
     when {
         destination.hasRoute<LibraryGraph>() -> Tab.Library
+        destination.hasRoute<StoreGraph>() -> Tab.Store
         destination.hasRoute<SettingsGraph>() -> Tab.Settings
-        destination.hasRoute<SystemGraph>() -> Tab.System
         else -> null
     }
 }
@@ -238,9 +238,12 @@ fun AmphoraAppUi() {
                             ) {
                                 AppNavHost(nav = nav)
                             }
+                            // Toasts sit in the bottom-right corner, as on a console, clear of the
+                            // centered content they would otherwise cover.
                             messages(
                                 Modifier
-                                    .align(Alignment.BottomCenter)
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 24.dp)
                                     .windowInsetsPadding(
                                         WindowInsets.safeDrawing
                                             .union(WindowInsets.mandatorySystemGestures)
@@ -308,8 +311,7 @@ private fun AppNavHost(nav: NavHostController) {
                 LibraryScreen(
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                     onAddGame = { nav.navigate(AddGameRoute) },
-                    onOpenSource = { pluginId -> nav.navigate(PluginCatalogRoute(pluginId)) },
-                    onOpenSourcesManager = { nav.navigate(PluginsRoute) },
+                    onOpenStore = { nav.openTab(Tab.Store) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                 )
             }
@@ -333,9 +335,11 @@ private fun AppNavHost(nav: NavHostController) {
                     },
                 )
             }
+        }
+        navigation<StoreGraph>(startDestination = PluginsRoute) {
             composable<PluginsRoute> {
                 PluginsScreen(
-                    onBack = nav::popBackStack,
+                    onBack = null,
                     onOpenCatalog = { pluginId -> nav.navigate(PluginCatalogRoute(pluginId)) },
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                 )
@@ -348,26 +352,22 @@ private fun AppNavHost(nav: NavHostController) {
                 )
             }
         }
-        navigation<SettingsGraph>(startDestination = SettingsRoute) {
-            composable<SettingsRoute> { SettingsScreen(gameId = null, onBack = null) }
-        }
-        navigation<SystemGraph>(startDestination = SystemRoute) {
+        navigation<SettingsGraph>(startDestination = SystemRoute) {
             composable<SystemRoute> {
                 SystemScreen(
+                    onOpenGameDefaults = { nav.navigate(SettingsRoute) },
                     onOpenLogs = { nav.navigate(LogsRoute) },
-                    onOpenSources = {
-                        nav.openTab(Tab.Library)
-                        nav.navigate(PluginsRoute)
-                    },
+                    onOpenSources = { nav.openTab(Tab.Store) },
                     onOpenLicenses = { nav.navigate(LicensesRoute) },
                 )
             }
+            composable<SettingsRoute> { SettingsScreen(gameId = null, onBack = nav::popBackStack) }
             composable<LicensesRoute> {
                 LicensesScreen(onBack = nav::popBackStack)
             }
-        }
-        composable<LogsRoute> {
-            LogsScreen(onBack = nav::popBackStack, onOpen = { nav.navigate(LogRoute(it)) })
+            composable<LogsRoute> {
+                LogsScreen(onBack = nav::popBackStack, onOpen = { nav.navigate(LogRoute(it)) })
+            }
         }
         composable<LogRoute> { entry ->
             LogScreen(id = entry.toRoute<LogRoute>().id, onBack = nav::popBackStack)
@@ -437,7 +437,7 @@ private fun Rail(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
-        StatusLights(onOpenSystem = { onSelect(Tab.System) })
+        StatusLights(onOpenSystem = { onSelect(Tab.Settings) })
     }
     Box(
         Modifier
@@ -600,7 +600,7 @@ private fun StatusLights(onOpenSystem: () -> Unit) {
         labelColor = if (tone == Tone.Ok || tone == Tone.Neutral) colors.textMuted else colors.of(tone),
         modifier = Modifier
             .clip(shape)
-            .focusableClick(shape, onClickLabel = stringResource(R.string.tab_system), onClick = onOpenSystem)
+            .focusableClick(shape, onClickLabel = stringResource(R.string.tab_settings), onClick = onOpenSystem)
             .semantics(mergeDescendants = true) { contentDescription = description },
     )
 }
