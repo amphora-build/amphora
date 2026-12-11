@@ -17,26 +17,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.sdk.container.PrefixInfo
-import build.amphora.sdk.engine.Component
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.settings.ResolvedSettings
-import build.amphora.sdk.settings.SettingsCatalog
-import build.amphora.ui.components.GameCover
-import build.amphora.ui.components.GameCoverBackdrop
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tone
-import build.amphora.ui.components.focusableClick
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.overlineCase
@@ -59,7 +53,6 @@ internal fun GameStage(
     height: Dp,
     artBand: Dp,
     modifier: Modifier = Modifier,
-    onSpecClick: (() -> Unit)? = null,
     eyebrowTrailing: @Composable RowScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit = {},
     actions: @Composable () -> Unit,
@@ -84,7 +77,6 @@ internal fun GameStage(
                 game = game,
                 resolved = resolved,
                 prefix = prefix,
-                onClick = onSpecClick,
                 modifier = Modifier.width(272.dp),
             )
         }
@@ -117,47 +109,18 @@ private fun StageEyebrow(game: Game, running: Boolean, trailing: @Composable Row
     }
 }
 
-/** The run spec as a glass card at the wide stage's right, over the art; opens the game's settings. */
+/** Read-only run profile card pinned at the right of the wide detail stage. */
 @Composable
 private fun HeroSpecColumn(
     game: Game,
     resolved: ResolvedSettings?,
     prefix: PrefixInfo?,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
 ) {
     val colors = Amphora.colors
-    val graph = LocalAppGraph.current
-    val canTranslate = remember(graph) { Component.Fex in graph.sdk.recipe.components }
-
-    val displayValue =
-        if (resolved == null) {
-            "—"
-        } else {
-            val res = when (val resRaw = resolved.value(SettingsCatalog.RESOLUTION)) {
-                "screen" -> stringResource(R.string.game_profile_res_screen)
-                "custom" -> resolved.value(SettingsCatalog.RESOLUTION_CUSTOM).ifEmpty { "1280x720" }.replace('x', '×')
-                else -> resRaw.replace('x', '×')
-            }
-            val scale = when (resolved.value(SettingsCatalog.SCALE)) {
-                "stretch" -> stringResource(R.string.game_profile_scale_stretch)
-                "integer" -> stringResource(R.string.game_profile_scale_integer)
-                else -> stringResource(R.string.game_profile_scale_fit)
-            }
-            "$res · $scale"
-        }
-    val graphicsValue =
-        when {
-            resolved == null -> "—"
-            resolved.value("d3d.d3d11") == "wined3d" -> "WineD3D"
-            else -> "DXVK · Turnip"
-        }
-    val syncValue =
-        when {
-            resolved == null -> "—"
-            resolved.value("wine.sync") == "wineserver" -> "wineserver"
-            else -> "fsync"
-        }
+    val displayValue = RunProfile.displayWithScale(resolved)
+    val graphicsValue = RunProfile.graphics(resolved, withDriver = true)
+    val syncValue = RunProfile.sync(resolved)
     val prefixValue =
         when {
             prefix == null -> "—"
@@ -172,7 +135,6 @@ private fun HeroSpecColumn(
             .clip(shape)
             .background(colors.surface.copy(alpha = 0.96f))
             .border(1.dp, colors.hairlineStrong, shape)
-            .then(if (onClick != null) Modifier.focusableClick(shape, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
@@ -184,20 +146,17 @@ private fun HeroSpecColumn(
         HeroSpecRow(stringResource(R.string.library_spec_display), displayValue)
         HeroSpecRow(stringResource(R.string.library_spec_graphics), graphicsValue)
         HeroSpecRow(stringResource(R.string.library_spec_sync), syncValue)
-        HeroSpecRow(stringResource(R.string.library_spec_prefix), prefixValue)
         HeroSpecRow(
-            stringResource(R.string.library_spec_arch),
-            when {
-                game.arch.native -> game.arch.label
-                canTranslate -> "${game.arch.label} · FEX"
-                else -> game.arch.label
-            },
+            stringResource(R.string.library_spec_prefix),
+            prefixValue,
+            valueColor = if (prefix?.stale == true) colors.warn else colors.text,
         )
+        HeroSpecRow(stringResource(R.string.library_spec_arch), RunProfile.arch(game))
     }
 }
 
 @Composable
-private fun HeroSpecRow(label: String, value: String) {
+private fun HeroSpecRow(label: String, value: String, valueColor: Color = Amphora.colors.text) {
     val colors = Amphora.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -206,6 +165,6 @@ private fun HeroSpecRow(label: String, value: String) {
     ) {
         Text(label, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        Text(value, style = Amphora.type.monoSmall, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = Amphora.type.monoSmall, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

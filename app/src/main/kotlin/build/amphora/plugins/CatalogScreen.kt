@@ -1,9 +1,11 @@
 package build.amphora.plugins
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -154,6 +157,18 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
 
     val setup = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         model.onSetupReturned()
+    }
+    var notifPrompted by rememberSaveable { mutableStateOf(false) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val requestNotifIfNeeded = {
+        if (!notifPrompted &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPrompted = true
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     val openSetup = { intent: PendingIntent ->
         try {
@@ -379,7 +394,10 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 cachedCover = model::cachedCover,
                 loadCover = model::cover,
                 gate = gate,
-                onInstall = model::install,
+                onInstall = { game, variantId, verify ->
+                    requestNotifIfNeeded()
+                    model.install(game, variantId, verify)
+                },
                 onControl = model::control,
                 onRetryInstall = model::retry,
                 onOpenGame = { id ->

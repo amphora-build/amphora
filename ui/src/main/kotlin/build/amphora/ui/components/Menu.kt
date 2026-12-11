@@ -72,11 +72,19 @@ public fun AmphoraMenuItem(
     icon: ImageVector? = null,
     iconTint: Color = Amphora.colors.textMuted,
     selected: Boolean = false,
+    danger: Boolean = false,
     enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = Amphora.colors
     val view = LocalView.current
+    val resolvedIconTint = if (danger && iconTint == colors.textMuted) colors.danger else iconTint
+    val resolvedTextColor =
+        when {
+            danger -> colors.danger
+            selected -> colors.accent
+            else -> colors.text
+        }
     Row(
         modifier
             .padding(horizontal = 4.dp)
@@ -93,13 +101,13 @@ public fun AmphoraMenuItem(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = resolvedIconTint, modifier = Modifier.size(19.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 text,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) colors.accent else colors.text,
+                color = resolvedTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

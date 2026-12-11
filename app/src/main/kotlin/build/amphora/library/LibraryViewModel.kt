@@ -55,10 +55,16 @@ data class LibraryUi(
     /** The game the player put in the spotlight from the Recent shelf; null follows recency. */
     val spotlightId: String? = null,
 ) {
-    /** A title filter is active: the grid shows every match and the Hero steps aside. */
+    /** Visible (non-hidden) games; null while loading. */
+    val visibleGames: List<Game>? get() = games?.filterNot { it.hidden }
+
+    /** Count of games hidden from the primary library view. */
+    val hiddenCount: Int get() = games?.count { it.hidden } ?: 0
+
+    /** A title filter is active: the grid shows every match (including hidden games) and the Hero steps aside. */
     val searching: Boolean get() = query.isNotBlank()
 
-    /** Every game whose title contains the query, in the user's chosen order. */
+    /** Every game whose title contains the query (including hidden games, dimmed), in the user's chosen order. */
     val matches: List<Game>
         get() {
             val needle = query.trim()
@@ -72,24 +78,24 @@ data class LibraryUi(
 
     val liveGameId: String? get() = (session as? SessionState.Live)?.session?.gameId
 
-    /** The spotlighted game: the player's pick from the shelf, else whatever runs, else the most recent. */
-    val hero: Game? get() = spotlightOf(games, liveGameId, spotlightId)
+    /** The spotlighted visible game: the player's pick from the shelf, else whatever runs, else the most recent. */
+    val hero: Game? get() = spotlightOf(visibleGames, liveGameId, spotlightId)
 
-    /** Played games, most recent first (the running one leads): the home shelf. */
+    /** Played visible games, most recent first (the running one leads): the home shelf. */
     val recent: List<Game>
         get() {
-            val played = games.orEmpty().filter { it.lastPlayedAt != null }
+            val played = visibleGames.orEmpty().filter { it.lastPlayedAt != null }
             val liveId = liveGameId ?: return played.take(RECENT_SHELF_MAX)
             return played.sortedByDescending { it.id == liveId }.take(RECENT_SHELF_MAX)
         }
 
-    /** Every game in the user's chosen order: the home grid. */
-    val all: List<Game> get() = sorted(games.orEmpty())
+    /** Every visible game in the user's chosen order: the home grid. */
+    val all: List<Game> get() = sorted(visibleGames.orEmpty())
 
-    /** Remaining games sorted by the user's chosen order. */
+    /** Remaining visible games sorted by the user's chosen order. */
     val rest: List<Game>
         get() {
-            val list = games ?: return emptyList()
+            val list = visibleGames ?: return emptyList()
             val h = hero ?: return emptyList()
             return sorted(list.filterNot { it.id == h.id })
         }
@@ -144,7 +150,7 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
 
     private val heroGame: StateFlow<Game?> =
         combine(orderedGames, sdk.sessions.state, spotlight) { games, session, picked ->
-            spotlightOf(games, (session as? SessionState.Live)?.session?.gameId, picked)
+            spotlightOf(games?.filterNot { it.hidden }, (session as? SessionState.Live)?.session?.gameId, picked)
         }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.prefixId == b?.prefixId }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -234,6 +240,32 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
     fun resume() = graph.launcher.resume()
 
     fun end() = graph.launcher.end()
+
+    fun setHidden(game: Game, hidden: Boolean) {
+        graph.scope.launch {
+            val error = sdk.library.setHidden(game.id, hidden)
+            if (error != null) {
+                graph.messages.show(
+                    graph.string(build.amphora.R.string.msg_action_failed, error),
+                    build.amphora.Message.Tone.Error,
+                )
+                return@launch
+            }
+            if (hidden) {
+                graph.messages.show(
+                    text = graph.string(build.amphora.R.string.msg_game_hidden, game.title),
+                    tone = build.amphora.Message.Tone.Info,
+                    actionLabel = graph.string(build.amphora.R.string.btn_undo),
+                    onAction = { graph.scope.launch { sdk.library.setHidden(game.id, false) } },
+                )
+            } else {
+                graph.messages.show(
+                    graph.string(build.amphora.R.string.msg_game_unhidden, game.title),
+                    build.amphora.Message.Tone.Ok,
+                )
+            }
+        }
+    }
 
     fun dismissEnded(id: String) {
         dismissed.value = id

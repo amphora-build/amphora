@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:c3df3fa69e8b2cee91e9a48f46708a8d148f004faad795ac08424837d70d2ffd
+sha256:59874b2a45dcaba409e3e625f4b6ac8f080ee2e305b9d743f8bab6471637f5ba
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -1181,9 +1181,11 @@ public final class build.amphora.sdk.library.BuiltinTool extends java.lang.Enum<
 }
 public final class build.amphora.sdk.library.Game {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.library.Game(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String);
-  public build.amphora.sdk.library.Game(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public final build.amphora.sdk.library.Game copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String);
+  public build.amphora.sdk.library.Game(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, boolean);
+  public build.amphora.sdk.library.Game(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final boolean component13();
+  public final boolean getHidden();
+  public final build.amphora.sdk.library.Game copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, boolean);
   public final build.amphora.sdk.library.PeArch component6();
   public final build.amphora.sdk.library.PeArch getArch();
   public final java.io.File getDirectory();
@@ -1213,7 +1215,7 @@ public final class build.amphora.sdk.library.Game {
   public final long getPlaySeconds();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.library.Game copy$default(build.amphora.sdk.library.Game, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, int, java.lang.Object);
+  public static build.amphora.sdk.library.Game copy$default(build.amphora.sdk.library.Game, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, build.amphora.sdk.library.PeArch, java.lang.Long, long, java.lang.Long, long, java.lang.String, java.lang.String, boolean, int, java.lang.Object);
   public static final build.amphora.sdk.library.Game$Companion Companion;
   public static final java.lang.String DEFAULT_PREFIX = "default";
 }
@@ -1227,15 +1229,18 @@ public final class build.amphora.sdk.library.GameLibrary {
   public build.amphora.sdk.library.GameLibrary(build.amphora.sdk.internal.AmphoraPaths, kotlin.coroutines.CoroutineContext, kotlinx.coroutines.CoroutineScope, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>, android.content.Context, kotlin.jvm.functions.Function3<? super build.amphora.sdk.library.Game, ? super java.util.List<build.amphora.sdk.library.Game>, ? super kotlin.coroutines.Continuation<? super kotlin.Unit>, ? extends java.lang.Object>);
   public final build.amphora.sdk.library.Game find(java.lang.String);
   public final java.io.File iconFile(build.amphora.sdk.library.Game);
-  public final java.lang.Object add(java.io.File, java.io.File, java.lang.Long, kotlin.coroutines.Continuation<? super build.amphora.sdk.library.AddResult>);
+  public final java.lang.Object add(java.io.File, java.io.File, java.lang.Long, java.lang.String, kotlin.coroutines.Continuation<? super build.amphora.sdk.library.AddResult>);
   public final java.lang.Object ensureIcon(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.io.File>);
   public final java.lang.Object inspect(java.io.File, kotlin.coroutines.Continuation<? super build.amphora.sdk.library.PeArch>);
   public final java.lang.Object refresh(java.lang.String, kotlin.coroutines.Continuation<? super java.lang.String>);
   public final java.lang.Object remove(java.lang.String, kotlin.coroutines.Continuation<? super java.lang.String>);
   public final java.lang.Object rename(java.lang.String, java.lang.String, kotlin.coroutines.Continuation<? super java.lang.String>);
+  public final java.lang.Object setExecutable(java.lang.String, java.io.File, java.io.File, kotlin.coroutines.Continuation<? super java.lang.String>);
+  public final java.lang.Object setHidden(java.lang.String, boolean, kotlin.coroutines.Continuation<? super java.lang.String>);
   public final kotlinx.coroutines.flow.StateFlow<java.util.List<build.amphora.sdk.library.Game>> getGames();
   public static final build.amphora.sdk.library.GameLibrary$Companion Companion;
-  public static java.lang.Object add$default(build.amphora.sdk.library.GameLibrary, java.io.File, java.io.File, java.lang.Long, kotlin.coroutines.Continuation, int, java.lang.Object);
+  public static java.lang.Object add$default(build.amphora.sdk.library.GameLibrary, java.io.File, java.io.File, java.lang.Long, java.lang.String, kotlin.coroutines.Continuation, int, java.lang.Object);
+  public static java.lang.Object setExecutable$default(build.amphora.sdk.library.GameLibrary, java.lang.String, java.io.File, java.io.File, kotlin.coroutines.Continuation, int, java.lang.Object);
 }
 public final class build.amphora.sdk.library.GameLibrary$Companion {
   public build.amphora.sdk.library.GameLibrary$Companion(kotlin.jvm.internal.DefaultConstructorMarker);

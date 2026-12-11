@@ -92,8 +92,14 @@ public class GameLibrary internal constructor(
      * [detectedAppId] is the Steam AppID the caller already knows (e.g. from
      * an installed depot); a positive value wins over `steam_appid.txt`
      * auto-detection. Null (default) keeps file detection.
+     * [title] overrides [suggestTitle] when non-blank.
      */
-    public suspend fun add(exe: File, rootDir: File? = null, detectedAppId: Long? = null): AddResult {
+    public suspend fun add(
+        exe: File,
+        rootDir: File? = null,
+        detectedAppId: Long? = null,
+        title: String? = null,
+    ): AddResult {
         load()
         val path = withContext(io) { canonicalPath(exe) }
         _games.value?.firstOrNull { it.exePath == path }?.let { return AddResult.AlreadyAdded(it) }
@@ -127,7 +133,7 @@ public class GameLibrary internal constructor(
                     val root = resolvedRoot?.let(::File) ?: Game.inferRoot(File(path))
                     Game(
                         id = id,
-                        title = suggestTitle(exe),
+                        title = title?.trim()?.takeIf { it.isNotEmpty() } ?: suggestTitle(exe),
                         exePath = path,
                         exeSha256 = sha256(exe),
                         exeSize = exe.length(),
@@ -177,6 +183,117 @@ public class GameLibrary internal constructor(
                     } else {
                         it
                     }
+                }
+            }
+        }
+    }
+
+    /** Marks [id] hidden or visible in the primary library view without deleting any data. Returns why it failed, or null. */
+    public suspend fun setHidden(id: String, hidden: Boolean): String? {
+        load()
+        val game = find(id) ?: return null
+        if (game.hidden == hidden) return null
+        return guarded("setHidden $id") {
+            mutate { games ->
+                games.map { if (it.id == id) it.copy(hidden = hidden) else it }
+            }
+        }
+    }
+
+    /**
+     * Switches [id]'s primary executable to [exe], preserving [Game.id],
+     * [Game.title], [Game.prefixId], playtime, and per-game settings while
+     * recomputing its PE hash, size, architecture, Steam AppID, and cached icon.
+     *
+     * When [rootDir] is null, the existing [Game.rootPath] is kept if [exe] stays
+     * inside [Game.directory]; otherwise `rootPath` is cleared so `D:` follows
+     * [Game.inferRoot] for [exe]. Returns why it failed, or null.
+     */
+    public suspend fun setExecutable(id: String, exe: File, rootDir: File? = null): String? {
+        load()
+        val game = find(id) ?: return null
+        if (sessionBusy()) {
+            return context.sdkString(
+                R.string.amphora_err_library_busy_retarget,
+                "Cannot change executable while a session is running",
+            )
+        }
+        if (!exe.isFile) {
+            return context.sdkString(R.string.amphora_err_file_unreadable, "File not found or unreadable")
+        }
+        val path = withContext(io) { canonicalPath(exe) }
+        val currentCanonical = withContext(io) { canonicalPath(File(game.exePath)) }
+        _games.value?.firstOrNull { it.id != id && it.exePath == path }?.let { owner ->
+            return context.sdkString(
+                R.string.amphora_err_exe_already_owned,
+                "Executable is already used by ${owner.title}",
+                owner.title,
+            )
+        }
+        val resolvedRoot: String? =
+            if (rootDir != null) {
+                val canon = withContext(io) { canonicalPath(rootDir) }
+                if (!File(path).toPath().startsWith(File(canon).toPath())) {
+                    return context.sdkString(
+                        R.string.amphora_err_root_mismatch,
+                        "Game root directory does not contain this executable",
+                    )
+                }
+                canon
+            } else {
+                val curDir = withContext(io) { canonicalPath(game.directory) }
+                if (File(path).toPath().startsWith(File(curDir).toPath())) {
+                    game.rootPath
+                } else {
+                    null
+                }
+            }
+        if (path == currentCanonical && resolvedRoot == game.rootPath) return null
+        val arch =
+            withContext(io) { PeInfo.arch(exe) }
+                ?: return context.sdkString(
+                    R.string.amphora_err_not_windows_exe,
+                    "Not a valid Windows executable",
+                )
+        return guarded("setExecutable $id") {
+            val updated =
+                withContext(io) {
+                    val newRoot = resolvedRoot?.let(::File) ?: Game.inferRoot(File(path))
+                    val hash = sha256(exe)
+                    val appId = detectAppId(File(path).parentFile, newRoot) ?: game.detectedAppId
+                    game.copy(
+                        exePath = path,
+                        exeSha256 = hash,
+                        exeSize = exe.length(),
+                        arch = arch,
+                        detectedAppId = appId,
+                        rootPath = resolvedRoot,
+                    )
+                }
+            var collision: Game? = null
+            mutate { games ->
+                val conflict = games.firstOrNull { it.id != id && it.exePath == path }
+                if (conflict != null) {
+                    collision = conflict
+                    games
+                } else {
+                    games.map { if (it.id == id) updated else it }
+                }
+            }
+            collision?.let { owner ->
+                throw IllegalStateException(
+                    context.sdkString(
+                        R.string.amphora_err_exe_already_owned,
+                        "Executable is already used by ${owner.title}",
+                        owner.title,
+                    ),
+                )
+            }
+            withContext(io) {
+                noIconCache.removeIf { it.startsWith("${game.id}:") }
+                val iconTarget = paths.cover(game.id)
+                if (extractIconNow(updated, iconTarget) == null) {
+                    iconTarget.delete()
                 }
             }
         }

@@ -25,6 +25,7 @@
 | D15 | 设置覆盖层级   | 配方默认 < 用户全局 < 我们维护的按游戏修正 < 用户按游戏；修正盖过全局时界面要提示原因（13 §2）                                                                                     | 2026-11-08 |
 | D16 | 进程内同步     | 启用原生 Proton 11 **fsync** + 双 `memfd_create`（`SCM_RIGHTS` 传递）+ 净室无锁位图多路等待表（`include/wine/fsync_wtab.h`，LGPL-2.1）；不用已删除的 esync，也不用依赖 robust mutex 与 LGPL-3.0/Rust 的用户态 ntsync；`wine.sync=wineserver` 可随时回退服务端同步 | 2026-11-29 |
 | D17 | 输入与手柄     | 手柄在 `winebus.sys` 新增原生 `bus_android.c`，复用 `WINE_ANDROID_SOCKET` 由宿主经 `SCM_RIGHTS` 为每手柄发 `memfd`（单写者 seqlock）+ `eventfd`，同时打通 XInput/DInput8 与非阻塞震动（虚拟手柄共通道）；相对鼠标在 `wineandroid.drv` 实现 `pClipCursor`（沿用 `winewayland` 隐藏光标+限域锁定规则），宿主用 `View.requestPointerCapture()` 发相对 `MOUSEEVENTF_MOVE` 产生 `WM_INPUT`；不走假 SDL2 或 `LD_PRELOAD libfakeinput.so` | 2026-11-29 |
+| D18 | 本机发现与可见性模型 | 全站统一三个动词：**隐藏**（非破坏，不删文件与存档）、**恢复**（回到原位）、**移除/卸载**（唯一删数据动作，沉入详情页 `⋯` 最底并在确认框首推「改为隐藏」）。所有藏起来的项目（库内隐藏游戏、P1 发现页隐藏程序、不再扫描的文件夹）统一收进唯一的 **「已隐藏」** 恢复中心；首页过滤已隐藏游戏，但搜索框仍可搜到（变暗标「已隐藏」）。发现结果永不自动入库；整台设备扫描开关、固定文件夹、发现忽略清单及自动封面均属 `:app` 宿主 UI 偏好（不入 `:sdk` `SettingsCatalog`，D6 仅约束参与 D15 四层覆盖的引擎运行参数） | 2026-12-11 |
 
 ## 2. 第 2 轮提出的方案（用户没有反对，作为当前基线）
 
@@ -91,7 +92,7 @@ sample = 第二宿主：只依赖 :sdk（不依赖 :ui），纯 View
 | 游戏身份            | 本地 exe 哈希 + 可选的 Steam AppID（13 §2） | 接 Steam 时（M6）                              |
 | 着色器缓存来源      | 只用本地缓存        | 接 Steam 共享缓存或做 CI 预编译时              |
 | 内容来源            | 我们 pin 的内容清单 | 接 Steam depot（部分下载）时                   |
-| 游戏库              | 用户手动添加 exe    | 接 Steam 游戏库时                              |
+| 游戏库              | 本机发现/手动添加 + 插件安装，支持无损换主程序与非破坏隐藏（D18） | 扩展点按需再定 |
 
 GPU 驱动也不是扩展点：只有 Turnip，随 runtime 一起发。M3 前半段先用系统的 `libvulkan.so`（高通驱动）把交换链做通，之后换成 Turnip，系统驱动不再用，也不留开关（2026-11-22，原因见 13 §4）。
 

@@ -432,6 +432,7 @@ class Launcher(
         accentMorph: Boolean = true,
         floodColor: Color = Color(0xFF0B0C0E),
         hostContext: Context? = null,
+        extras: LaunchExtras? = null,
     ) {
         if (target is LaunchTarget.Play) {
             val host = plugins()
@@ -532,8 +533,25 @@ class Launcher(
                 } ?: false
             val launchExtras =
                 when {
+                    prepared != null && extras != null -> prepared.extras.copy(
+                        executableOverride = extras.executableOverride ?: prepared.extras.executableOverride,
+                        workingDirOverride = extras.workingDirOverride ?: prepared.extras.workingDirOverride,
+                        args = if (extras.executableOverride !=
+                            null
+                        ) {
+                            extras.args
+                        } else {
+                            prepared.extras.args + extras.args
+                        },
+                        env = prepared.extras.env + extras.env,
+                        preferVirtualGamepad =
+                        prepared.extras.preferVirtualGamepad || extras.preferVirtualGamepad || preferVirtualGamepad,
+                    )
                     prepared != null -> prepared.extras.copy(
                         preferVirtualGamepad = prepared.extras.preferVirtualGamepad || preferVirtualGamepad,
+                    )
+                    extras != null -> extras.copy(
+                        preferVirtualGamepad = extras.preferVirtualGamepad || preferVirtualGamepad,
                     )
                     preferVirtualGamepad -> LaunchExtras(preferVirtualGamepad = true)
                     else -> null

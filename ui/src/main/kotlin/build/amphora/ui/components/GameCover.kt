@@ -206,13 +206,15 @@ public fun GameCover(
             }
         }
         // Subtle 1dp top glass specular highlight for physical cartridge/sleeve craft.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .align(Alignment.TopCenter)
-                .background(Color.White.copy(alpha = 0.12f)),
-        )
+        if (bordered) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .align(Alignment.TopCenter)
+                    .background(Color.White.copy(alpha = 0.12f)),
+            )
+        }
         if (label != null) {
             Text(
                 label.overlineCase(),

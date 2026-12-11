@@ -19,9 +19,11 @@ import build.amphora.plugins.controlInstall
 import build.amphora.plugins.pluginAction
 import build.amphora.plugins.retryInstall
 import build.amphora.sdk.container.PrefixInfo
+import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.RedistRecommendation
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.LaunchPreview
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
@@ -91,6 +93,28 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GameLookup.Loading)
 
     val session: StateFlow<SessionState> = sdk.sessions.state
+
+    private val dismissedEnded = MutableStateFlow<String?>(null)
+
+    /** Failed or quick-exit session that just ended for this game, unless dismissed. */
+    val ended: StateFlow<EndedSession?> =
+        combine(sdk.sessions.state, dismissedEnded) { state, dismissedId ->
+            (state as? SessionState.Idle)?.last?.takeIf {
+                it.gameId == id &&
+                    it.id != dismissedId &&
+                    (!it.reachedDesktop || it.problem != null || it.seconds < 15L)
+            }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val mono: StateFlow<AddonState> = sdk.mono.state
+    val monoSize: Long? = sdk.mono.artifact?.size
+
+    fun installMono() = graph.installMono()
+
+    fun dismissEnded(sessionId: String) {
+        dismissedEnded.value = sessionId
+    }
 
     /** Where the game came from when a game-source plugin installed it; null for games the user added. */
     val managed: StateFlow<ManagedGameRecord?> =
@@ -357,6 +381,27 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                 )
             } finally {
                 prefixChanged.value++
+            }
+        }
+    }
+
+    fun setHidden(hidden: Boolean) {
+        val current = (game.value as? GameLookup.Found)?.game ?: return
+        graph.scope.launch {
+            val error = sdk.library.setHidden(id, hidden)
+            if (error != null) {
+                graph.messages.show(graph.string(R.string.msg_action_failed, error), Message.Tone.Error)
+                return@launch
+            }
+            if (hidden) {
+                graph.messages.show(
+                    text = graph.string(R.string.msg_game_hidden, current.title),
+                    tone = Message.Tone.Info,
+                    actionLabel = graph.string(R.string.btn_undo),
+                    onAction = { graph.scope.launch { sdk.library.setHidden(id, false) } },
+                )
+            } else {
+                graph.messages.show(graph.string(R.string.msg_game_unhidden, current.title), Message.Tone.Ok)
             }
         }
     }

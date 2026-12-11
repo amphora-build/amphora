@@ -215,6 +215,89 @@ class GameLibraryTest {
         assertEquals(0, library.games.value?.size)
     }
 
+    @Test
+    fun `setHidden persists across reloads without disturbing other fields`() = runTest {
+        val dir = temp.newFolder("hide")
+        val exe = File(dir, "Game.exe").apply { writeBytes(pe()) }
+        val paths = AmphoraPaths(temp.newFolder("files"), temp.newFolder("cache"), null)
+        val first = GameLibrary(paths, EmptyCoroutineContext, backgroundScope) { _, _ -> }
+
+        val added = first.add(exe, title = "My Custom Title") as AddResult.Added
+        assertEquals("My Custom Title", added.game.title)
+        assertEquals(false, added.game.hidden)
+
+        assertNull(first.setHidden(added.game.id, true))
+        assertEquals(true, first.find(added.game.id)?.hidden)
+
+        val reloaded = GameLibrary(paths, EmptyCoroutineContext, backgroundScope) { _, _ -> }
+        reloaded.setHidden("missing", true) // triggers load
+        assertEquals(true, reloaded.find(added.game.id)?.hidden)
+        assertEquals("My Custom Title", reloaded.find(added.game.id)?.title)
+
+        assertNull(reloaded.setHidden(added.game.id, false))
+        assertEquals(false, reloaded.find(added.game.id)?.hidden)
+    }
+
+    @Test
+    fun `setExecutable preserves identity and recomputes PE metadata`() = runTest {
+        val dir = temp.newFolder("Games", "Gal")
+        val exe1 = File(dir, "Startup.exe").apply { writeBytes(pe(machine = 0x014c)) }
+        val exe2 = File(dir, "Game_chs.exe").apply { writeBytes(pe(machine = 0x8664) + byteArrayOf(1, 2, 3, 4)) }
+        val library = library(backgroundScope)
+
+        val added = (library.add(exe1, title = "My Gal") as AddResult.Added).game
+        library.recordPlay(added.id, startedAt = 1_000L, seconds = 320L)
+        val before = requireNotNull(library.find(added.id))
+        assertEquals(PeArch.X86, before.arch)
+
+        assertNull(library.setExecutable(added.id, exe2))
+        val after = requireNotNull(library.find(added.id))
+        assertEquals(before.id, after.id)
+        assertEquals(before.title, after.title)
+        assertEquals(before.prefixId, after.prefixId)
+        assertEquals(320L, after.playSeconds)
+        assertEquals(exe2.canonicalPath, after.exePath)
+        assertEquals(PeArch.X64, after.arch)
+        assertEquals(exe2.length(), after.exeSize)
+        assert(after.exeSha256 != before.exeSha256)
+    }
+
+    @Test
+    fun `setExecutable rejects busy, missing, non-PE, root mismatch, and duplicate exe`() = runTest {
+        val dir = temp.newFolder("Games", "Dual")
+        val exe1 = File(dir, "A.exe").apply { writeBytes(pe()) }
+        val exe2 = File(dir, "B.exe").apply { writeBytes(pe() + byteArrayOf(7)) }
+        val notPe = File(dir, "readme.txt").apply { writeText("hello") }
+        val otherDir = temp.newFolder("Games", "Other")
+        val outside = File(otherDir, "C.exe").apply { writeBytes(pe() + byteArrayOf(9)) }
+        var busy = false
+        val library =
+            GameLibrary(
+                AmphoraPaths(temp.newFolder("files"), temp.newFolder("cache"), null),
+                EmptyCoroutineContext,
+                backgroundScope,
+                sessionBusy = { busy },
+            ) { _, _ -> }
+
+        val g1 = (library.add(exe1) as AddResult.Added).game
+        val g2 = (library.add(exe2) as AddResult.Added).game
+
+        busy = true
+        assertEquals("Cannot change executable while a session is running", library.setExecutable(g1.id, outside))
+        busy = false
+
+        assertEquals("File not found or unreadable", library.setExecutable(g1.id, File(dir, "nope.exe")))
+        assertEquals("Not a valid Windows executable", library.setExecutable(g1.id, notPe))
+        assertEquals("Executable is already used by ${g2.title}", library.setExecutable(g1.id, exe2))
+        assertEquals(
+            "Game root directory does not contain this executable",
+            library.setExecutable(g1.id, outside, rootDir = dir),
+        )
+        // Without explicit rootDir, retargeting outside clears rootPath and follows inferRoot(outside).
+        assertNull(library.setExecutable(g1.id, outside))
+        assertEquals(otherDir.canonicalFile, library.find(g1.id)?.directory?.canonicalFile)
+    }
+
     private fun library(scope: CoroutineScope) = GameLibrary(
         AmphoraPaths(temp.newFolder("files"), temp.newFolder("cache"), null),
         EmptyCoroutineContext,
@@ -232,11 +315,11 @@ class GameLibraryTest {
         components = setOf(Component.Wine),
     )
 
-    /** The least PeInfo takes for an x86_64 executable. */
-    private fun pe(): ByteArray {
+    /** The least PeInfo takes for a Windows executable (default x86_64). */
+    private fun pe(machine: Int = 0x8664): ByteArray {
         val buffer = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(0, 'M'.code.toByte()).put(1, 'Z'.code.toByte()).putInt(0x3c, 0x80)
-        buffer.put(0x80, 'P'.code.toByte()).put(0x81, 'E'.code.toByte()).putShort(0x84, 0x8664.toShort())
+        buffer.put(0x80, 'P'.code.toByte()).put(0x81, 'E'.code.toByte()).putShort(0x84, machine.toShort())
         return buffer.array()
     }
 

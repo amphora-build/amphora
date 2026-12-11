@@ -183,6 +183,8 @@
     <string name="amphora_err_not_windows_exe">Not a valid Windows executable</string>
     <string name="amphora_err_io">I/O error: %1$s</string>
     <string name="amphora_err_library_busy_remove">Cannot remove game while a session is running</string>
+    <string name="amphora_err_library_busy_retarget">Cannot change executable while a session is running</string>
+    <string name="amphora_err_exe_already_owned">Executable is already used by %1$s</string>
     <string name="amphora_err_file_not_found">File not found: %1$s</string>
     <string name="amphora_err_session_already_starting">Another session is already starting</string>
     <string name="amphora_err_runtime_removed">Runtime was removed</string>

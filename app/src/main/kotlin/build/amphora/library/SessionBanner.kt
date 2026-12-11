@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,15 +18,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.game.GameExeScanner
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.RedistCatalog
 import build.amphora.sdk.engine.RedistInstallState
 import build.amphora.sdk.engine.RedistPackage
+import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.EndedSession
 import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.LiveSession
@@ -42,6 +46,8 @@ import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The running session, with the two things one does with it: go back, or end it. */
 @Composable
@@ -119,6 +125,7 @@ fun EndedSessionBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     mono: MonoOffer? = null,
+    onSwitchExecutable: ((Game) -> Unit)? = null,
 ) {
     val graph = LocalAppGraph.current
     val now by rememberNow(periodMillis = 30_000)
@@ -144,6 +151,28 @@ fun EndedSessionBanner(
     val libraryGames by graph.sdk.library.games.collectAsStateWithLifecycle()
     val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
     val targetGame = session.gameId?.let { gid -> libraryGames?.firstOrNull { it.id == gid } }
+    val otherExeCount by produceState(initialValue = 0, session.id, targetGame?.exePath, onSwitchExecutable) {
+        val g = targetGame
+        value =
+            if (g != null && onSwitchExecutable != null &&
+                problem != SessionProblem.MissingDll && problem != SessionProblem.MissingMono &&
+                (!session.reachedDesktop || problem == SessionProblem.AppCrash || session.seconds < 15L)
+            ) {
+                withContext(Dispatchers.IO) {
+                    GameExeScanner.scan(g, graph.sdk.library::inspect).count { !it.isCurrent }
+                }
+            } else {
+                0
+            }
+    }
+    val switchTarget =
+        if (targetGame != null && onSwitchExecutable != null &&
+            GameExeScanner.shouldSuggestExeSwitch(session, otherExeCount)
+        ) {
+            targetGame to onSwitchExecutable
+        } else {
+            null
+        }
     val matchedRedist =
         if (problem == SessionProblem.MissingDll && missingDll != null && targetGame != null) {
             RedistCatalog.matchDll(missingDll, targetGame.arch)
@@ -202,8 +231,25 @@ fun EndedSessionBanner(
                 onInstall = { graph.installRedist(targetGame, matchedRedist) },
             )
         }
+        if (switchTarget != null) {
+            val (gameToSwitch, onSwitch) = switchTarget
+            Text(
+                pluralStringResource(R.plurals.session_hint_wrong_exe, otherExeCount, otherExeCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = Amphora.colors.textMuted,
+            )
+            Spacer(Modifier.height(6.dp))
+            AmphoraButton(
+                stringResource(R.string.session_btn_switch_exe),
+                { onSwitch(gameToSwitch) },
+                kind = ButtonKind.Primary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.SwapHoriz,
+            )
+        }
         val hintText =
             when {
+                switchTarget != null -> null
                 problem == SessionProblem.MissingDll && missingDll != null ->
                     stringResource(R.string.session_hint_missing_dll_named, missingDll)
                 problem == SessionProblem.MissingDll ->

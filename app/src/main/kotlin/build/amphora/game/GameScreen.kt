@@ -12,8 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,11 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -46,13 +42,18 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -87,8 +89,10 @@ import build.amphora.ExternalLaunch
 import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.artwork.ArtworkPickerSheet
+import build.amphora.library.EndedSessionBanner
 import build.amphora.library.GameArtwork
 import build.amphora.library.GameStage
+import build.amphora.library.MonoOffer
 import build.amphora.library.SpotlightBackdrop
 import build.amphora.library.StoreCoverRef
 import build.amphora.library.rememberGameArtwork
@@ -100,7 +104,6 @@ import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.CloudSyncProgress
 import build.amphora.plugin.host.ManagedGameRecord
-import build.amphora.plugin.host.StoredLaunchTarget
 import build.amphora.plugins.InstallRow
 import build.amphora.plugins.SourceMetadataBadges
 import build.amphora.plugins.VariantAction
@@ -115,7 +118,6 @@ import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.ResolvedSettings
-import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.ContentMaxWidth
 import build.amphora.shell.Screen
@@ -127,6 +129,7 @@ import build.amphora.shell.rememberLaunchGate
 import build.amphora.shell.rememberNow
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMenu
+import build.amphora.ui.components.AmphoraMenuDivider
 import build.amphora.ui.components.AmphoraMenuItem
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
@@ -154,6 +157,8 @@ import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.overlineCase
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun GameScreen(id: String, onBack: () -> Unit, onOpenSettings: () -> Unit, onOpenLog: (String) -> Unit) {
@@ -223,6 +228,8 @@ private fun GameContent(
     val cloudSyncing by model.cloudSyncing.collectAsStateWithLifecycle()
     val cloudSyncProgress by model.cloudSyncProgress.collectAsStateWithLifecycle()
     val backupBusy by model.backupBusy.collectAsStateWithLifecycle()
+    val ended by model.ended.collectAsStateWithLifecycle()
+    val mono by model.mono.collectAsStateWithLifecycle()
     val updating = activeInstall != null
     val uninstall = managed != null
     val graph = LocalAppGraph.current
@@ -231,9 +238,24 @@ private fun GameContent(
     val copy = rememberCopier()
     var renaming by rememberSaveable { mutableStateOf(false) }
     var pickingArtwork by rememberSaveable { mutableStateOf(false) }
+    var launchOptionsOpen by rememberSaveable { mutableStateOf(false) }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmImport by rememberSaveable { mutableStateOf(false) }
     var prefixDanger by rememberSaveable { mutableStateOf<PrefixDanger?>(null) }
+
+    val showQuickExitBanner by produceState(initialValue = false, ended?.id, game.exePath) {
+        val e = ended
+        value =
+            when {
+                e == null -> false
+                !e.reachedDesktop || e.problem != null -> true
+                e.seconds < 15L ->
+                    withContext(Dispatchers.IO) {
+                        GameExeScanner.scan(game, graph.sdk.library::inspect).any { !it.isCurrent }
+                    }
+                else -> false
+            }
+    }
 
     val exportLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -281,6 +303,9 @@ private fun GameContent(
                     Spacer(Modifier.weight(1f))
                     GameOverflowMenu(
                         canPinShortcut = canPinShortcut,
+                        hidden = game.hidden,
+                        uninstall = uninstall,
+                        canRemove = session is SessionState.Idle && !updating,
                         onChangeArtwork = { pickingArtwork = true },
                         onPinShortcut = {
                             val ok = ExternalLaunch.pinGameShortcut(context, graph, game)
@@ -297,6 +322,8 @@ private fun GameContent(
                             }
                         },
                         onRename = { renaming = true },
+                        onToggleHidden = { model.setHidden(!game.hidden) },
+                        onRemove = { confirmRemove = true },
                     )
                 }
             },
@@ -304,6 +331,7 @@ private fun GameContent(
             item(key = "hero") {
                 Hero(
                     game = game,
+                    managed = managed,
                     artwork = artwork,
                     resolved = resolvedSettings,
                     prefix = prefix,
@@ -317,15 +345,20 @@ private fun GameContent(
                     artBand = artBand,
                     model = model,
                     onOpenSettings = onOpenSettings,
+                    onOpenLaunchOptions = { launchOptionsOpen = true },
                     onOpenLog = onOpenLog,
                 )
             }
 
-            if (!layout.wide && resolvedSettings != null) {
-                item(key = "profile") {
-                    ActiveProfileStrip(
-                        resolved = resolvedSettings!!,
-                        onClick = onOpenSettings,
+            if (showQuickExitBanner && ended != null) {
+                val endedSession = ended!!
+                item(key = "ended:${endedSession.id}") {
+                    EndedSessionBanner(
+                        session = endedSession,
+                        onOpenLog = { onOpenLog(endedSession.id) },
+                        onDismiss = { model.dismissEnded(endedSession.id) },
+                        mono = MonoOffer(mono, model.monoSize, model::installMono),
+                        onSwitchExecutable = { launchOptionsOpen = true },
                     )
                 }
             }
@@ -347,7 +380,6 @@ private fun GameContent(
                             session is SessionState.Launching,
                         onCheckUpdates = model::checkForUpdates,
                         onStartAction = model::startSourceAction,
-                        onSelectLaunchTarget = model::selectLaunchTarget,
                         onControlInstall = model::controlInstall,
                         onRetryInstall = model::retryInstall,
                         cloudSyncSupported = cloudSyncSupported,
@@ -361,7 +393,6 @@ private fun GameContent(
 
             val sections: @Composable () -> List<DetailSection> = {
                 listOf(
-                    fileSection(game, onRefresh = model::refresh),
                     prefixSection(
                         game = game,
                         info = prefix,
@@ -373,11 +404,11 @@ private fun GameContent(
                         onReset = { prefixDanger = PrefixDanger.Reset },
                         onDelete = { prefixDanger = PrefixDanger.Delete },
                     ),
-                    configSection(game.title, preview, onCopy = { copy(configLabel, it) }),
-                    dangerSection(
-                        uninstall = uninstall,
-                        enabled = session is SessionState.Idle && !updating,
-                        onRemove = { confirmRemove = true },
+                    diagnosticsSection(
+                        game = game,
+                        preview = preview,
+                        onRefresh = model::refresh,
+                        onCopy = { copy(configLabel, it) },
                     ),
                 )
             }
@@ -433,6 +464,8 @@ private fun GameContent(
             detail = game.directory.path,
             confirmLabel = stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
             danger = true,
+            neutralLabel = if (!game.hidden) stringResource(R.string.game_btn_hide_instead) else null,
+            onNeutral = if (!game.hidden) ({ model.setHidden(true) }) else null,
             onConfirm = onRemove,
             onDismiss = { confirmRemove = false },
         )
@@ -465,6 +498,15 @@ private fun GameContent(
         artwork = artwork,
         onDismiss = { pickingArtwork = false },
     )
+    LaunchOptionsSheet(
+        visible = launchOptionsOpen,
+        game = game,
+        managed = managed,
+        running = (session as? SessionState.Live)?.session?.gameId == game.id || session is SessionState.Launching,
+        canLaunch = ready && session is SessionState.Idle && !updating,
+        onDismiss = { launchOptionsOpen = false },
+        onPrimaryChanged = model::refreshPreview,
+    )
 }
 
 private enum class PrefixDanger { Reset, Delete }
@@ -482,6 +524,7 @@ private val DETAIL_STAGE_BLEED = 96.dp
 @Composable
 private fun Hero(
     game: Game,
+    managed: ManagedGameRecord?,
     artwork: GameArtwork,
     resolved: ResolvedSettings?,
     prefix: PrefixInfo?,
@@ -495,12 +538,27 @@ private fun Hero(
     artBand: Dp,
     model: GameViewModel,
     onOpenSettings: () -> Unit,
+    onOpenLaunchOptions: () -> Unit,
     onOpenLog: (String) -> Unit,
 ) {
     val gate = rememberLaunchGate()
     val now by rememberNow(periodMillis = 1_000)
     val live = (session as? SessionState.Live)?.session
     val mine = live?.takeIf { it.gameId == game.id }
+
+    val activeTargetLabel =
+        remember(managed, game.exeName) {
+            val targets = managed?.launchTargets.orEmpty()
+            if (targets.size > 1) {
+                val idx =
+                    managed?.selectedLaunchIndex?.takeIf { it in targets.indices }
+                        ?: targets.indexOfFirst { it.primary }.takeIf { it >= 0 }
+                        ?: 0
+                formatLaunchTargetLabels(targets)[idx]
+            } else {
+                "${game.exeName} · ${game.arch.label}"
+            }
+        }
 
     GameStage(
         game = game,
@@ -511,15 +569,15 @@ private fun Hero(
         wide = layout.wide,
         height = stageHeight,
         artBand = artBand,
-        onSpecClick = onOpenSettings,
         eyebrowTrailing = {
+            if (game.hidden) {
+                Tag(stringResource(R.string.library_tag_hidden), tone = Tone.Neutral)
+            }
             if (recommendedFixCount > 0) {
-                Box(Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onOpenSettings)) {
-                    Tag(
-                        pluralStringResource(R.plurals.game_tag_recommended, recommendedFixCount, recommendedFixCount),
-                        tone = Tone.Ok,
-                    )
-                }
+                Tag(
+                    pluralStringResource(R.plurals.game_tag_recommended, recommendedFixCount, recommendedFixCount),
+                    tone = Tone.Ok,
+                )
             }
         },
         body = {
@@ -553,6 +611,48 @@ private fun Hero(
             model,
             onOpenSettings,
             onOpenLog,
+        )
+        Spacer(Modifier.height(10.dp))
+        LaunchTargetChip(
+            label = stringResource(R.string.launch_options_chip, activeTargetLabel),
+            onClick = onOpenLaunchOptions,
+        )
+    }
+}
+
+@Composable
+private fun LaunchTargetChip(label: String, onClick: () -> Unit) {
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.small
+    Row(
+        modifier =
+        Modifier
+            .clip(shape)
+            .background(colors.surface.copy(alpha = 0.86f))
+            .border(1.dp, colors.hairlineStrong, shape)
+            .focusableClick(shape, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            Icons.Outlined.SwapHoriz,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            label,
+            style = Amphora.type.monoSmall,
+            color = colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null,
+            tint = colors.textFaint,
+            modifier = Modifier.size(16.dp),
         )
     }
 }
@@ -699,7 +799,6 @@ private fun SourcePanel(
     running: Boolean,
     onCheckUpdates: () -> Unit,
     onStartAction: (variantId: String, verify: Boolean) -> Unit,
-    onSelectLaunchTarget: (Int) -> Unit,
     onControlInstall: (ActiveInstall, Int) -> Unit,
     onRetryInstall: (ActiveInstall) -> Unit,
     cloudSyncSupported: Boolean,
@@ -725,27 +824,6 @@ private fun SourcePanel(
             remote?.controllerSupport?.takeIf { it != ControllerSupport.UNKNOWN } ?: record.controllerSupport,
             preferDirectTouch = (remote?.preferDirectTouch == true) || record.preferDirectTouch,
         )
-        if (record.launchTargets.size > 1) {
-            val activeIdx =
-                record.selectedLaunchIndex.takeIf { it in record.launchTargets.indices }
-                    ?: record.launchTargets.indexOfFirst { it.primary }.takeIf { it >= 0 }
-                    ?: 0
-            val chipLabels = remember(record.launchTargets) { formatLaunchTargetLabels(record.launchTargets) }
-            SourceBand(stringResource(R.string.game_source_launch_option)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    chipLabels.forEachIndexed { idx, label ->
-                        Chip(
-                            label = label,
-                            selected = idx == activeIdx,
-                            onClick = { if (!running) onSelectLaunchTarget(idx) },
-                        )
-                    }
-                }
-            }
-        }
         if (activeInstall != null) {
             SourceBand(stringResource(R.string.game_source_updates)) {
                 InstallRow(
@@ -988,24 +1066,6 @@ private fun CloudSyncBand(
     }
 }
 
-private fun formatLaunchTargetLabels(targets: List<StoredLaunchTarget>): List<String> {
-    val rawLabels =
-        targets.map { t ->
-            t.label.trim().ifEmpty { t.exeRelPath.substringAfterLast('/') }
-        }
-    val counts = rawLabels.groupingBy { it }.eachCount()
-    return targets.mapIndexed { idx, t ->
-        val base = rawLabels[idx]
-        if ((counts[base] ?: 0) <= 1) {
-            base
-        } else {
-            val detail =
-                t.args.joinToString(" ").trim().ifEmpty { t.exeRelPath.substringAfterLast('/') }
-            "$base ($detail)"
-        }
-    }
-}
-
 private fun formatBuildSummary(buildToken: String): String? {
     val clean = buildToken.trim()
     if (clean.isEmpty()) return null
@@ -1014,67 +1074,6 @@ private fun formatBuildSummary(buildToken: String): String? {
         if (buildId.isNotEmpty()) return "build $buildId"
     }
     return clean.take(28)
-}
-
-/** Compact 1-row summary of the active runtime profile directly below the hero. */
-@Composable
-private fun ActiveProfileStrip(resolved: ResolvedSettings, onClick: () -> Unit) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.medium
-    val resRaw = resolved.value(SettingsCatalog.RESOLUTION)
-    val resLabel = when (resRaw) {
-        "screen" -> stringResource(R.string.game_profile_res_screen)
-        "custom" -> resolved.value(SettingsCatalog.RESOLUTION_CUSTOM).ifEmpty { "1280x720" }.replace('x', '×')
-        else -> resRaw.replace('x', '×')
-    }
-    val scaleLabel = when (resolved.value(SettingsCatalog.SCALE)) {
-        "stretch" -> stringResource(R.string.game_profile_scale_stretch)
-        "integer" -> stringResource(R.string.game_profile_scale_integer)
-        else -> stringResource(R.string.game_profile_scale_fit)
-    }
-    val fpsRaw = resolved.value("display.frameRate")
-    val fpsLabel = when (fpsRaw) {
-        "screen" -> stringResource(R.string.game_profile_fps_screen)
-        "game" -> stringResource(R.string.game_profile_fps_game)
-        "unlimited" -> stringResource(R.string.game_profile_fps_unlimited)
-        else -> stringResource(R.string.game_profile_fps_cap, fpsRaw)
-    }
-    val d3dLabel = if (resolved.value("d3d.d3d11") == "wined3d") "WineD3D" else "DXVK"
-    val syncLabel = if (resolved.value("wine.sync") == "wineserver") "wineserver" else "fsync"
-    val summary = listOf(resLabel, scaleLabel, fpsLabel, d3dLabel, syncLabel).joinToString(" · ")
-
-    Row(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceSunken)
-            .border(1.dp, colors.hairline, shape)
-            .focusableClick(shape, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            stringResource(R.string.game_profile_label).overlineCase(),
-            style = Amphora.type.overline,
-            color = colors.textFaint,
-            maxLines = 1,
-        )
-        Text(
-            summary,
-            style = Amphora.type.monoSmall,
-            color = colors.text,
-            maxLines = 1,
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-        )
-        Icon(
-            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colors.textFaint,
-            modifier = Modifier.size(16.dp),
-        )
-    }
 }
 
 @Composable
@@ -1225,7 +1224,18 @@ private fun DetailTile(section: DetailSection, selected: Boolean, modifier: Modi
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Row(verticalAlignment = Alignment.CenterVertically, content = section.trailing)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                section.trailing(this)
+                Icon(
+                    if (selected) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = if (selected) colors.accent else colors.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         if (section.summary.isNotEmpty()) {
             Text(
@@ -1239,13 +1249,18 @@ private fun DetailTile(section: DetailSection, selected: Boolean, modifier: Modi
     }
 }
 
-/** Secondary header actions (artwork, rename, shortcut), kept out of the way of the stage's CTA. */
+/** Secondary header actions (artwork, rename, shortcut, hide, and destructive remove at bottom). */
 @Composable
 private fun GameOverflowMenu(
     canPinShortcut: Boolean,
+    hidden: Boolean,
+    uninstall: Boolean,
+    canRemove: Boolean,
     onChangeArtwork: () -> Unit,
     onPinShortcut: () -> Unit,
     onRename: () -> Unit,
+    onToggleHidden: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -1277,50 +1292,50 @@ private fun GameOverflowMenu(
                     icon = Icons.AutoMirrored.Outlined.AddToHomeScreen,
                 )
             }
-        }
-    }
-}
-
-/** Removing or uninstalling the game: folded at the foot of the page, never in the main flow. */
-@Composable
-private fun dangerSection(uninstall: Boolean, enabled: Boolean, onRemove: () -> Unit): DetailSection {
-    val detail = stringResource(if (uninstall) R.string.game_uninstall_detail else R.string.game_remove_detail)
-    val action = stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove)
-    return DetailSection(
-        key = "danger",
-        title = stringResource(R.string.game_section_danger),
-        summary = stringResource(if (uninstall) R.string.game_uninstall_title else R.string.game_remove_title),
-        icon = Icons.Outlined.DeleteOutline,
-        iconTint = Amphora.colors.danger,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = Amphora.colors.textMuted,
-                modifier = Modifier.weight(1f),
+            AmphoraMenuItem(
+                stringResource(if (hidden) R.string.game_action_unhide else R.string.game_action_hide),
+                {
+                    open = false
+                    onToggleHidden()
+                },
+                icon = if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
             )
-            AmphoraButton(
-                action,
-                onRemove,
-                kind = ButtonKind.Danger,
+            AmphoraMenuDivider()
+            AmphoraMenuItem(
+                stringResource(if (uninstall) R.string.btn_uninstall else R.string.btn_remove),
+                {
+                    open = false
+                    onRemove()
+                },
                 icon = Icons.Outlined.DeleteOutline,
-                enabled = enabled,
+                danger = true,
+                enabled = canRemove,
             )
         }
     }
 }
 
+/** Combined diagnostics section: executable fingerprint + reload, and effective launch config + copy. */
 @Composable
-private fun fileSection(game: Game, onRefresh: () -> Unit): DetailSection {
+private fun diagnosticsSection(
+    game: Game,
+    preview: PreviewState,
+    onRefresh: () -> Unit,
+    onCopy: (String) -> Unit,
+): DetailSection {
     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
     return DetailSection(
-        key = "file",
-        title = stringResource(R.string.game_section_executable),
-        summary = "${Formats.bytes(game.exeSize)} · ${game.exeName}",
+        key = "diagnostics",
+        title = stringResource(R.string.game_section_diagnostics),
+        summary = "${game.exeName} · ${Formats.bytes(game.exeSize)}",
         icon = Icons.Outlined.Description,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionLabel(stringResource(R.string.game_section_executable), Modifier.weight(1f))
             AmphoraButton(
                 stringResource(R.string.btn_reload),
                 onRefresh,
@@ -1345,6 +1360,10 @@ private fun fileSection(game: Game, onRefresh: () -> Unit): DetailSection {
             game.detectedAppId?.toString() ?: stringResource(R.string.game_appid_missing),
         )
         KeyValueRow(stringResource(R.string.game_kv_added), date.format(Date(game.addedAt)), mono = false)
+        Spacer(Modifier.height(14.dp))
+        Hairline()
+        Spacer(Modifier.height(14.dp))
+        ConfigSectionContent(game.title, preview, onCopy)
     }
 }
 
@@ -1375,7 +1394,7 @@ private fun prefixSection(
     }
     return DetailSection(
         key = "prefix",
-        title = stringResource(R.string.game_section_prefix),
+        title = stringResource(R.string.game_section_saves_prefix),
         summary = summary,
         icon = Icons.Outlined.Inventory2,
         trailing = {

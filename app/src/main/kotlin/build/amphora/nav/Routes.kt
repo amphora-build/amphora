@@ -18,6 +18,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable object AddGameRoute
 
+@Serializable object HiddenRoute
+
 @Serializable object SettingsRoute
 
 @Serializable object SystemRoute

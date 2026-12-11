@@ -107,12 +107,14 @@ import build.amphora.Message
 import build.amphora.R
 import build.amphora.files.AddGameScreen
 import build.amphora.game.GameScreen
+import build.amphora.library.HiddenGamesScreen
 import build.amphora.library.LibraryScreen
 import build.amphora.logs.LogScreen
 import build.amphora.logs.LogsScreen
 import build.amphora.nav.AddGameRoute
 import build.amphora.nav.GameRoute
 import build.amphora.nav.GameSettingsRoute
+import build.amphora.nav.HiddenRoute
 import build.amphora.nav.LibraryGraph
 import build.amphora.nav.LibraryRoute
 import build.amphora.nav.LicensesRoute
@@ -287,25 +289,32 @@ fun AmphoraAppUi() {
                                     ) {
                                         AppNavHost(nav = nav)
                                     }
-                                    // Toasts sit in the bottom-right corner, as on a console, clear of the
-                                    // centered content they would otherwise cover.
-                                    messages(
+                                    // Toasts sit in the bottom-right corner aligned to the screen's content
+                                    // gutter, clear of centered content and flush with page controls.
+                                    Box(
                                         Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(end = 24.dp)
-                                            .then(
-                                                if (showHints) {
-                                                    Modifier
-                                                } else {
-                                                    Modifier.windowInsetsPadding(
-                                                        WindowInsets.safeDrawing
-                                                            .union(WindowInsets.mandatorySystemGestures)
-                                                            .only(WindowInsetsSides.Bottom),
-                                                    )
-                                                },
-                                            )
-                                            .padding(bottom = 24.dp),
-                                    )
+                                            .align(Alignment.BottomCenter)
+                                            .widthIn(max = ContentMaxWidth)
+                                            .fillMaxWidth(),
+                                    ) {
+                                        messages(
+                                            Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(end = 12.dp)
+                                                .then(
+                                                    if (showHints) {
+                                                        Modifier
+                                                    } else {
+                                                        Modifier.windowInsetsPadding(
+                                                            WindowInsets.safeDrawing
+                                                                .union(WindowInsets.mandatorySystemGestures)
+                                                                .only(WindowInsetsSides.Bottom),
+                                                        )
+                                                    },
+                                                )
+                                                .padding(bottom = 20.dp),
+                                        )
+                                    }
                                 }
                                 ControllerHints(
                                     visible = showHints,
@@ -391,6 +400,7 @@ private fun AppNavHost(nav: NavHostController) {
                     onOpenStore = { nav.openTab(Tab.Store) },
                     onOpenLog = { nav.navigate(LogRoute(it)) },
                     onOpenGameSettings = { nav.navigate(GameSettingsRoute(it)) },
+                    onOpenHidden = { nav.navigate(HiddenRoute) },
                 )
             }
             composable<GameRoute> { entry ->
@@ -435,7 +445,7 @@ private fun AppNavHost(nav: NavHostController) {
                 SystemScreen(
                     onOpenGameDefaults = { nav.navigate(SettingsRoute) },
                     onOpenLogs = { nav.navigate(LogsRoute) },
-                    onOpenSources = { nav.openTab(Tab.Store) },
+                    onOpenHidden = { nav.navigate(HiddenRoute) },
                     onOpenLicenses = { nav.navigate(LicensesRoute) },
                 )
             }
@@ -446,6 +456,12 @@ private fun AppNavHost(nav: NavHostController) {
             composable<LogsRoute> {
                 LogsScreen(onBack = nav::popBackStack, onOpen = { nav.navigate(LogRoute(it)) })
             }
+        }
+        composable<HiddenRoute> {
+            HiddenGamesScreen(
+                onBack = nav::popBackStack,
+                onOpenGame = { nav.navigate(GameRoute(it)) },
+            )
         }
         composable<LogRoute> { entry ->
             LogScreen(id = entry.toRoute<LogRoute>().id, onBack = nav::popBackStack)
@@ -728,10 +744,10 @@ private fun MessageBar(text: String, tone: Message.Tone, actionLabel: String? = 
         Modifier
             .padding(horizontal = 16.dp)
             .widthIn(max = 580.dp)
-            .shadow(18.dp, MaterialTheme.shapes.medium, ambientColor = Color.Black, spotColor = Color.Black)
+            .shadow(24.dp, MaterialTheme.shapes.medium, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(MaterialTheme.shapes.medium)
             .background(colors.surfaceRaised)
-            .border(1.dp, colors.hairlineStrong, MaterialTheme.shapes.medium)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), MaterialTheme.shapes.medium)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

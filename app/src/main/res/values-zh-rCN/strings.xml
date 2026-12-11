@@ -63,7 +63,7 @@
     <string name="library_spec_display">画面</string>
     <string name="library_spec_graphics">图形</string>
     <string name="library_spec_sync">同步</string>
-    <string name="library_spec_prefix">前缀</string>
+    <string name="library_spec_prefix">容器</string>
     <string name="library_sort_recent">最近</string>
     <string name="library_sort_name">名称</string>
     <string name="library_sort_playtime">时长</string>
@@ -81,11 +81,7 @@
     <string name="library_utilities_toggle_collapse">收起工具</string>
     <string name="library_readiness_storage_title">存储访问权限</string>
     <string name="library_readiness_storage_detail">用于浏览游戏目录并将其挂载为 D: 盘</string>
-    <string name="library_readiness_notif_title">会话通知</string>
-    <string name="library_readiness_notif_detail">切换应用时在通知栏显示运行中的会话</string>
-    <string name="library_readiness_optional">可选</string>
     <string name="library_readiness_allow">允许</string>
-    <string name="library_readiness_dismiss">忽略</string>
     <string name="library_unsupported_title">当前设备暂不支持 3D 游戏</string>
     <string name="library_unsupported_detail">Amphora 目前仅内置高通 Adreno（Turnip）图形驱动，此 GPU 无法初始化 3D 游戏渲染。</string>
     <string name="library_tools_ready">不用添加，直接运行</string>
@@ -181,7 +177,6 @@
     <plurals name="game_btn_settings_count">
         <item quantity="other">设置 · %1$d 项覆盖</item>
     </plurals>
-    <string name="game_profile_label">当前配置</string>
     <string name="game_profile_res_screen">屏幕比例</string>
     <string name="game_profile_scale_fit">等比</string>
     <string name="game_profile_scale_stretch">拉伸</string>
@@ -212,7 +207,6 @@
     <string name="game_kv_size">大小</string>
     <string name="game_appid_missing">没找到 steam_appid.txt</string>
     <string name="game_kv_added">加入于</string>
-    <string name="game_section_prefix">前缀</string>
     <string name="pill_rebuild">需重建</string>
     <string name="pill_ready">就绪</string>
     <string name="pill_not_created">未创建</string>
@@ -230,12 +224,10 @@
     <string name="kv_created">建于</string>
     <string name="btn_rebuild_prefix">重建前缀</string>
     <string name="btn_delete_prefix_saves">删除前缀和存档</string>
-    <string name="game_remove_title">从游戏库移除</string>
-    <string name="game_remove_detail">删除条目、游戏时间、设置，还有它的前缀和 C:\\users 里的存档。游戏目录里的文件不动。</string>
     <string name="game_rename_title">重命名</string>
     <string name="game_rename_blank">名字不能为空</string>
     <string name="game_remove_dialog_title">移除「%1$s」？</string>
-    <string name="game_remove_dialog_body">游戏时间、设置、前缀和 C:\\users 里的存档会删除，不能恢复。下方游戏目录里的文件不动，随时可以再加回来。</string>
+    <string name="game_remove_dialog_body">游戏时间、设置、容器和 C:\\users 里的存档会删除，不能恢复。下方游戏目录里的文件不动，随时可以再加回来。</string>
     <string name="prefix_reset_dialog_title">重建前缀？</string>
     <string name="prefix_reset_dialog_body">注册表和 C: 盘里装过、改过的东西回到初始状态；C:\\users 里的存档保留，游戏目录（D:）不受影响。下次启动时从模板重建，只要一两秒。</string>
     <string name="prefix_delete_dialog_title">删除前缀和存档？</string>
@@ -494,9 +486,7 @@
     <string name="system_mono_remove_body">删除 %1$s，并移除所有前缀里的链接。重新安装之前，.NET Framework 程序无法启动。</string>
 
     <!-- 游戏来源（插件，17-PLUGIN-ARCHITECTURE） -->
-    <string name="plugins_title">游戏来源</string>
     <string name="plugins_subtitle">每个商店都是一个插件应用，带来自己的目录和下载。登录在插件里完成，Amphora 接触不到你的账号。</string>
-    <string name="plugins_section_installs">安装任务</string>
     <string name="plugins_empty_title">没有安装插件</string>
     <string name="plugins_empty_detail">先安装游戏来源插件 APK，再点刷新。插件在这里启用之前一直是停用的。</string>
     <string name="plugins_security_note">只启用你信任其开发者的插件：它们装的游戏以 Amphora 的权限运行。插件的签名证书一旦变化就会停用，需要你重新确认。</string>
@@ -504,9 +494,6 @@
     <string name="kv_homepage">主页</string>
     <plurals name="plugins_games_installed">
         <item quantity="other">已安装 %1$d 个游戏</item>
-    </plurals>
-    <plurals name="plugins_enabled_count">
-        <item quantity="other">已启用 %1$d 个</item>
     </plurals>
     <string name="pill_enabled">已启用</string>
     <string name="pill_available">可启用</string>
@@ -590,15 +577,12 @@
     <string name="catalog_status_update">有可用更新</string>
     <string name="catalog_status_current">已是最新版</string>
     <string name="btn_update">更新</string>
-    <string name="game_uninstall_title">卸载</string>
-    <string name="game_uninstall_detail">由游戏来源安装：删除游戏文件、条目、游戏时间、设置，还有它的前缀和 C:\\users 里的存档。</string>
     <string name="game_uninstall_dialog_title">卸载「%1$s」？</string>
-    <string name="game_uninstall_dialog_body">下方游戏目录里的所有文件都会删除，游戏时间、设置、前缀和 C:\\users 里的存档也一起删除。游戏来源可以重新安装。</string>
+    <string name="game_uninstall_dialog_body">下方游戏目录里的所有文件都会删除，游戏时间、设置、容器和 C:\\users 里的存档也一起删除。游戏来源可以重新安装。</string>
     <string name="msg_game_uninstalled">已卸载「%1$s」</string>
     <string name="game_source_title">来源与更新</string>
     <string name="game_source_branch">分支</string>
     <string name="game_source_build">版本</string>
-    <string name="game_source_launch_option">启动项</string>
     <string name="compat_tier_verified">ARM64 认证</string>
     <string name="compat_tier_playable">ARM64 可玩</string>
     <string name="compat_tier_unsupported">ARM64 不支持</string>
@@ -634,7 +618,7 @@
     <string name="btn_import_saves">导入存档</string>
     <string name="backup_import_dialog_title">导入存档与设置？</string>
     <string name="backup_import_dialog_body">这会替换「%1$s」当前的 C:\\users 存档，并恢复压缩包里记录的按游戏设置。</string>
-    <string name="game_remove_saves_hint">提示：该游戏的 C:\\users 下当前有 %1$s 存档；如需保留，请先取消并在「前缀」里点击「导出存档」。</string>
+    <string name="game_remove_saves_hint">提示：该游戏的 C:\\users 下当前有 %1$s 存档；如需保留，请先取消并在「存档与容器」里点击「导出存档」。</string>
     <string name="msg_backup_busy_session">请先结束运行中的会话，再导出或导入存档</string>
     <string name="msg_backup_exported">已导出 %1$d 个存档文件与 %2$d 项设置</string>
     <string name="msg_backup_export_failed">导出失败：%1$s</string>
@@ -702,7 +686,6 @@
     <string name="msg_cloud_unsupported">该游戏暂不支持云存档</string>
     <string name="game_source_updates">更新</string>
     <string name="game_warnings_title">启动前请留意</string>
-    <string name="game_section_danger">危险操作</string>
     <string name="game_more_actions">更多操作</string>
     <string name="pill_syncing">同步中</string>
     <string name="pill_pending">待上传</string>
@@ -714,7 +697,6 @@
     <string name="plugins_details_show">详情</string>
     <string name="btn_reinstall">重新安装</string>
     <string name="system_section_general">通用</string>
-    <string name="system_sources_none">还没有启用的来源</string>
     <string name="system_runtime_details">组件与版本</string>
     <string name="system_device_details">硬件详情</string>
     <string name="system_about_details">包名与数据目录</string>
@@ -754,19 +736,6 @@
     <string name="hint_search">搜索</string>
     <string name="hint_quick">快捷操作</string>
     <string name="quick_title">快捷操作</string>
-    <string name="quick_section_tuning">本游戏</string>
-    <plurals name="quick_overrides">
-        <item quantity="other">已修改 %1$d 项</item>
-    </plurals>
-    <string name="quick_fps">帧率</string>
-    <string name="quick_resolution">分辨率</string>
-    <string name="quick_touch">触控</string>
-    <string name="quick_all_settings">全部游戏设置</string>
-    <string name="quick_all_settings_detail">画面、Direct3D、输入、Wine 等</string>
-    <string name="quick_cloud_sync">同步云存档</string>
-    <string name="quick_cloud_sync_detail">开玩前先拉取最新存档</string>
-    <string name="quick_cloud_syncing">同步中…</string>
-    <string name="quick_applies_next">修改会在下次启动游戏时生效。</string>
     <string name="library_more_actions">%1$s 的更多操作</string>
     <string name="catalog_featured">精选</string>
     <string name="store_showcase_installed">最近安装</string>
@@ -792,4 +761,63 @@
     <string name="artwork_msg_updated">封面已更新</string>
     <string name="artwork_msg_failed">图片加载失败</string>
     <string name="artwork_msg_reset">已恢复默认封面</string>
+
+    <!-- P0: 启动方式、换主程序、隐藏与收口 UX -->
+    <string name="launch_options_title">启动方式</string>
+    <string name="launch_options_chip">主程序 · %1$s</string>
+    <string name="launch_options_primary_section">主程序</string>
+    <string name="launch_options_primary_desc">每次点击「开始游戏」时运行。</string>
+    <string name="launch_options_oneshot_section">仅运行一次</string>
+    <string name="launch_options_oneshot_desc">共用同一个 Wine 容器与存档，不改默认主程序。</string>
+    <string name="launch_options_current_tag">当前</string>
+    <string name="launch_options_role_utility">工具 / 设置</string>
+    <string name="launch_options_lang_chs">简中</string>
+    <string name="launch_options_lang_cht">繁中</string>
+    <string name="launch_options_btn_run">运行</string>
+    <string name="launch_options_btn_set_primary">设为主程序</string>
+    <string name="launch_options_browse_folder">浏览游戏文件夹中的其他文件…</string>
+    <string name="launch_options_browse_title">浏览游戏文件夹</string>
+    <string name="launch_options_browse_up">上一级目录</string>
+    <string name="launch_options_browse_empty">当前目录没有可执行文件或子文件夹</string>
+    <string name="launch_options_scanning">正在扫描游戏目录…</string>
+    <string name="launch_options_preserve_note">切换主程序会保留封面、存档、容器、设置与游玩时长；内置修正会按新程序自动重新匹配。</string>
+    <string name="launch_options_msg_switched">主程序已改为 %1$s</string>
+    <string name="launch_options_msg_switch_failed">更换主程序失败：%1$s</string>
+    <string name="launch_options_msg_target_switched">启动选项已切换为 %1$s</string>
+    <string name="session_btn_switch_exe">换个主程序</string>
+    <plurals name="session_hint_wrong_exe">
+        <item quantity="other">游戏很快退出，可能选错了主程序——该目录里还有 %1$d 个其他程序可尝试。</item>
+    </plurals>
+    <string name="game_section_saves_prefix">存档与容器</string>
+    <string name="game_section_diagnostics">诊断</string>
+    <string name="game_action_hide">隐藏</string>
+    <string name="game_action_unhide">取消隐藏</string>
+    <string name="game_action_hide_detail">从游戏库隐藏，不删除文件与存档</string>
+    <string name="game_action_unhide_detail">重新显示在首页游戏库中</string>
+    <string name="game_btn_hide_instead">改为隐藏</string>
+    <string name="msg_game_hidden">已隐藏「%1$s」</string>
+    <string name="msg_game_unhidden">已恢复「%1$s」到游戏库</string>
+    <string name="msg_hidden_restored_all">已恢复全部隐藏游戏</string>
+    <string name="quick_row_settings">游戏设置</string>
+    <string name="quick_row_launch">启动方式</string>
+    <string name="library_tag_hidden">已隐藏</string>
+    <plurals name="library_footer_hidden">
+        <item quantity="other">已隐藏 %1$d 个游戏</item>
+    </plurals>
+    <string name="hidden_title">已隐藏</string>
+    <string name="hidden_subtitle">隐藏不会删除任何文件或存档，恢复后即可回到原位。</string>
+    <string name="hidden_btn_restore">恢复</string>
+    <string name="hidden_btn_restore_all">全部恢复</string>
+    <string name="hidden_empty_title">没有已隐藏的项目</string>
+    <string name="hidden_empty_detail">在首页或详情页隐藏的游戏会收在这里，随时可以恢复。</string>
+    <string name="hidden_meta_local">本机游戏</string>
+    <string name="system_section_library">游戏库</string>
+    <string name="system_hidden_title">已隐藏项目</string>
+    <string name="system_hidden_none">暂无已隐藏项目</string>
+    <plurals name="system_hidden_count">
+        <item quantity="other">已隐藏 %1$d 个游戏</item>
+    </plurals>
+    <string name="system_notifications_title">下载进度通知</string>
+    <string name="system_notifications_granted">已允许</string>
+    <string name="system_notifications_denied">未允许，后台下载不会显示通知</string>
 </resources>

@@ -86,11 +86,7 @@
     <string name="library_utilities_toggle_collapse">Hide utilities</string>
     <string name="library_readiness_storage_title">Storage access</string>
     <string name="library_readiness_storage_detail">Needed to browse and mount game folders as drive D:</string>
-    <string name="library_readiness_notif_title">Session notifications</string>
-    <string name="library_readiness_notif_detail">Keep active session status visible while switching apps</string>
-    <string name="library_readiness_optional">Optional</string>
     <string name="library_readiness_allow">Allow</string>
-    <string name="library_readiness_dismiss">Dismiss</string>
     <string name="library_unsupported_title">Device not supported for 3D games</string>
     <string name="library_unsupported_detail">Amphora currently only ships Qualcomm Adreno (Turnip) graphics drivers. 3D games will fail to initialize on this GPU.</string>
     <string name="library_tools_ready">Ready to launch directly</string>
@@ -192,7 +188,6 @@
         <item quantity="one">Settings · %1$d override</item>
         <item quantity="other">Settings · %1$d overrides</item>
     </plurals>
-    <string name="game_profile_label">Active Profile</string>
     <string name="game_profile_res_screen">Screen</string>
     <string name="game_profile_scale_fit">Fit</string>
     <string name="game_profile_scale_stretch">Stretch</string>
@@ -225,7 +220,6 @@
     <string name="game_kv_appid" translatable="false">Steam AppID</string>
     <string name="game_appid_missing">No steam_appid.txt found</string>
     <string name="game_kv_added">Added</string>
-    <string name="game_section_prefix">Prefix</string>
     <string name="pill_rebuild">Rebuild</string>
     <string name="pill_ready">Ready</string>
     <string name="pill_not_created">Not created</string>
@@ -243,8 +237,6 @@
     <string name="kv_created">Created</string>
     <string name="btn_rebuild_prefix">Rebuild Prefix</string>
     <string name="btn_delete_prefix_saves">Delete Prefix &amp; Saves</string>
-    <string name="game_remove_title">Remove from Library</string>
-    <string name="game_remove_detail">Deletes the entry, playtime, settings, prefix, and C:\\users saves. Your game folder stays untouched.</string>
     <string name="game_rename_title">Rename</string>
     <string name="game_rename_blank">Name cannot be empty</string>
     <string name="game_remove_dialog_title">Remove \"%1$s\"?</string>
@@ -523,9 +515,7 @@
     <string name="system_mono_remove_body">Deletes %1$s and its links from every prefix. .NET Framework programs will not start until it is installed again.</string>
 
     <!-- Game sources (plugins, 17-PLUGIN-ARCHITECTURE) -->
-    <string name="plugins_title">Game Sources</string>
     <string name="plugins_subtitle">Each store is a plugin app that brings its catalog and downloads. Sign-in happens inside the plugin; Amphora never sees your account.</string>
-    <string name="plugins_section_installs">Installs</string>
     <string name="plugins_empty_title">No plugins installed</string>
     <string name="plugins_empty_detail">Install a game source plugin APK, then tap Refresh. Plugins stay disabled until you enable them here.</string>
     <string name="plugins_security_note">Only enable plugins whose developer you trust: the games they install run with Amphora\'s permissions. A plugin whose signing certificate changes is disabled until you confirm it again.</string>
@@ -534,10 +524,6 @@
     <plurals name="plugins_games_installed">
         <item quantity="one">%1$d game installed</item>
         <item quantity="other">%1$d games installed</item>
-    </plurals>
-    <plurals name="plugins_enabled_count">
-        <item quantity="one">%1$d enabled</item>
-        <item quantity="other">%1$d enabled</item>
     </plurals>
     <string name="pill_enabled">Enabled</string>
     <string name="pill_available">Available</string>
@@ -623,15 +609,12 @@
     <string name="catalog_status_update">Update available</string>
     <string name="catalog_status_current">Up to date</string>
     <string name="btn_update">Update</string>
-    <string name="game_uninstall_title">Uninstall</string>
-    <string name="game_uninstall_detail">Installed from a game source: deletes the game files, the entry, playtime, settings, prefix, and C:\\users saves.</string>
     <string name="game_uninstall_dialog_title">Uninstall \"%1$s\"?</string>
     <string name="game_uninstall_dialog_body">Everything in the game folder below is deleted, with playtime, settings, prefix, and C:\\users saves. The game source can install it again.</string>
     <string name="msg_game_uninstalled">Uninstalled \"%1$s\"</string>
     <string name="game_source_title">Source &amp; Updates</string>
     <string name="game_source_branch">Branch</string>
     <string name="game_source_build">Build</string>
-    <string name="game_source_launch_option">Launch Option</string>
     <string name="compat_tier_verified">ARM64 Verified</string>
     <string name="compat_tier_playable">ARM64 Playable</string>
     <string name="compat_tier_unsupported">ARM64 Unsupported</string>
@@ -667,7 +650,7 @@
     <string name="btn_import_saves">Import Saves</string>
     <string name="backup_import_dialog_title">Import saves &amp; settings?</string>
     <string name="backup_import_dialog_body">This replaces the current C:\\users saves for \"%1$s\" and applies the per-game settings stored in the archive.</string>
-    <string name="game_remove_saves_hint">Tip: this game currently has %1$s of saves in C:\\users. Cancel and use \"Export Saves\" under Prefix if you want to keep them.</string>
+    <string name="game_remove_saves_hint">Tip: this game currently has %1$s of saves in C:\\users. Cancel and use \"Export Saves\" under Saves &amp; prefix if you want to keep them.</string>
     <string name="msg_backup_busy_session">End the running session before exporting or importing saves</string>
     <string name="msg_backup_exported">Exported backup (files: %1$d, settings: %2$d)</string>
     <string name="msg_backup_export_failed">Export failed: %1$s</string>
@@ -739,7 +722,6 @@
     <string name="msg_cloud_unsupported">Cloud saves are not available for this game</string>
     <string name="game_source_updates">Updates</string>
     <string name="game_warnings_title">Check before you launch</string>
-    <string name="game_section_danger">Danger Zone</string>
     <string name="game_more_actions">More actions</string>
     <string name="pill_syncing">Syncing</string>
     <string name="pill_pending">Pending</string>
@@ -751,7 +733,6 @@
     <string name="plugins_details_show">Details</string>
     <string name="btn_reinstall">Reinstall</string>
     <string name="system_section_general">General</string>
-    <string name="system_sources_none">No sources enabled yet</string>
     <string name="system_runtime_details">Components &amp; versions</string>
     <string name="system_device_details">Hardware details</string>
     <string name="system_about_details">Package &amp; data</string>
@@ -793,20 +774,6 @@
     <string name="hint_search">Search</string>
     <string name="hint_quick">Quick actions</string>
     <string name="quick_title">Quick actions</string>
-    <string name="quick_section_tuning">This game</string>
-    <plurals name="quick_overrides">
-        <item quantity="one">%1$d changed</item>
-        <item quantity="other">%1$d changed</item>
-    </plurals>
-    <string name="quick_fps">Frame rate</string>
-    <string name="quick_resolution">Resolution</string>
-    <string name="quick_touch">Touch</string>
-    <string name="quick_all_settings">All game settings</string>
-    <string name="quick_all_settings_detail">Graphics, Direct3D, input, Wine and more</string>
-    <string name="quick_cloud_sync">Sync cloud saves</string>
-    <string name="quick_cloud_sync_detail">Pull the newest saves before you play</string>
-    <string name="quick_cloud_syncing">Syncing…</string>
-    <string name="quick_applies_next">Changes apply the next time the game starts.</string>
     <string name="library_more_actions">More actions for %1$s</string>
     <string name="catalog_featured">Featured</string>
     <string name="store_showcase_installed">Recently installed</string>
@@ -832,4 +799,66 @@
     <string name="artwork_msg_updated">Artwork updated</string>
     <string name="artwork_msg_failed">Could not load artwork image</string>
     <string name="artwork_msg_reset">Artwork reset to default</string>
+
+    <!-- P0: Launch options, executable switching, visibility, and consolidated UX -->
+    <string name="launch_options_title">Launch options</string>
+    <string name="launch_options_chip">Executable · %1$s</string>
+    <string name="launch_options_primary_section">Primary executable</string>
+    <string name="launch_options_primary_desc">Runs whenever you tap Play.</string>
+    <string name="launch_options_oneshot_section">Run once</string>
+    <string name="launch_options_oneshot_desc">Uses the same Wine prefix without changing the primary executable.</string>
+    <string name="launch_options_current_tag">Current</string>
+    <string name="launch_options_role_utility">Utility</string>
+    <string name="launch_options_lang_chs">CHS</string>
+    <string name="launch_options_lang_cht">CHT</string>
+    <string name="launch_options_btn_run">Run</string>
+    <string name="launch_options_btn_set_primary">Set primary</string>
+    <string name="launch_options_browse_folder">Browse other files in folder…</string>
+    <string name="launch_options_browse_title">Browse folder</string>
+    <string name="launch_options_browse_up">Parent folder</string>
+    <string name="launch_options_browse_empty">No executables or subfolders here</string>
+    <string name="launch_options_scanning">Scanning game folder…</string>
+    <string name="launch_options_preserve_note">Changing the primary executable keeps your artwork, saves, Wine prefix, settings and playtime; built-in fixes rematch automatically.</string>
+    <string name="launch_options_msg_switched">Primary executable set to %1$s</string>
+    <string name="launch_options_msg_switch_failed">Could not change executable: %1$s</string>
+    <string name="launch_options_msg_target_switched">Launch option set to %1$s</string>
+    <string name="session_btn_switch_exe">Switch executable</string>
+    <plurals name="session_hint_wrong_exe">
+        <item quantity="one">Exited quickly — this folder has %1$d other executable you can try.</item>
+        <item quantity="other">Exited quickly — this folder has %1$d other executables you can try.</item>
+    </plurals>
+    <string name="game_section_saves_prefix">Saves &amp; prefix</string>
+    <string name="game_section_diagnostics">Diagnostics</string>
+    <string name="game_action_hide">Hide</string>
+    <string name="game_action_unhide">Unhide</string>
+    <string name="game_action_hide_detail">Hide from library without deleting files or saves</string>
+    <string name="game_action_unhide_detail">Show this game in the library again</string>
+    <string name="game_btn_hide_instead">Hide instead</string>
+    <string name="msg_game_hidden">Hid \"%1$s\"</string>
+    <string name="msg_game_unhidden">Restored \"%1$s\" to library</string>
+    <string name="msg_hidden_restored_all">Restored all hidden games</string>
+    <string name="quick_row_settings">Game settings</string>
+    <string name="quick_row_launch">Launch options</string>
+    <string name="library_tag_hidden">Hidden</string>
+    <plurals name="library_footer_hidden">
+        <item quantity="one">%1$d hidden game</item>
+        <item quantity="other">%1$d hidden games</item>
+    </plurals>
+    <string name="hidden_title">Hidden</string>
+    <string name="hidden_subtitle">Hiding never deletes saves or files. Restore items to bring them back.</string>
+    <string name="hidden_btn_restore">Restore</string>
+    <string name="hidden_btn_restore_all">Restore all</string>
+    <string name="hidden_empty_title">Nothing hidden</string>
+    <string name="hidden_empty_detail">Games you hide from the library appear here so you can restore them anytime.</string>
+    <string name="hidden_meta_local">Local game</string>
+    <string name="system_section_library">Library</string>
+    <string name="system_hidden_title">Hidden items</string>
+    <string name="system_hidden_none">None hidden</string>
+    <plurals name="system_hidden_count">
+        <item quantity="one">%1$d hidden game</item>
+        <item quantity="other">%1$d hidden games</item>
+    </plurals>
+    <string name="system_notifications_title">Download notifications</string>
+    <string name="system_notifications_granted">Allowed</string>
+    <string name="system_notifications_denied">Not allowed — background downloads stay silent</string>
 </resources>

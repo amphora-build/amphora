@@ -1,12 +1,5 @@
 package build.amphora.library
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,20 +9,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -56,14 +46,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
-import build.amphora.plugin.host.TrustStatus
+import build.amphora.game.LaunchOptionsSheet
 import build.amphora.plugins.DownloadsSideSheet
 import build.amphora.plugins.DownloadsSummaryBar
 import build.amphora.plugins.controlInstall
@@ -95,7 +84,6 @@ import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.Segmented
 import build.amphora.ui.components.Tone
-import build.amphora.ui.components.defaultCoverPalette
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
@@ -121,6 +109,7 @@ fun LibraryScreen(
     onOpenStore: () -> Unit,
     onOpenLog: (String) -> Unit,
     onOpenGameSettings: (String) -> Unit,
+    onOpenHidden: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
     val model = viewModel { LibraryViewModel(graph) }
@@ -129,7 +118,6 @@ fun LibraryScreen(
     val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
     val managedGames by graph.plugins.managedGames.collectAsStateWithLifecycle()
     val activeInstalls by graph.plugins.installs.collectAsStateWithLifecycle()
-    val enabledPlugins = remember(plugins) { plugins.filter { it.trust == TrustStatus.Enabled } }
     val pluginNames = remember(plugins) { plugins.associate { it.pluginId to it.displayName.ifBlank { it.pluginId } } }
     // Only plugin-installed games carry a source: a "Local" badge on every other card is noise.
     val sourceOf: (String) -> GameSource? = remember(managedGames, pluginNames) {
@@ -145,34 +133,26 @@ fun LibraryScreen(
     val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
-    var hasNotifications by remember { mutableStateOf(hasNotificationPermission(context)) }
-    var notifDismissed by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
     var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var quick by remember { mutableStateOf<QuickTarget?>(null) }
+    var launchOptionsGame by remember { mutableStateOf<Game?>(null) }
     val openQuick: (Game) -> Unit = { game ->
         val source = sourceOf(game.id)
         quick = QuickTarget(game, source?.label, source?.cover)
     }
 
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasNotifications = granted || hasNotificationPermission(context)
-    }
-    val requestNotifications = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
     LifecycleResumeEffect(model, context) {
         model.refresh()
         hasStorageAccess = StorageAccess.granted()
-        hasNotifications = hasNotificationPermission(context)
         onPauseOrDispose {}
     }
     val gate = rememberLaunchGate()
-    val games = ui.games
-    val showNotifPrompt = !hasNotifications && !notifDismissed
+    val allGames = ui.games
+    val games = ui.visibleGames
+    val hasLocalGames = remember(allGames, managedGames) {
+        allGames.orEmpty().any { !managedGames.containsKey(it.id) }
+    }
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     // Scrolling the grid ends a search edit, so no caret keeps blinking over the results.
@@ -231,6 +211,8 @@ fun LibraryScreen(
             header = {
                 LibraryHeader(
                     games = games,
+                    totalCount = allGames?.size ?: 0,
+                    hiddenCount = ui.hiddenCount,
                     query = ui.query,
                     onQuery = model::setQuery,
                     onAddGame = onAddGame,
@@ -243,7 +225,7 @@ fun LibraryScreen(
                         installs = activeInstalls,
                         titleOf = { install ->
                             install.title
-                                ?: games.orEmpty().firstOrNull { it.id == install.gameId }?.title
+                                ?: allGames.orEmpty().firstOrNull { it.id == install.gameId }?.title
                                 ?: install.sourceGameId
                         },
                         onOpenSheet = { downloadsSheetOpen = true },
@@ -280,7 +262,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (!hasStorageAccess) {
+            if (!hasStorageAccess && hasLocalGames) {
                 item(key = "storage", contentType = "callout") {
                     Callout(
                         title = stringResource(R.string.library_readiness_storage_title),
@@ -300,10 +282,16 @@ fun LibraryScreen(
                 }
             }
             when (val session = ui.session) {
-                is SessionState.Live ->
-                    item(key = "session", contentType = "session") {
-                        LiveSessionBanner(session.session, model::resume, model::end, Modifier.animateItem())
+                is SessionState.Live -> {
+                    // Only show the standalone live banner for Wine tools or when the running game
+                    // isn't already represented by the Spotlight (e.g. searching or hidden game).
+                    val shownInSpotlight = hero != null && session.session.gameId == hero.id
+                    if (!shownInSpotlight) {
+                        item(key = "session", contentType = "session") {
+                            LiveSessionBanner(session.session, model::resume, model::end, Modifier.animateItem())
+                        }
                     }
+                }
                 is SessionState.Launching ->
                     if (session.step.slow) {
                         item(key = "session", contentType = "session") {
@@ -319,6 +307,7 @@ fun LibraryScreen(
                                 { model.dismissEnded(ended.id) },
                                 Modifier.animateItem(),
                                 mono = MonoOffer(mono, model.monoSize, model::installMono),
+                                onSwitchExecutable = { game -> launchOptionsGame = game },
                             )
                         }
                     }
@@ -326,23 +315,6 @@ fun LibraryScreen(
 
             when {
                 games == null -> Unit
-                games.isEmpty() -> {
-                    item(key = "games-header", contentType = "section") {
-                        SectionHeader(stringResource(R.string.library_section_games), Modifier.padding(top = 4.dp))
-                    }
-                    item(key = "games-empty", contentType = "empty") {
-                        Panel(Modifier.fillMaxWidth()) {
-                            EmptyState(
-                                icon = Icons.Outlined.SportsEsports,
-                                title = stringResource(R.string.library_empty_title),
-                                detail = stringResource(R.string.library_empty_detail),
-                                action = {
-                                    EmptyLibraryActions(onOpenStore = onOpenStore, onAddGame = onAddGame)
-                                },
-                            )
-                        }
-                    }
-                }
                 ui.searching -> {
                     val matches = ui.matches
                     item(key = "results-header", contentType = "section") {
@@ -371,13 +343,31 @@ fun LibraryScreen(
                         gameGrid(matches, layout, ui.liveGameId, sourceOf, onOpenGame, openQuick)
                     }
                 }
+                games.isEmpty() -> {
+                    item(key = "games-header", contentType = "section") {
+                        SectionHeader(stringResource(R.string.library_section_games), Modifier.padding(top = 4.dp))
+                    }
+                    item(key = "games-empty", contentType = "empty") {
+                        Panel(Modifier.fillMaxWidth()) {
+                            EmptyState(
+                                icon = Icons.Outlined.SportsEsports,
+                                title = stringResource(R.string.library_empty_title),
+                                detail = stringResource(R.string.library_empty_detail),
+                                action = {
+                                    EmptyLibraryActions(onOpenStore = onOpenStore, onAddGame = onAddGame)
+                                },
+                            )
+                        }
+                    }
+                }
                 else -> {
-                    val spotlight = hero!!
+                    val spotlight = ui.hero ?: games.first()
+                    val spotlightArtwork = if (hero?.id == spotlight.id) heroArtwork ?: GameArtwork() else GameArtwork()
                     item(key = "spotlight", contentType = "hero") {
                         SpotlightBanner(
                             game = spotlight,
                             sourceLabel = sourceOf(spotlight.id)?.label,
-                            artwork = heroArtwork ?: GameArtwork(),
+                            artwork = spotlightArtwork,
                             resolved = ui.heroSettings,
                             running = ui.liveGameId == spotlight.id,
                             canLaunch = ui.canLaunch,
@@ -433,7 +423,21 @@ fun LibraryScreen(
                 }
             }
 
-            if (games != null && games.isEmpty()) {
+            if (ui.hiddenCount > 0 && !ui.searching) {
+                item(key = "hidden-footer", contentType = "footer") {
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        AmphoraButton(
+                            pluralStringResource(R.plurals.library_footer_hidden, ui.hiddenCount, ui.hiddenCount),
+                            onClick = onOpenHidden,
+                            kind = ButtonKind.Ghost,
+                            size = ButtonSize.Compact,
+                            icon = Icons.Outlined.VisibilityOff,
+                        )
+                    }
+                }
+            }
+
+            if (allGames != null && allGames.isEmpty()) {
                 item(key = "try-engine-header", contentType = "section") {
                     SectionHeader(stringResource(R.string.library_section_try_engine), Modifier.padding(top = 8.dp)) {
                         Text(
@@ -454,33 +458,6 @@ fun LibraryScreen(
                     ToolTile(tool, enabled = ui.canLaunch, gate = gate)
                 }
             }
-
-            if (showNotifPrompt) {
-                item(key = "notif", contentType = "callout") {
-                    Callout(
-                        title = stringResource(R.string.library_readiness_notif_title),
-                        overline = stringResource(R.string.library_readiness_optional),
-                        tone = Tone.Info,
-                        icon = Icons.Outlined.NotificationsNone,
-                        detail = stringResource(R.string.library_readiness_notif_detail),
-                        modifier = Modifier.animateItem(),
-                        actions = {
-                            AmphoraButton(
-                                stringResource(R.string.library_readiness_dismiss),
-                                { notifDismissed = true },
-                                kind = ButtonKind.Ghost,
-                                size = ButtonSize.Compact,
-                            )
-                            AmphoraButton(
-                                stringResource(R.string.library_readiness_allow),
-                                requestNotifications,
-                                kind = ButtonKind.Secondary,
-                                size = ButtonSize.Compact,
-                            )
-                        },
-                    )
-                }
-            }
         }
 
         DownloadsSideSheet(
@@ -489,7 +466,7 @@ fun LibraryScreen(
             telemetry = downloadTelemetry,
             titleOf = { install ->
                 install.title
-                    ?: games.orEmpty().firstOrNull { it.id == install.gameId }?.title
+                    ?: allGames.orEmpty().firstOrNull { it.id == install.gameId }?.title
                     ?: install.sourceGameId
             },
             sourceOf = { install -> pluginNames[install.pluginId] ?: install.pluginId },
@@ -506,26 +483,42 @@ fun LibraryScreen(
             onDismiss = { quick = null },
             onPlay = { game -> gate.request(LaunchTarget.Play(game), null) },
             onResume = model::resume,
+            onEnd = model::end,
             onOpen = onOpenGame,
             onOpenSettings = onOpenGameSettings,
+            onOpenLaunchOptions = { game -> launchOptionsGame = game },
+            onToggleHidden = { game -> model.setHidden(game, !game.hidden) },
+        )
+        val liveLaunchGame = launchOptionsGame?.let { target ->
+            allGames.orEmpty().firstOrNull { it.id == target.id } ?: target
+        }
+        LaunchOptionsSheet(
+            visible = launchOptionsGame != null,
+            game = liveLaunchGame,
+            managed = liveLaunchGame?.let { managedGames[it.id] },
+            running = liveLaunchGame?.id != null && liveLaunchGame.id == ui.liveGameId,
+            canLaunch = ui.canLaunch,
+            onDismiss = { launchOptionsGame = null },
         )
     }
 }
 
-private fun hasNotificationPermission(context: Context): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
-
 /**
  * The library's one-band header: title and totals, the title filter (once the library is big
- * enough to need one) and the Add menu. Phones move the filter to a second row.
+ * enough to need one or has hidden games) and the Add button. Phones move the filter to a second row.
  */
 @Composable
-private fun LibraryHeader(games: List<Game>?, query: String, onQuery: (String) -> Unit, onAddGame: () -> Unit) {
+private fun LibraryHeader(
+    games: List<Game>?,
+    totalCount: Int,
+    hiddenCount: Int,
+    query: String,
+    onQuery: (String) -> Unit,
+    onAddGame: () -> Unit,
+) {
     val colors = Amphora.colors
     val compact = Amphora.compact
-    val showSearch = (games?.size ?: 0) >= SEARCH_MIN_GAMES || query.isNotEmpty()
+    val showSearch = totalCount >= SEARCH_MIN_GAMES || hiddenCount > 0 || query.isNotEmpty()
     val totals =
         when {
             games == null -> null
@@ -754,7 +747,7 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
             shape = coverShape,
             bordered = false,
             aspectRatio = HEADER_RATIO,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().alpha(if (game.hidden) 0.50f else 1f),
         )
         if (running) {
             CoverBadge(
@@ -762,6 +755,12 @@ private fun GameCard(game: Game, source: GameSource?, running: Boolean, onOpen: 
                 tone = Tone.Ok,
                 dot = true,
                 pulse = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            )
+        } else if (game.hidden) {
+            CoverBadge(
+                stringResource(R.string.library_tag_hidden),
+                tone = Tone.Neutral,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
             )
         }

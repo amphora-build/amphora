@@ -211,7 +211,11 @@ internal fun SpotlightBackdrop(
         )
         Box(
             Modifier.matchParentSize().background(
-                Brush.verticalGradient(0.0f to colors.canvas.copy(alpha = 0.74f), 0.20f to Color.Transparent),
+                Brush.verticalGradient(
+                    0.0f to colors.canvas.copy(alpha = 0.88f),
+                    0.16f to colors.canvas.copy(alpha = 0.44f),
+                    0.32f to Color.Transparent,
+                ),
             ),
         )
     }
@@ -424,21 +428,9 @@ private fun SpotlightText(
     }
 }
 
-/** The run profile as one line: what the player would otherwise open the game page to learn. */
+/** The run profile as one line: delegated to the single [RunProfile] formatter. */
 @Composable
-private fun spotlightSpec(game: Game, resolved: ResolvedSettings?): String {
-    val graph = LocalAppGraph.current
-    val canTranslate = remember(graph) { Component.Fex in graph.sdk.recipe.components }
-    val arch = if (!game.arch.native && canTranslate) "${game.arch.label} · FEX" else game.arch.label
-    if (resolved == null) return arch
-    val res = when (val raw = resolved.value(SettingsCatalog.RESOLUTION)) {
-        "screen" -> stringResource(R.string.game_profile_res_screen)
-        "custom" -> resolved.value(SettingsCatalog.RESOLUTION_CUSTOM).ifEmpty { "1280x720" }.replace('x', '×')
-        else -> raw.replace('x', '×')
-    }
-    val gfx = if (resolved.value("d3d.d3d11") == "wined3d") "WineD3D" else "DXVK"
-    return listOf(res, gfx, arch).joinToString(" · ")
-}
+private fun spotlightSpec(game: Game, resolved: ResolvedSettings?): String = RunProfile.spotlightLine(game, resolved)
 
 @Composable
 internal fun formatSpotlightPlaytime(seconds: Long): String {

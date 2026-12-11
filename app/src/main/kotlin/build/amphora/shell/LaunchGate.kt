@@ -20,6 +20,7 @@ import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.anchorKey
 import build.amphora.sdk.engine.Component
+import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.ui.theme.Amphora
 
@@ -36,17 +37,22 @@ class LaunchGate internal constructor(
     internal var pending: Pending? by mutableStateOf(null)
         private set
 
-    fun request(target: LaunchTarget, origin: Rect? = null, accentMorph: Boolean = true) {
+    fun request(
+        target: LaunchTarget,
+        origin: Rect? = null,
+        accentMorph: Boolean = true,
+        extras: LaunchExtras? = null,
+    ) {
         val missing = launcher.missingComponent(target)
         if (missing == null) {
-            launcher.launch(target, origin, accentMorph, floodColor, hostContext)
+            launcher.launch(target, origin, accentMorph, floodColor, hostContext, extras)
         } else {
-            pending = Pending(target, missing, origin, accentMorph)
+            pending = Pending(target, missing, origin, accentMorph, extras)
         }
     }
 
     internal fun confirm() {
-        pending?.let { launcher.launch(it.target, it.origin, it.accentMorph, floodColor, hostContext) }
+        pending?.let { launcher.launch(it.target, it.origin, it.accentMorph, floodColor, hostContext, it.extras) }
         pending = null
     }
 
@@ -59,6 +65,7 @@ class LaunchGate internal constructor(
         val missing: Component,
         val origin: Rect? = null,
         val accentMorph: Boolean = true,
+        val extras: LaunchExtras? = null,
     )
 }
 

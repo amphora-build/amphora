@@ -44,31 +44,28 @@ import build.amphora.ui.theme.Amphora
  * what the user changed that has no effect yet. Collapsed by default.
  */
 @Composable
-internal fun configSection(title: String, state: PreviewState, onCopy: (String) -> Unit): DetailSection {
-    val label = stringResource(R.string.config_title)
-    return when (state) {
-        is PreviewState.Ready -> readyConfigSection(title, state.preview, onCopy)
-        PreviewState.Computing ->
-            DetailSection("config", label, "…", Icons.Outlined.Code) {
-                ProgressTrack(null, ticks = false, height = 4.dp)
-            }
-        PreviewState.NoRuntime -> {
-            val detail = stringResource(R.string.config_no_runtime)
-            DetailSection("config", label, detail, Icons.Outlined.Code) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.textMuted)
-            }
-        }
-        is PreviewState.Failed -> {
-            val detail = stringResource(R.string.config_failed, state.message)
-            DetailSection("config", label, detail, Icons.Outlined.ErrorOutline, iconTint = Amphora.colors.danger) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.danger)
-            }
-        }
+internal fun ConfigSectionContent(title: String, state: PreviewState, onCopy: (String) -> Unit) {
+    val colors = Amphora.colors
+    when (state) {
+        is PreviewState.Ready -> ReadyConfigBody(title, state.preview, onCopy)
+        PreviewState.Computing -> ProgressTrack(null, ticks = false, height = 4.dp)
+        PreviewState.NoRuntime ->
+            Text(
+                stringResource(R.string.config_no_runtime),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+            )
+        is PreviewState.Failed ->
+            Text(
+                stringResource(R.string.config_failed, state.message),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.danger,
+            )
     }
 }
 
 @Composable
-private fun readyConfigSection(title: String, preview: LaunchPreview, onCopy: (String) -> Unit): DetailSection {
+private fun ReadyConfigBody(title: String, preview: LaunchPreview, onCopy: (String) -> Unit) {
     val colors = Amphora.colors
     val config = preview.config
     val envSummary = pluralStringResource(R.plurals.config_summary_env, config.env.size, config.env.size)
@@ -77,91 +74,96 @@ private fun readyConfigSection(title: String, preview: LaunchPreview, onCopy: (S
     } else {
         envSummary
     }
-    val copyDesc = stringResource(R.string.config_copy_desc)
-    return DetailSection(
-        key = "config",
-        title = stringResource(R.string.config_title),
-        summary = summary,
-        icon = Icons.Outlined.Code,
-        trailing = {
-            IconAction(Icons.Outlined.ContentCopy, copyDesc, { onCopy(describe(title, preview)) })
-        },
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            stringResource(R.string.config_intro),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+        Column(Modifier.weight(1f)) {
+            SectionLabel(stringResource(R.string.config_title))
+            Text(summary, style = Amphora.type.monoSmall, color = colors.textFaint)
+        }
+        IconAction(
+            Icons.Outlined.ContentCopy,
+            stringResource(R.string.config_copy_desc),
+            { onCopy(describe(title, preview)) },
         )
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        stringResource(R.string.config_intro),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.textMuted,
+    )
 
-        Spacer(Modifier.height(14.dp))
-        SectionLabel(stringResource(R.string.config_label_cmdline))
-        Spacer(Modifier.height(8.dp))
-        ArgvWell(preview.argv, preview.workingDir)
+    Spacer(Modifier.height(14.dp))
+    SectionLabel(stringResource(R.string.config_label_cmdline))
+    Spacer(Modifier.height(8.dp))
+    ArgvWell(preview.argv, preview.workingDir)
 
-        Spacer(Modifier.height(14.dp))
-        SectionLabel(stringResource(R.string.config_label_desktop))
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tag(if (config.resolution == "custom") config.customResolution else config.resolution)
-            Tag("scale=${config.scale}")
-            Tag("dpi=${config.dpi}")
-            Tag("win=${config.windowsVersion}")
-            config.steamAppId?.let { Tag("appid=$it", tone = Tone.Info) }
-        }
+    Spacer(Modifier.height(14.dp))
+    SectionLabel(stringResource(R.string.config_label_desktop))
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tag(if (config.resolution == "custom") config.customResolution else config.resolution)
+        Tag("scale=${config.scale}")
+        Tag("dpi=${config.dpi}")
+        Tag("win=${config.windowsVersion}")
+        config.steamAppId?.let { Tag("appid=$it", tone = Tone.Info) }
+    }
 
+    Spacer(Modifier.height(14.dp))
+    SectionLabel(stringResource(R.string.config_label_env, config.env.size))
+    Spacer(Modifier.height(4.dp))
+    config.env.forEach { EntryRow(it) }
+
+    if (config.dxvkConfig.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
-        SectionLabel(stringResource(R.string.config_label_env, config.env.size))
+        SectionLabel(stringResource(R.string.config_label_dxvk, config.dxvkConfig.size))
         Spacer(Modifier.height(4.dp))
-        config.env.forEach { EntryRow(it) }
+        config.dxvkConfig.forEach { EntryRow(it, separator = " = ") }
+    }
 
-        if (config.dxvkConfig.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            SectionLabel(stringResource(R.string.config_label_dxvk, config.dxvkConfig.size))
-            Spacer(Modifier.height(4.dp))
-            config.dxvkConfig.forEach { EntryRow(it, separator = " = ") }
-        }
+    if (config.dllOverrides.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        SectionLabel(stringResource(R.string.config_label_dll, config.dllOverrides.size))
+        Spacer(Modifier.height(4.dp))
+        config.dllOverrides.forEach { EntryRow(it, separator = "=") }
+    }
 
-        if (config.dllOverrides.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            SectionLabel(stringResource(R.string.config_label_dll, config.dllOverrides.size))
-            Spacer(Modifier.height(4.dp))
-            config.dllOverrides.forEach { EntryRow(it, separator = "=") }
-        }
+    if (config.rejectedEnv.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        SectionLabel(stringResource(R.string.config_label_rejected), color = colors.warn)
+        Spacer(Modifier.height(4.dp))
+        config.rejectedEnv.forEach { EntryRow(it, struck = true) }
+    }
 
-        if (config.rejectedEnv.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            SectionLabel(stringResource(R.string.config_label_rejected), color = colors.warn)
-            Spacer(Modifier.height(4.dp))
-            config.rejectedEnv.forEach { EntryRow(it, struck = true) }
-        }
-
-        if (config.inactive.isNotEmpty()) {
-            val androidContext = LocalContext.current
-            Spacer(Modifier.height(14.dp))
-            SectionLabel(stringResource(R.string.config_label_inactive, config.inactive.size), color = colors.warn)
-            Spacer(Modifier.height(6.dp))
-            config.inactive.forEach { item ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        item.spec.doc.title(androidContext),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Tag(
-                        when (val a = item.availability) {
-                            is Availability.NeedsComponent ->
-                                stringResource(
-                                    R.string.tag_needs_component,
-                                    stringResource(a.component.labelRes),
-                                    a.component.milestone,
-                                )
-                            is Availability.Planned -> stringResource(R.string.tag_planned)
-                            Availability.Available -> stringResource(R.string.tag_available)
-                        },
-                        tone = Tone.Warn,
-                    )
-                }
+    if (config.inactive.isNotEmpty()) {
+        val androidContext = LocalContext.current
+        Spacer(Modifier.height(14.dp))
+        SectionLabel(stringResource(R.string.config_label_inactive, config.inactive.size), color = colors.warn)
+        Spacer(Modifier.height(6.dp))
+        config.inactive.forEach { item ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.spec.doc.title(androidContext),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                Tag(
+                    when (val a = item.availability) {
+                        is Availability.NeedsComponent ->
+                            stringResource(
+                                R.string.tag_needs_component,
+                                stringResource(a.component.labelRes),
+                                a.component.milestone,
+                            )
+                        is Availability.Planned -> stringResource(R.string.tag_planned)
+                        Availability.Available -> stringResource(R.string.tag_available)
+                    },
+                    tone = Tone.Warn,
+                )
             }
         }
     }

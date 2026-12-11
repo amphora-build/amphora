@@ -51,6 +51,8 @@ fun ConfirmDialog(
     icon: ImageVector? = null,
     filterTouchesWhenObscured: Boolean = false,
     detail: String? = null,
+    neutralLabel: String? = null,
+    onNeutral: (() -> Unit)? = null,
 ) {
     AmphoraDialog(
         title = title,
@@ -61,6 +63,16 @@ fun ConfirmDialog(
         filterTouchesWhenObscured = filterTouchesWhenObscured,
         actions = {
             AmphoraButton(stringResource(R.string.btn_cancel), onDismiss, kind = ButtonKind.Ghost)
+            if (neutralLabel != null && onNeutral != null) {
+                AmphoraButton(
+                    neutralLabel,
+                    onClick = {
+                        onDismiss()
+                        onNeutral()
+                    },
+                    kind = ButtonKind.Secondary,
+                )
+            }
             AmphoraButton(
                 confirmLabel,
                 onClick = {

@@ -1,8 +1,13 @@
 package build.amphora.system
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,14 +30,17 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,7 +57,6 @@ import build.amphora.BuildConfig
 import build.amphora.LocalAppGraph
 import build.amphora.R
 import build.amphora.library.UtilitiesPanel
-import build.amphora.plugin.host.TrustStatus
 import build.amphora.runtime.RuntimePanel
 import build.amphora.sdk.AmphoraLocale
 import build.amphora.sdk.AppLanguage
@@ -96,7 +104,7 @@ import java.util.Date
 fun SystemScreen(
     onOpenGameDefaults: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenSources: () -> Unit,
+    onOpenHidden: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
     val graph = LocalAppGraph.current
@@ -114,6 +122,7 @@ fun SystemScreen(
     val idle = session is SessionState.Idle && !ui.busy
     val gate = rememberLaunchGate()
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+    val hiddenCount = remember(games) { games.orEmpty().count { it.hidden } }
 
     Screen(title = stringResource(R.string.system_title)) { layout ->
         val runtimePanel: @Composable () -> Unit = {
@@ -137,13 +146,18 @@ fun SystemScreen(
                 AddonsPanel(artifact, mono, idle, model::installMono) { confirm = Danger.RemoveMono }
             }
         }
+        val libraryPanel: @Composable () -> Unit = {
+            LibraryPanel(
+                storageGranted = ui.storageAccess,
+                hiddenCount = hiddenCount,
+                onOpenHidden = onOpenHidden,
+            )
+        }
         val generalPanel: @Composable () -> Unit = {
             GeneralPanel(
-                storageGranted = ui.storageAccess,
                 logs = ui.logs,
                 recipeId = model.recipe.id,
                 dataDir = model.dataDir.path,
-                onOpenSources = onOpenSources,
                 onOpenLogs = onOpenLogs,
                 onOpenLicenses = onOpenLicenses,
             )
@@ -167,6 +181,7 @@ fun SystemScreen(
         if (layout.wide) {
             item(key = "columns") {
                 MasonryColumns {
+                    libraryPanel()
                     runtimePanel()
                     devicePanel()
                     prefixPanel()
@@ -176,6 +191,7 @@ fun SystemScreen(
                 }
             }
         } else {
+            item(key = "library") { libraryPanel() }
             item(key = "runtime") { runtimePanel() }
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
@@ -706,47 +722,17 @@ private fun GameDefaultsPanel(onOpen: () -> Unit) {
 
 /** Everything that is a place to go or a single choice: one calm list instead of five panels. */
 @Composable
-private fun GeneralPanel(
-    storageGranted: Boolean,
-    logs: Load<List<LogFile>>,
-    recipeId: String,
-    dataDir: String,
-    onOpenSources: () -> Unit,
-    onOpenLogs: () -> Unit,
-    onOpenLicenses: () -> Unit,
-) {
-    val colors = Amphora.colors
+private fun LibraryPanel(storageGranted: Boolean, hiddenCount: Int, onOpenHidden: () -> Unit) {
     val context = LocalContext.current
-    val graph = LocalAppGraph.current
-    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
-    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
-    val enabledSources = plugins.count { it.trust == TrustStatus.Enabled }
-    val installing = installs.count { !it.isTerminal }
-    val logList = (logs as? Load.Done)?.value.orEmpty()
+    val colors = Amphora.colors
     val chevron: @Composable RowScope.() -> Unit = {
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
     }
     Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
         SectionHeader(
-            stringResource(R.string.system_section_general),
+            stringResource(R.string.system_section_library),
             Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
         )
-        ListRow(
-            stringResource(R.string.plugins_title),
-            detail =
-            if (enabledSources > 0) {
-                pluralStringResource(R.plurals.plugins_enabled_count, enabledSources, enabledSources)
-            } else {
-                stringResource(R.string.system_sources_none)
-            },
-            leading = { IconTile(Icons.Outlined.Extension) },
-            trailing = {
-                if (installing > 0) StatusPill(stringResource(R.string.pill_installing), Tone.Accent, pulse = true)
-                chevron()
-            },
-            onClick = onOpenSources,
-        )
-        Hairline()
         ListRow(
             stringResource(R.string.system_section_storage),
             detail = stringResource(
@@ -768,6 +754,51 @@ private fun GeneralPanel(
         )
         Hairline()
         ListRow(
+            stringResource(R.string.system_hidden_title),
+            detail =
+            if (hiddenCount > 0) {
+                pluralStringResource(R.plurals.system_hidden_count, hiddenCount, hiddenCount)
+            } else {
+                stringResource(R.string.system_hidden_none)
+            },
+            leading = { IconTile(Icons.Outlined.VisibilityOff) },
+            trailing = chevron,
+            onClick = onOpenHidden,
+        )
+        Hairline()
+        AutoArtworkRow()
+    }
+}
+
+@Composable
+private fun GeneralPanel(
+    logs: Load<List<LogFile>>,
+    recipeId: String,
+    dataDir: String,
+    onOpenLogs: () -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
+    val colors = Amphora.colors
+    val context = LocalContext.current
+    val logList = (logs as? Load.Done)?.value.orEmpty()
+    val chevron: @Composable RowScope.() -> Unit = {
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textFaint)
+    }
+    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifGranted = granted || hasNotificationPermission(context)
+    }
+    LifecycleResumeEffect(context) {
+        notifGranted = hasNotificationPermission(context)
+        onPauseOrDispose {}
+    }
+
+    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+        SectionHeader(
+            stringResource(R.string.system_section_general),
+            Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
+        )
+        ListRow(
             stringResource(R.string.system_section_logs),
             detail =
             if (logList.isEmpty()) {
@@ -786,8 +817,28 @@ private fun GeneralPanel(
         )
         Hairline()
         LanguageRow()
-        Hairline()
-        AutoArtworkRow()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Hairline()
+            ListRow(
+                stringResource(R.string.system_notifications_title),
+                detail = stringResource(
+                    if (notifGranted) R.string.system_notifications_granted else R.string.system_notifications_denied,
+                ),
+                leading = { IconTile(Icons.Outlined.NotificationsNone) },
+                trailing = {
+                    if (notifGranted) {
+                        StatusPill(stringResource(R.string.pill_granted), Tone.Ok)
+                    } else {
+                        AmphoraButton(
+                            stringResource(R.string.library_readiness_allow),
+                            { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            kind = ButtonKind.Secondary,
+                            size = ButtonSize.Compact,
+                        )
+                    }
+                },
+            )
+        }
         Hairline()
         ListRow(
             stringResource(R.string.system_btn_licenses),
@@ -799,6 +850,11 @@ private fun GeneralPanel(
         AboutRow(recipeId, dataDir)
     }
 }
+
+private fun hasNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
 
 @Composable
 private fun LanguageRow() {

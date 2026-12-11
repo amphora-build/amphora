@@ -38,6 +38,8 @@ public data class Game(
      * `Binaries/Win64/`).
      */
     val rootPath: String? = null,
+    /** Whether the user hid this game from the primary library view (non-destructive). */
+    val hidden: Boolean = false,
 ) {
     val exeName: String get() = File(exePath).name
 

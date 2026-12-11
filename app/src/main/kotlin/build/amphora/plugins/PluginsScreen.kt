@@ -99,6 +99,8 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
     val graph = LocalAppGraph.current
     val model = viewModel { PluginsViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
+    val downloadTelemetry by graph.downloadTelemetry.collectAsStateWithLifecycle()
+    var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var trusting by rememberSaveable { mutableStateOf<String?>(null) }
     var disabling by rememberSaveable { mutableStateOf<String?>(null) }
     var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
@@ -209,23 +211,15 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
             }
             if (ui.installs.isNotEmpty()) {
                 item(key = "installs") {
-                    Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
-                        SectionHeader(
-                            stringResource(R.string.plugins_section_installs),
-                            RowInset,
-                        )
-                        ui.installs.forEachIndexed { index, install ->
-                            if (index > 0) Hairline()
-                            InstallRow(
-                                install = install,
-                                title = ui.games.firstOrNull { it.id == install.gameId }?.title ?: install.sourceGameId,
-                                source = ui.pluginName(install.pluginId),
-                                onControl = { model.control(install, it) },
-                                onRetry = { model.retry(install) },
-                                onOpenGame = onOpenGame,
-                            )
-                        }
-                    }
+                    DownloadsSummaryBar(
+                        installs = ui.installs,
+                        titleOf = { install ->
+                            install.title
+                                ?: ui.games.firstOrNull { it.id == install.gameId }?.title
+                                ?: install.sourceGameId
+                        },
+                        onOpenSheet = { downloadsSheetOpen = true },
+                    )
                 }
             }
             if (ui.plugins.isEmpty()) {
@@ -312,6 +306,23 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
                 )
             }
         }
+
+        DownloadsSideSheet(
+            visible = downloadsSheetOpen,
+            installs = ui.installs,
+            telemetry = downloadTelemetry,
+            titleOf = { install ->
+                install.title
+                    ?: ui.games.firstOrNull { it.id == install.gameId }?.title
+                    ?: install.sourceGameId
+            },
+            sourceOf = { install -> ui.pluginName(install.pluginId) },
+            onControl = { install, action -> model.control(install, action) },
+            onRetry = { install -> model.retry(install) },
+            onOpenGame = onOpenGame,
+            onDismiss = { downloadsSheetOpen = false },
+            width = if (wide) 440.dp else null,
+        )
     }
 
     ui.plugins.firstOrNull { it.key == trusting }?.let { plugin ->
