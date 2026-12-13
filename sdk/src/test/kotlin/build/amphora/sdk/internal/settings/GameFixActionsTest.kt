@@ -130,6 +130,13 @@ class GameFixActionsTest {
             )
         val resolved = GameFixActions.resolveExeRewrite(launcher, listOf(validRule))
         assertEquals(realGame.canonicalFile, resolved?.first)
+        val nested = File(gameDir, "launcher/Launcher.exe").apply {
+            parentFile!!.mkdirs()
+            writeText("MZ")
+        }
+        val crossDir = validRule.copy(exeRewrite = FixExeRewrite("launcher/Launcher.exe", "Binaries/Win64/Game.exe"))
+        assertEquals(realGame.canonicalFile, GameFixActions.resolveExeRewrite(nested, listOf(crossDir), gameDir)?.first)
+        assertNull(GameFixActions.resolveExeRewrite(launcher, listOf(crossDir), gameDir))
 
         // Missing target does not rewrite.
         val missingRule =

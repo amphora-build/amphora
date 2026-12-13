@@ -12,6 +12,7 @@ import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.DriveMount
 import build.amphora.sdk.internal.container.InstallScriptParser
 import build.amphora.sdk.internal.container.PrefixDrives
+import build.amphora.sdk.internal.engine.FexCacheManager
 import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.engine.engineDllOverrides
 import build.amphora.sdk.internal.engine.engineEnv
@@ -24,12 +25,14 @@ import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.EffectiveConfig
 import build.amphora.sdk.settings.Resolution
 import build.amphora.sdk.settings.ResolvedSettings
+import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.sdk.settings.SettingsRepository
 import build.amphora.sdk.settings.ValueSource
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /** A launch, worked out: the spec for the session process and what it will use. */
 internal data class Plan(
@@ -42,6 +45,7 @@ internal data class Plan(
     val registryEntries: List<LaunchRegistryEntry> = emptyList(),
     val iniPatches: List<FixIniPatch> = emptyList(),
     val appliedFixNotes: List<String> = emptyList(),
+    val fexVersion: String? = null,
 )
 
 /** The display a session goes full screen on, in pixels and active Hz, either orientation. */
@@ -113,7 +117,7 @@ internal class SessionPlanner(
             appliedFixNotes += "installscript(reg=${installScriptRegistry.size})"
         }
         val matchingRules =
-            game?.let { settings.matchingFixes(it, config.steamAppId ?: it.detectedAppId) }.orEmpty()
+            game?.let { settings.matchingFixes(it, config.steamAppId) }.orEmpty()
         val fixRegistryEntries = GameFixActions.toLaunchRegistryEntries(matchingRules)
         val fixIniPatches = matchingRules.flatMap { it.iniPatches }
         val command: List<String>
@@ -124,7 +128,7 @@ internal class SessionPlanner(
                 val baseExe = extras.executableOverride ?: File(target.game.exePath)
                 val rewrite =
                     if (extras.executableOverride == null) {
-                        GameFixActions.resolveExeRewrite(baseExe, matchingRules)
+                        GameFixActions.resolveExeRewrite(baseExe, matchingRules, target.game.directory)
                     } else {
                         null
                     }
@@ -181,7 +185,8 @@ internal class SessionPlanner(
                 touchMode = config.touchMode,
                 kbmPreset = config.kbmPreset,
                 gamepadMode = config.gamepadMode,
-                preferVirtualGamepad = extras.preferVirtualGamepad,
+                preferVirtualGamepad = extras.preferVirtualGamepad &&
+                    resolved[SettingsCatalog.KBM_PRESET].source == ValueSource.Default,
                 backgroundPause = config.backgroundPause,
                 iconPath = game?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
                 exePath = game?.exePath,
@@ -202,6 +207,7 @@ internal class SessionPlanner(
             registryEntries = installScriptRegistry + fixRegistryEntries + extras.registryEntries,
             iniPatches = fixIniPatches,
             appliedFixNotes = appliedFixNotes,
+            fexVersion = runtime.manifest.fex?.let { "${it.version}:${it.commit}" },
         )
     }
 
@@ -220,6 +226,7 @@ internal class SessionPlanner(
      */
     fun prepareCacheDir(plan: Plan, prefixId: String) {
         plan.cacheDir.mkdirs()
+        plan.fexVersion?.let { FexCacheManager.prepare(plan.cacheDir, it) }
         val fexCacheDir = File(plan.cacheDir, "fex-emu").apply { mkdirs() }
         val legacyFexRoot = File(paths.userdata(prefixId), "steamuser/AppData/Local/fex-emu")
         val legacyDiskCache = File(legacyFexRoot, "DiskCache")
@@ -247,7 +254,9 @@ internal class SessionPlanner(
     private fun sessionId(now: Long, title: String): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(now))
         val slug = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(24).trimEnd('-')
-        return if (slug.isEmpty()) stamp else "$stamp-$slug"
+        val base = if (slug.isEmpty()) stamp else "$stamp-$slug"
+        // An immediate relaunch must not inherit an earlier dispatch or exit receipt.
+        return if (paths.log(base).exists()) "$base-${UUID.randomUUID()}" else base
     }
 
     internal companion object {

@@ -60,15 +60,21 @@ internal object GameFixActions {
      * only when the current executable matches [FixExeRewrite.from] and the target file exists inside
      * the game's directory tree.
      */
-    fun resolveExeRewrite(gameExe: File, fixes: List<GameFix>): Pair<File, FixExeRewrite>? {
-        val baseDir = gameExe.parentFile ?: return null
-        val canonicalBase = runCatching { baseDir.canonicalFile }.getOrNull() ?: baseDir.absoluteFile
+    fun resolveExeRewrite(
+        gameExe: File,
+        fixes: List<GameFix>,
+        gameRootDir: File? = gameExe.parentFile,
+    ): Pair<File, FixExeRewrite>? {
+        val canonicalBase = runCatching { gameRootDir?.canonicalFile }.getOrNull() ?: return null
+        val source = runCatching { gameExe.canonicalFile }.getOrNull() ?: return null
+        if (!isInside(canonicalBase, source)) return null
         for (fix in fixes.asReversed()) {
             val rw = fix.exeRewrite ?: continue
             if (!isSafeRelativePath(rw.from) || !isSafeRelativePath(rw.to)) continue
-            val fromName = rw.from.replace('\\', '/').substringAfterLast('/')
-            if (!gameExe.name.equals(fromName, ignoreCase = true)) continue
-            val target = File(baseDir, rw.to.replace('\\', '/'))
+            val from = rw.from.replace('\\', '/')
+            val actual = if ('/' in from) source.relativeTo(canonicalBase).invariantSeparatorsPath else gameExe.name
+            if (!actual.equals(from, ignoreCase = true)) continue
+            val target = File(canonicalBase, rw.to.replace('\\', '/'))
             val canonicalTarget = runCatching { target.canonicalFile }.getOrNull() ?: continue
             if (!isInside(canonicalBase, canonicalTarget)) continue
             if (canonicalTarget.isFile) return canonicalTarget to rw

@@ -9,6 +9,7 @@ import build.amphora.sdk.internal.io.deleteTree
 import build.amphora.sdk.internal.io.linkTarget
 import build.amphora.sdk.internal.io.readTextOrNull
 import build.amphora.sdk.internal.io.renameIntoTrash
+import build.amphora.sdk.internal.io.sameContent
 import build.amphora.sdk.internal.io.tryEnableCasefold
 import build.amphora.sdk.internal.io.writeTextAtomically
 import java.io.File
@@ -66,7 +67,9 @@ internal class PrefixBuilder(
         keepUsers(dir, userdata)
 
         val staging = File(paths.prefixes, "$STAGING$id")
-        deleteTree(staging)
+        if (Files.exists(staging.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            throw IOException("Prefix $id still has unrecovered staging files")
+        }
         if (!staging.mkdirs()) throw IOException("cannot create $staging")
         val moved = ArrayList<Pair<Path, Path>>()
         try {
@@ -105,8 +108,7 @@ internal class PrefixBuilder(
             trashed?.let { runCatching { deleteTree(it) } }
         } catch (e: Throwable) {
             if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                rollback(moved)
-                runCatching { deleteTree(staging) }
+                if (rollback(moved)) runCatching { deleteTree(staging) }
             } else {
                 AmphoraLog.w("prefix $id: keeping staging for roll-forward after commit failure", e)
             }
@@ -131,9 +133,11 @@ internal class PrefixBuilder(
             val prefix = File(paths.prefixes, id)
             when {
                 id.isNotEmpty() && Files.isDirectory(prefix.toPath(), LinkOption.NOFOLLOW_LINKS) -> {
-                    runCatching { recoverStagingFiles(staging, prefix, id) }
+                    runCatching {
+                        recoverStagingFiles(staging, prefix, id)
+                        deleteTree(staging)
+                    }
                         .onFailure { AmphoraLog.w("prefix $id: failed to recover leftover staging", it) }
-                    runCatching { deleteTree(staging) }
                 }
                 id.isNotEmpty() &&
                     !Files.exists(prefix.toPath(), LinkOption.NOFOLLOW_LINKS) &&
@@ -273,7 +277,8 @@ internal class PrefixBuilder(
         moved += src to dest
     }
 
-    private fun rollback(moved: List<Pair<Path, Path>>) {
+    private fun rollback(moved: List<Pair<Path, Path>>): Boolean {
+        var complete = true
         for (i in moved.indices.reversed()) {
             val (from, to) = moved[i]
             runCatching {
@@ -281,15 +286,23 @@ internal class PrefixBuilder(
                     from.parent?.toFile()?.setWritable(true, true)
                     Files.move(to, from, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 }
+            }.onFailure {
+                complete = false
+                AmphoraLog.w("Keeping staging: failed to restore $from", it)
             }
         }
+        return complete
     }
 
     private fun recoverStagingFiles(staging: File, prefix: File, id: String) {
         val stagingDrive = File(staging, DRIVE_C).toPath()
         val prefixDrive = File(prefix, DRIVE_C).toPath()
-        if (!Files.isDirectory(stagingDrive, LinkOption.NOFOLLOW_LINKS)) return
-        if (!Files.isDirectory(prefixDrive, LinkOption.NOFOLLOW_LINKS)) return
+        if (Files.notExists(stagingDrive, LinkOption.NOFOLLOW_LINKS)) return
+        if (!Files.isDirectory(stagingDrive, LinkOption.NOFOLLOW_LINKS) ||
+            !Files.isDirectory(prefixDrive, LinkOption.NOFOLLOW_LINKS)
+        ) {
+            throw IOException("Cannot recover prefix $id: invalid drive_c")
+        }
 
         var recovered = 0
         Files.walkFileTree(
@@ -303,7 +316,7 @@ internal class PrefixBuilder(
                     if (Files.exists(destDir, LinkOption.NOFOLLOW_LINKS) &&
                         !Files.isDirectory(destDir, LinkOption.NOFOLLOW_LINKS)
                     ) {
-                        return FileVisitResult.SKIP_SUBTREE
+                        throw IOException("Recovery blocked by $destDir")
                     }
                     return FileVisitResult.CONTINUE
                 }
@@ -312,9 +325,22 @@ internal class PrefixBuilder(
                     if (!attrs.isRegularFile) return FileVisitResult.CONTINUE
                     val rel = stagingDrive.relativize(file)
                     val dest = prefixDrive.resolve(rel)
-                    if (!ensureRealParentDirs(prefixDrive, dest.parent)) return FileVisitResult.CONTINUE
+                    if (!ensureRealParentDirs(
+                            prefixDrive,
+                            dest.parent,
+                        )
+                    ) {
+                        throw IOException("Unsafe recovery path: $dest")
+                    }
                     val exists = Files.exists(dest, LinkOption.NOFOLLOW_LINKS)
                     if (exists && !(Files.isSymbolicLink(dest) && !isWineMarked(file))) {
+                        if (!isWineMarked(file) && (
+                                !Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) ||
+                                    !sameContent(file.toFile(), dest.toFile())
+                                )
+                        ) {
+                            throw IOException("Conflicting recovery file: $dest")
+                        }
                         return FileVisitResult.CONTINUE
                     }
                     file.parent?.toFile()?.setWritable(true, true)

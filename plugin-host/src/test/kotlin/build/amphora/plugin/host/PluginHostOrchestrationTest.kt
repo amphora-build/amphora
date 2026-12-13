@@ -368,12 +368,60 @@ class PluginHostOrchestrationTest {
         val firstGameId = f.awaitStatus(firstId, InstallState.STATUS_DONE).gameId!!
 
         val secondId = f.host.install(PLUGIN_ID, "game-1", "windows").installId
+        f.host.setCloudAutoSync(firstGameId, false)
         plugin.finish(secondId, exeRel = "Game-1.3.exe", writeRel = "Game-1.3.exe")
         val secondGameId = f.awaitStatus(secondId, InstallState.STATUS_DONE).gameId!!
 
-        assertTrue(firstGameId != secondGameId)
+        assertEquals(firstGameId, secondGameId)
+        assertEquals(1, library.added.size)
+        assertEquals("Game-1.3.exe", library.retargeted.getValue(firstGameId).name)
+        val record = f.store.readGames().getValue(firstGameId)
+        assertFalse(record.cloudAutoSync)
+        assertEquals("Game-1.3.exe", record.launchTargets.single().exeRelPath)
         assertTrue(library.removed.isEmpty())
         assertEquals(setOf(secondGameId), f.host.managedGames.value.keys)
+    }
+
+    @Test
+    fun `cold host load preserves scratch until matching cleanup`() = runBlocking<Unit> {
+        val id = java.util.UUID.randomUUID().toString()
+        val scratch = File(tmp.root, "plugin-host/sessions/$id/live").apply {
+            parentFile!!.mkdirs()
+            writeText("needed")
+        }
+        val f = enabledFixture()
+        assertTrue(scratch.isFile)
+        f.host.cleanupLaunch(id, PLUGIN_ID, "game-1")
+        assertFalse(scratch.exists())
+    }
+
+    @Test
+    fun `launch limits admit vendor keys but refuse system trees and malformed arguments`() {
+        assertTrue(PluginHost.allowedRegistryKey("Software\\Wow6432Node\\Vendor\\Game"))
+        assertFalse(PluginHost.allowedRegistryKey("Software\\WoW6432Node\\Wine\\Drivers"))
+        assertFalse(PluginHost.allowedRegistryKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run"))
+        assertFalse(PluginHost.allowedRegistryKey("System\\Vendor"))
+        assertThrows(IllegalArgumentException::class.java) { PluginHost.checkedArgs(List(129) { "a" }) }
+        assertThrows(IllegalArgumentException::class.java) { PluginHost.checkedArgs(listOf("a\u0000b")) }
+    }
+
+    @Test
+    fun `hung data calls release the shared permits before Binder returns`() = runBlocking<Unit> {
+        val f = HostFixture(tmp.root, controlTimeoutMs = 200L).also { fixtures += it }
+        f.host.enable(PLUGIN_PKG, CERT)
+        val session = f.host.connect(PLUGIN_ID)!!
+        val release = CountDownLatch(1)
+        try {
+            withTimeout(5_000) {
+                List(PluginHost.DATA_PLANE_PERMITS) {
+                    async { runCatching { session.dataCall { release.await() } }.exceptionOrNull() }
+                }.awaitAll().forEach { assertTrue(it is PluginException) }
+                assertFalse(session.isAlive)
+                assertEquals(42, f.host.connect(PLUGIN_ID)!!.dataCall { 42 })
+            }
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test
@@ -886,5 +934,21 @@ class PluginHostOrchestrationTest {
             assertEquals(5_000L, persisted.lastCloudSyncMs)
             assertEquals(build.amphora.plugin.SyncStatus.SYNCED, persisted.lastCloudSyncStatus)
             assertFalse(persisted.cloudPendingUpload)
+
+            val update = f.host.install(PLUGIN_ID, "game-cloud", "win", verify = true)
+            plugin.onSyncSaves = { _, _, _ ->
+                build.amphora.plugin.SyncResult().apply { status = build.amphora.plugin.SyncStatus.PENDING_UPLOAD }
+            }
+            f.host.syncGameSaves(game, build.amphora.plugin.SyncDirection.UPLOAD)
+            f.host.setCloudAutoSync(gameId, false)
+            val before = f.store.readGames().getValue(gameId)
+            assertTrue(before.cloudPendingUpload)
+            plugin.finish(update.installId, exeRel = "game.exe")
+            f.awaitStatus(update.installId, InstallState.STATUS_DONE)
+            val after = f.store.readGames().getValue(gameId)
+            assertFalse(after.cloudAutoSync)
+            assertEquals(before.lastCloudSyncMs, after.lastCloudSyncMs)
+            assertEquals(before.lastCloudSyncStatus, after.lastCloudSyncStatus)
+            assertTrue(after.cloudPendingUpload)
         }
 }

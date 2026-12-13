@@ -81,6 +81,26 @@ class FramePacingTrackerTest {
     }
 
     @Test
+    fun `900 ms gap is visible without distorting steady frame statistics`() {
+        val tracker = FramePacingTracker(warmupFrames = 0)
+        val end = tracker.presents(0L, 61, 16_000_000L)
+        tracker.recordPresent(end + 900_000_000L)
+        val summary = tracker.summary()!!
+        assertEquals(60, summary.frames)
+        assertEquals(16f, summary.p99Ms, 0f)
+        assertEquals(62.5f, summary.onePercentLowFps, 0f)
+        assertEquals(900f, summary.maxStallMs, 0f)
+        assertEquals(1, summary.stalls500ms)
+        tracker.recordPresent(end + 950_000_000L)
+        tracker.recordPresent(end + 1_050_000_000L)
+        assertEquals(3, tracker.summary()!!.stutters50ms)
+        assertEquals(2, tracker.summary()!!.stutters100ms)
+        tracker.breakContinuity()
+        tracker.presents(end + 30_000_000_000L, 61, 16_000_000L)
+        assertEquals(0, tracker.summary()!!.stalls500ms)
+    }
+
+    @Test
     fun `non-increasing timestamps are ignored`() {
         val tracker = FramePacingTracker(warmupFrames = 0)
         val end = tracker.presents(0L, 40, 10_000_000L)
@@ -175,7 +195,8 @@ class FramePacingTrackerTest {
         val line = tracker.summary()!!.toLogLine()
         assertEquals(
             "pacing frames=60 windowS=1.0 avgFps=60.0 low1Fps=60.0 p50Ms=16.67 p95Ms=16.67 p99Ms=16.67 " +
-                "jitterP95Ms=0.00 avgWatts=na powerSamples=0 onAc=true tempStartC=41.2 tempEndC=41.2",
+                "jitterP95Ms=0.00 avgWatts=na powerSamples=0 onAc=true tempStartC=41.2 tempEndC=41.2 " +
+                "stutters50ms=0 stutters100ms=0 stalls500ms=0 maxStallMs=0.00",
             line,
         )
     }

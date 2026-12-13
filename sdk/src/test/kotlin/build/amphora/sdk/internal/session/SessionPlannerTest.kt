@@ -4,6 +4,9 @@ import build.amphora.sdk.container.PrefixStore
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.engine.D3dInfo
 import build.amphora.sdk.engine.FexInfo
+import build.amphora.sdk.engine.FixExeRewrite
+import build.amphora.sdk.engine.FixMatch
+import build.amphora.sdk.engine.GameFix
 import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.engine.MesaInfo
 import build.amphora.sdk.engine.Recipe
@@ -215,6 +218,32 @@ class SessionPlannerTest {
         val plan = planner().plan(LaunchTarget.Play(game(appId = 367520)), runtime, NOW)
         assertEquals("367520", plan.spec.env["SteamGameId"])
         assertEquals("367520", plan.spec.env["SteamAppId"])
+    }
+
+    @Test
+    fun `explicit none also disables AppID actions and KBM presets outrank plugin hints`() = runTest {
+        val g = game(appId = 123L)
+        val other = File(gameDir, "real.exe").apply { writeText("MZ") }
+        val fix = GameFix(
+            FixMatch(steamAppId = 123L),
+            mapOf(SettingsCatalog.KBM_PRESET to "rts"),
+            "alternate entry",
+            "test",
+            exeRewrite = FixExeRewrite(g.exeName, other.name),
+        )
+        val p = planner(recipe().copy(fixes = listOf(fix)))
+        suspend fun plan() = p.plan(LaunchTarget.Play(g), runtime, NOW, LaunchExtras(preferVirtualGamepad = true))
+        val initial = plan()
+        assertTrue(initial.appliedFixNotes.any { it.startsWith("exeRewrite") })
+        assertEquals("rts", initial.spec.kbmPreset)
+        assertFalse(initial.spec.preferVirtualGamepad)
+        assertNull(settings.setGame(g, SettingsCatalog.KBM_PRESET, "dsp"))
+        assertEquals("dsp", plan().spec.kbmPreset)
+        assertNull(settings.setGame(g, SettingsCatalog.STEAM_APP_ID, "none"))
+        val disabled = plan()
+        assertNull(disabled.config.steamAppId)
+        assertFalse(disabled.appliedFixNotes.any { it.startsWith("exeRewrite") })
+        assertFalse(disabled.spec.preferVirtualGamepad)
     }
 
     @Test

@@ -200,7 +200,7 @@ class GameFixSyncTest {
     }
 
     @Test
-    fun `remote fixes layer over bundled fixes and stay below user per-game overrides`() = runBlocking {
+    fun `remote snapshot replaces bundled fixes and stays below user per-game overrides`() = runBlocking {
         val paths = AmphoraPaths(File(tmp.root, "files"), File(tmp.root, "cache"), null)
         val store = SettingsStore(paths, Dispatchers.IO)
         val bundled = GameFix(FixMatch(steamAppId = 250900), mapOf("fex.tso" to "on"), "bundled", "recipe")
@@ -229,8 +229,12 @@ class GameFixSyncTest {
         // Initially uses bundled fix.
         assertEquals("on", repo.resolve(game).value("fex.tso"))
 
-        // Remote OTA fix arrives: Flow updates reactively and overrides bundled fix.
+        repo.updateExtraFixes(listOf(remote.copy(match = FixMatch(steamAppId = 999L))))
+        assertTrue(repo.matchingFixes(game).isEmpty())
+        repo.updateExtraFixes(emptyList())
+        assertEquals(listOf(bundled), repo.matchingFixes(game))
         repo.updateExtraFixes(listOf(remote))
+        assertEquals(listOf(remote), repo.matchingFixes(game))
         val resolved = repo.game(game).first()
         assertEquals("off", resolved.value("fex.tso"))
         assertEquals(ValueSource.Fix(remote), resolved.items.first { it.spec.id == "fex.tso" }.source)

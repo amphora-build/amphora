@@ -25,17 +25,16 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A bound, handshaken plugin, from [PluginHost.connect]. Catalog calls are data-plane: at most
@@ -194,7 +193,14 @@ public class PluginSession internal constructor(
         }
     }
 
-    internal suspend fun <T> dataCall(block: (IGameSourcePlugin) -> T): T = dataPlane.withPermit { call(block) }
+    internal suspend fun <T> dataCall(block: (IGameSourcePlugin) -> T): T = dataPlane.withPermit {
+        if (!isAlive) {
+            throw PluginException(
+                pluginError(PluginError.CODE_UNKNOWN, "Plugin disconnected", retryable = true),
+            )
+        }
+        callWithWatchdog(controlTimeoutMs, block)
+    }
 
     /**
      * Runs a blocking Binder call with a watchdog timeout; if the remote plugin hangs beyond
@@ -202,32 +208,28 @@ public class PluginSession internal constructor(
      * without waiting for the hung Binder thread to return.
      */
     internal suspend fun <T> callWithWatchdog(timeoutMs: Long = controlTimeoutMs, block: (IGameSourcePlugin) -> T): T {
-        val result = CompletableDeferred<Result<T>>()
         val dispatcher = (io[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO
-        dispatcher.dispatch(EmptyCoroutineContext) {
-            val outcome =
-                try {
-                    Result.success(block(connection.plugin))
-                } catch (e: Throwable) {
-                    Result.failure(e)
+        val outcome = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Result<T>> { continuation ->
+                dispatcher.dispatch(EmptyCoroutineContext) {
+                    if (!continuation.isActive) return@dispatch
+                    val result = runCatching { block(connection.plugin) }
+                    continuation.resume(result) { _, late, _ ->
+                        // Artwork may return an open pipe after the client cancelled or timed out.
+                        runCatching { (late.getOrNull() as? ParcelFileDescriptor)?.close() }
+                    }
                 }
-            result.complete(outcome)
-        }
-        val outcome =
-            try {
-                withTimeout(timeoutMs) { result.await() }
-            } catch (e: TimeoutCancellationException) {
-                close()
-                onDead(this)
-                throw PluginException(
-                    pluginError(
-                        PluginError.CODE_UNKNOWN,
-                        "Plugin ${plugin.pluginId} did not respond in time",
-                        retryable = true,
-                    ),
-                    e,
-                )
             }
+        } ?: run {
+            onDead(this)
+            throw PluginException(
+                pluginError(
+                    PluginError.CODE_UNKNOWN,
+                    "Plugin ${plugin.pluginId} did not respond in time",
+                    retryable = true,
+                ),
+            )
+        }
         return outcome.getOrElse { e ->
             when (e) {
                 is CancellationException -> throw e

@@ -68,6 +68,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,6 +107,7 @@ public class PluginHost internal constructor(
         File(File(defaultGamesRoot.parentFile ?: defaultGamesRoot, "userdata"), prefixId)
     },
     private val isSessionRunning: () -> Boolean = { false },
+    private val setExecutable: suspend (String, File, File) -> String?,
 ) {
     // Lock order: installLock(pluginId, sourceGameId), then attachLock(installId), then
     // syncLock(gameId), then connectLock(pluginId), then mutex. Binder calls never run under mutex.
@@ -618,7 +620,7 @@ public class PluginHost internal constructor(
             try {
                 session.prepareLaunch(request, runtimeBroker, sessionBroker)
             } catch (e: Throwable) {
-                withContext(io) { runCatching { deleteTree(sessionDir) } }
+                withContext(NonCancellable + io) { runCatching { deleteTree(sessionDir) } }
                 throw e
             } finally {
                 runtimeBroker.revoke()
@@ -635,7 +637,7 @@ public class PluginHost internal constructor(
                     mergeSelectedTargetIntoPlan(base, plan, selectedResolved)
                 }
             } catch (e: Throwable) {
-                withContext(io) { runCatching { deleteTree(sessionDir) } }
+                withContext(NonCancellable + io) { runCatching { deleteTree(sessionDir) } }
                 throw e
             }
         return PreparedPluginLaunch(
@@ -648,20 +650,21 @@ public class PluginHost internal constructor(
     }
 
     /** Deletes the ephemeral session scratch directory and notifies the plugin (best effort). */
-    public suspend fun cleanupLaunch(prepared: PreparedPluginLaunch) {
-        if (prepared.sessionId.isEmpty()) return
+    public suspend fun cleanupLaunch(prepared: PreparedPluginLaunch): Unit =
+        cleanupLaunch(prepared.sessionId, prepared.pluginId, prepared.sourceGameId)
+
+    /** Replays cleanup after host process death without restoring launch extras or trusting a saved path. */
+    public suspend fun cleanupLaunch(sessionId: String, pluginId: String, sourceGameId: String) {
+        if (sessionId.isEmpty()) return
+        require(UUID.fromString(sessionId).toString() == sessionId)
         withContext(io) {
-            try {
-                deleteTree(prepared.sessionDir)
-            } catch (e: IOException) {
-                Log.w(TAG, "could not delete session dir ${prepared.sessionDir}", e)
-            }
+            deleteTree(File(sessionsRoot, sessionId))
         }
         attempt {
-            connect(prepared.pluginId)
+            connect(pluginId)
                 ?.takeIf { it.supportsLaunchPrepare }
-                ?.notifySessionEnded(prepared.sessionId, prepared.sourceGameId)
-        }.onFailure { Log.w(TAG, "notifySessionEnded(${prepared.sessionId}) not delivered", it) }
+                ?.notifySessionEnded(sessionId, sourceGameId)
+        }.onFailure { Log.w(TAG, "notifySessionEnded($sessionId) not delivered", it) }
     }
 
     /**
@@ -1019,7 +1022,7 @@ public class PluginHost internal constructor(
             workingDirRel = effectiveWorkRel,
             exeOverride = exeOverride,
             workingDirOverride = workOverride,
-            args = selected.args,
+            args = checkedArgs(selected.args),
         )
     }
 
@@ -1095,10 +1098,19 @@ public class PluginHost internal constructor(
             envMap[name] = value
             if (entry.redacted) redacted += name
         }
+        require(plan.registryEntries.orEmpty().size <= 128) { "Too many registry entries" }
+        var registryChars = 0
         val regEntries =
             plan.registryEntries.orEmpty().filterNotNull().mapNotNull { entry ->
                 val keyPath = entry.keyPath?.trim().orEmpty()
-                if (keyPath.isEmpty()) return@mapNotNull null
+                val name = entry.valueName.orEmpty()
+                val value = entry.stringValue.orEmpty()
+                registryChars += keyPath.length + name.length + value.length
+                require(
+                    registryChars <= 64 * 1024 && allowedRegistryKey(keyPath) &&
+                        name.length <= 256 && value.length <= 8192 &&
+                        name.none(Char::isISOControl) && value.none { it == '\u0000' || it == '\n' || it == '\r' },
+                ) { "Invalid plugin registry entry" }
                 val hive =
                     when (entry.hive) {
                         LaunchRegEntry.HIVE_HKCU -> RegistryHive.HKCU
@@ -1126,7 +1138,7 @@ public class PluginHost internal constructor(
             }
         return LaunchExtras(
             executableOverride = executableOverride,
-            args = plan.args.orEmpty().filterNotNull(),
+            args = checkedArgs(plan.args.orEmpty().filterNotNull()),
             workingDirOverride = workingDirOverride,
             env = envMap,
             redactedEnvKeys = redacted,
@@ -1157,7 +1169,7 @@ public class PluginHost internal constructor(
             if (loaded) return
             val (entries, installs, games) =
                 withContext(io) {
-                    sweepStaleSessions()
+                    // An app-process restart does not imply the independent Wine process exited.
                     Triple(store.readRegistry(), store.readInstalls(), store.readGames())
                 }
             registry = entries
@@ -1165,14 +1177,6 @@ public class PluginHost internal constructor(
             _managedGames.value = games
             _installs.value = installs.map { it.toActive() }
             loaded = true
-        }
-    }
-
-    private fun sweepStaleSessions() {
-        val children = sessionsRoot.listFiles() ?: return
-        for (child in children) {
-            runCatching { deleteTree(child) }
-                .onFailure { Log.w(TAG, "could not sweep stale session dir $child", it) }
         }
     }
 
@@ -1372,37 +1376,40 @@ public class PluginHost internal constructor(
                 return
             }
         val gameId = registered.gameId
-        val previous =
-            _managedGames.value.values.firstOrNull {
-                it.pluginId == record.pluginId && it.sourceGameId == record.sourceGameId
-            }
-        val preservedIndex = resolveSelectedIndex(previous, registered.launchTargets)
-        val managed =
-            ManagedGameRecord(
-                pluginId = record.pluginId,
-                sourceGameId = record.sourceGameId,
-                variantId = result?.variantId ?: record.variantId,
-                buildToken = result?.buildToken.orEmpty(),
-                installId = record.installId,
-                gameDir = record.gameDir,
-                launchTargets = registered.launchTargets,
-                selectedLaunchIndex = preservedIndex,
-                compatTier =
-                record.compatTier.takeIf { it != CompatTier.UNKNOWN }
-                    ?: previous?.compatTier
-                    ?: CompatTier.UNKNOWN,
-                compatNote = record.compatNote ?: previous?.compatNote,
-                controllerSupport =
-                record.controllerSupport.takeIf { it != ControllerSupport.UNKNOWN }
-                    ?: previous?.controllerSupport
-                    ?: ControllerSupport.UNKNOWN,
-                preferDirectTouch = record.preferDirectTouch || (previous?.preferDirectTouch == true),
-            )
+        fun updated(previous: ManagedGameRecord?): ManagedGameRecord = ManagedGameRecord(
+            pluginId = record.pluginId,
+            sourceGameId = record.sourceGameId,
+            variantId = result?.variantId ?: record.variantId,
+            buildToken = result?.buildToken.orEmpty(),
+            installId = record.installId,
+            gameDir = record.gameDir,
+            launchTargets = registered.launchTargets,
+            selectedLaunchIndex = resolveSelectedIndex(previous, registered.launchTargets),
+            compatTier =
+            record.compatTier.takeIf { it != CompatTier.UNKNOWN }
+                ?: previous?.compatTier
+                ?: CompatTier.UNKNOWN,
+            compatNote = record.compatNote ?: previous?.compatNote,
+            controllerSupport =
+            record.controllerSupport.takeIf { it != ControllerSupport.UNKNOWN }
+                ?: previous?.controllerSupport
+                ?: ControllerSupport.UNKNOWN,
+            preferDirectTouch = record.preferDirectTouch || (previous?.preferDirectTouch == true),
+            cloudAutoSync = previous?.cloudAutoSync ?: true,
+            lastCloudSyncMs = previous?.lastCloudSyncMs ?: 0L,
+            lastCloudSyncStatus = previous?.lastCloudSyncStatus ?: -1,
+            cloudPendingUpload = previous?.cloudPendingUpload ?: false,
+        )
         val committed =
             mutex.withLock {
                 if (record.installId !in pending || task.ended) {
                     false
                 } else {
+                    val managed = updated(
+                        _managedGames.value.values.firstOrNull {
+                            it.pluginId == record.pluginId && it.sourceGameId == record.sourceGameId
+                        },
+                    )
                     val games =
                         _managedGames.value.filterValues {
                             it.pluginId != record.pluginId || it.sourceGameId != record.sourceGameId
@@ -1462,7 +1469,7 @@ public class PluginHost internal constructor(
                         valid += StoredLaunchTarget(
                             exeRelPath = sandbox.relative(primaryExe.canonicalFile),
                             workingDirRel = primaryWork,
-                            args = primary.args.orEmpty().filterNotNull(),
+                            args = checkedArgs(primary.args.orEmpty().filterNotNull()),
                             label = primary.label?.trim().orEmpty(),
                             primary = true,
                         )
@@ -1485,7 +1492,7 @@ public class PluginHost internal constructor(
                             valid += StoredLaunchTarget(
                                 exeRelPath = sandbox.relative(secExe.canonicalFile),
                                 workingDirRel = secWork,
-                                args = target.args.orEmpty().filterNotNull(),
+                                args = checkedArgs(target.args.orEmpty().filterNotNull()),
                                 label = target.label?.trim().orEmpty(),
                                 primary = false,
                             )
@@ -1501,9 +1508,21 @@ public class PluginHost internal constructor(
                 }
             }
         val resolvedExe = exe ?: reject("Launch target ${primary.exeRelPath} is not a file inside the game directory")
-        // Do not remove a previous library entry when an update renames the primary exe:
-        // GameLibrary.remove deletes its Wine prefix and C:\users saves. Leaving the old entry
-        // orphaned avoids irreversible save loss until :sdk 0.3 adds GameLibrary.retarget (17 §3.4).
+        val existing = _managedGames.value.entries.firstOrNull {
+            it.value.pluginId == record.pluginId && it.value.sourceGameId == record.sourceGameId
+        }
+        if (existing != null) {
+            val previous = existing.value.launchTargets.firstOrNull { it.primary }
+            val error = if (previous?.exeRelPath == storedTargets.first().exeRelPath &&
+                existing.value.gameDir == record.gameDir
+            ) {
+                library.refresh(existing.key)
+            } else {
+                setExecutable(existing.key, resolvedExe, gameDir)
+            }
+            if (error != null) reject(error)
+            return RegisteredInstall(existing.key, storedTargets, newlyAdded = false)
+        }
         val (gameId, newlyAdded) =
             when (val added = library.add(resolvedExe, gameDir, result.steamAppId.takeIf { it > 0L })) {
                 is AddResult.Added -> added.game.id to true
@@ -1598,6 +1617,29 @@ public class PluginHost internal constructor(
         private val VALID_LAUNCH_ENV_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
         private const val MAX_LAUNCH_ENV_ENTRIES = 64
         private const val MAX_LAUNCH_ENV_VALUE_CHARS = 32 * 1024
+        internal fun checkedArgs(args: List<String>): List<String> {
+            require(
+                args.size <= 128 && args.sumOf { it.length + 1 } <= 32_767 &&
+                    args.all { it.length <= 8192 && '\u0000' !in it },
+            ) { "Invalid plugin launch arguments" }
+            return args
+        }
+
+        internal fun allowedRegistryKey(key: String): Boolean {
+            if (key.length > 1024 || key.any { it.isISOControl() || it in "/[]" }) return false
+            val parts = key.lowercase().split('\\')
+            if (parts.first() != "software" ||
+                parts.any { it.isBlank() || it != it.trim() || it == "." || it == ".." }
+            ) {
+                return false
+            }
+            val index = if (parts.getOrNull(1) == "wow6432node") 2 else 1
+            return when (parts.getOrNull(index)) {
+                null, "wine", "classes", "policies", "clients", "odbc", "mono", "khronos", "wow6432node" -> false
+                "microsoft" -> parts.getOrNull(index + 1) == "microsoft games"
+                else -> true
+            }
+        }
         private const val MAX_COMPAT_NOTE_CHARS = 240
         private const val CASEFOLD_TIMEOUT_MS = 2_000L
         private val CHATTR_BIN = File("/system/bin/chattr")
@@ -1641,6 +1683,7 @@ public class PluginHost internal constructor(
             packages = AndroidPluginPackages(app),
             connector = AndroidPluginConnector(app),
             library = SdkLibraryPort(sdk.library),
+            setExecutable = sdk.library::setExecutable,
             store = PluginStore(File(sdk.dataDir, "plugin-host")),
             defaultGamesRoot = File(sdk.dataDir, "games"),
             hostPackage = app.packageName,

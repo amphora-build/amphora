@@ -149,7 +149,52 @@ class SessionControllerTest {
             assertTrue("end marker logged", ended >= 0)
             assertEquals("amphora: $PACING_LINE", log[ended + 1])
             assertEquals(1, log.count { it.startsWith("amphora: pacing ") })
+            // LMK after housekeeping removed current.json, before the host consumed the receipt.
+            val restarted = harness(backgroundScope)
+            assertTrue(restarted.controller.awaitSessionRelease(started.single().id, game.id))
+            assertFalse(restarted.controller.awaitSessionRelease(started.single().id, "other-game"))
         }
+
+    @Test
+    fun `lock before first record blocks dispatch and expired unclaimed ticket allows cleanup only`() = runTest {
+        var locked = true
+        val env = harness(backgroundScope, isAlive = { locked }, startSession = { error("must not launch") })
+        assertTrue(env.controller.launch(LaunchTarget.Tool(BuiltinTool.Notepad)) is LaunchResult.Failed)
+        locked = false
+        paths.sessions.mkdirs()
+        val dispatch = File(paths.sessions, "dispatch").apply {
+            writeText("never-started")
+            setLastModified(1L)
+        }
+        assertFalse(env.controller.awaitSessionRelease("never-started", "game"))
+        assertFalse(dispatch.exists())
+    }
+
+    @Test
+    fun `unconfirmed dispatch is not Started and a late record still finalizes`() = runTest {
+        val launched = mutableListOf<SessionSpec>()
+        var alive = false
+        val env = harness(backgroundScope, isAlive = { alive }, startSession = { launched += it })
+        var ticket: String? = null
+        val target = LaunchTarget.Tool(BuiltinTool.Notepad)
+        val result = env.controller.launch(target, LaunchPresentation(), LaunchExtras()) {
+            assertTrue(launched.isEmpty())
+            ticket = it
+        }
+        assertTrue(result is LaunchResult.Failed)
+        val spec = launched.single()
+        assertEquals(spec.id, ticket)
+        assertTrue(env.controller.isBusy())
+        assertTrue(env.controller.launch(target) is LaunchResult.Failed)
+        alive = true
+        SessionRecords(paths.currentSession).write(SessionRecord(spec, 42, 1000L, 15000L, SessionPhase.Running))
+        env.controller.refresh()
+        assertTrue(env.controller.isBusy())
+        alive = false
+        env.controller.refresh()
+        env.controller.state.first { it is SessionState.Idle && it.last?.id == ticket }
+        assertFalse(env.controller.isBusy())
+    }
 
     @Test
     fun `launch waits for the presentation to be ready before starting the session`() = runTest {
@@ -215,7 +260,7 @@ class SessionControllerTest {
 
     @Test
     fun `end kills wineserver first and falls back to killing the process only when still alive`() = runTest {
-        var alive = true
+        var alive = false // No lock until startSession acquires it.
         val serverKills = mutableListOf<SessionSpec>()
         val pidKills = mutableListOf<Int>()
         val env =

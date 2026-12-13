@@ -391,6 +391,24 @@ class PrefixCarryFilesTest {
     }
 
     @Test
+    fun `staging survives recovery conflicts and is retried when the obstruction is removed`() = runTest {
+        val live = store(recipe("r1", runtimeV1.manifest.name)).prepare("g1", runtimeV1, defaultMounts)
+        val file = File(live, "drive_c/custom.dat").apply { writeText("live") }
+        val staged = File(paths.prefixes, "${PrefixBuilder.STAGING}g1/drive_c/custom.dat").apply {
+            parentFile!!.mkdirs()
+            writeText("only copy")
+        }
+        val builder = PrefixBuilder(paths)
+        builder.cleanUp()
+        assertEquals("only copy", staged.readText())
+        assertEquals("live", file.readText())
+        assertTrue(file.delete())
+        builder.cleanUp()
+        assertEquals("only copy", file.readText())
+        assertFalse(staged.exists())
+    }
+
+    @Test
     fun `cleanUp recovers files from an interrupted staging rebuild and never resurrects after reset`() = runTest {
         val store1 = store(recipe("r1", runtimeV1.manifest.name))
         val dir = store1.prepare("g1", runtimeV1, defaultMounts)

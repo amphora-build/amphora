@@ -26,8 +26,8 @@ public class SettingsRepository internal constructor(
     private val fixIndex = MutableStateFlow(buildFixIndex(recipe.fixes))
 
     internal fun updateExtraFixes(fixes: List<GameFix>) {
-        val all = if (fixes.isEmpty()) recipe.fixes else recipe.fixes + fixes
-        fixIndex.value = buildFixIndex(all)
+        // A verified OTA catalog supersedes the entire bundled layer, including removed rules.
+        fixIndex.value = buildFixIndex(fixes.ifEmpty { recipe.fixes })
     }
 
     /** The whole catalog, in display order. */
@@ -50,11 +50,11 @@ public class SettingsRepository internal constructor(
         return SettingsResolver.resolve(specs, recipe.components, global, layer)
     }
 
-    /** All bundled and OTA [GameFix] entries currently matching [game] (O(1) hash lookup). */
+    /** All active [GameFix] entries currently matching [game] (O(1) hash lookup). */
     public fun matchingFixes(game: Game, resolvedAppId: Long? = game.detectedAppId): List<GameFix> =
         fixIndex.value.matching(game, resolvedAppId)
 
-    /** Live flow of all bundled and OTA [GameFix] entries matching [game]. */
+    /** Live flow of all active [GameFix] entries matching [game]. */
     public fun fixesFor(game: Game): Flow<List<GameFix>> = combine(store.game(game.id), fixIndex) { values, index ->
         val appId = effectiveAppId(values[SettingsCatalog.STEAM_APP_ID].orEmpty(), game.detectedAppId)
         index.matching(game, appId)

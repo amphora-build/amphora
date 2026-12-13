@@ -12,6 +12,8 @@ import build.amphora.sdk.engine.RuntimeManager
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
+import build.amphora.sdk.internal.io.readTextOrNull
+import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.internal.session.SessionActivity
 import build.amphora.sdk.internal.session.SessionFinalizer
@@ -37,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +119,8 @@ public class SessionController internal constructor(
     private val finalizeDrainMs: Long = FINALIZE_DRAIN_MS,
 ) {
     private val records = SessionRecords(paths.currentSession)
+    private val dispatch = File(paths.sessions, "dispatch")
+    private val lastPlay = File(paths.sessions, "last-play")
     private val shaders =
         ShaderCacheCoordinator(
             paths = paths,
@@ -157,20 +162,21 @@ public class SessionController internal constructor(
 
     private val ticker =
         flow {
-            emit(Unit)
             while (currentCoroutineContext().isActive) {
-                observe()
+                val reported = observe()
+                emit(reported == null && awaitingReport())
                 delay(if (live.value != null) POLL_LIVE_MS else POLL_IDLE_MS)
             }
         }
 
     /** Polls only while someone is watching. */
     public val state: StateFlow<SessionState> =
-        combine(live, launching, ending, last, ticker) { session, starting, isEnding, ended, _ ->
+        combine(live, launching, ending, last, ticker) { session, starting, isEnding, ended, pending ->
             when {
                 session != null ->
                     SessionState.Live(if (isEnding) session.copy(phase = SessionPhase.Ending) else session)
                 starting != null -> starting
+                pending -> SessionState.Launching("", LaunchStep.Starting)
                 else -> SessionState.Idle(ended)
             }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), SessionState.Idle(null))
@@ -179,7 +185,34 @@ public class SessionController internal constructor(
     internal suspend fun cancelShaderUploads(gameId: String): Unit = shaders.cancelUploads(gameId)
 
     /** True while a session is starting, running, or ending. */
-    internal suspend fun isBusy(): Boolean = launching.value != null || ending.value || observe() != null
+    internal suspend fun isBusy(): Boolean =
+        launching.value != null || ending.value || observe() != null || awaitingReport()
+
+    private suspend fun awaitingReport(): Boolean = lock.withLock {
+        withContext(io) {
+            if (isAlive() || paths.currentSession.exists()) return@withContext true
+            if (!dispatch.exists()) return@withContext false
+            val age = System.currentTimeMillis() - dispatch.lastModified()
+            if (age in 0 until DISPATCH_GRACE_MS || !dispatch.delete()) return@withContext true
+            // Wine checks this ticket *after* taking the lock. Recheck a concurrent claim
+            // after revocation: a late activity either owns the lock or can no longer run.
+            isAlive() || paths.currentSession.exists()
+        }
+    }
+
+    /**
+     * Waits for ownership to return to the host, even after its process was restarted.
+     * True only for the last finalized play session that actually reached the desktop.
+     * False permits scratch cleanup, never a speculative save upload.
+     */
+    public suspend fun awaitSessionRelease(sessionId: String, gameId: String): Boolean {
+        while (isBusy()) delay(POLL_LIVE_MS)
+        val ended = last.value
+        if (ended != null) {
+            return ended.id == sessionId && ended.gameId == gameId && ended.reachedDesktop && !ended.auxiliary
+        }
+        return withContext(io) { lastPlay.readTextOrNull() == "$sessionId\n$gameId" }
+    }
 
     /** What [launch] would run for [target]; null until the runtime is installed. */
     public suspend fun preview(target: LaunchTarget): LaunchPreview? = preview(target, LaunchExtras.Empty)
@@ -205,6 +238,17 @@ public class SessionController internal constructor(
         target: LaunchTarget,
         presentation: LaunchPresentation = LaunchPresentation(),
         extras: LaunchExtras,
+    ): LaunchResult = launch(target, presentation, extras) {}
+
+    /**
+     * [beforeDispatch] can durably associate host resources with the SDK session id before
+     * starting its activity. Once dispatched, a report timeout is not evidence of termination.
+     */
+    public suspend fun launch(
+        target: LaunchTarget,
+        presentation: LaunchPresentation,
+        extras: LaunchExtras,
+        beforeDispatch: suspend (sessionId: String) -> Unit,
     ): LaunchResult {
         if (runtime.current == null) return LaunchResult.RuntimeNotReady
         observe()?.let { return LaunchResult.Busy(it) }
@@ -222,6 +266,11 @@ public class SessionController internal constructor(
             lifecycleLock.withLock {
                 if (runtime.current == null) return LaunchResult.RuntimeNotReady
                 observe()?.let { return LaunchResult.Busy(it) }
+                if (awaitingReport()) {
+                    return LaunchResult.Failed(
+                        context.sdkString(R.string.amphora_err_session_already_starting, "Another session is starting"),
+                    )
+                }
                 // Pre-launch hygiene: sweep any orphaned Wine processes or multi-thread zombie ghosts
                 // left by a prior crash/OOM before preparing the prefix or starting the new session.
                 lock.withLock {
@@ -234,11 +283,23 @@ public class SessionController internal constructor(
                 val prepared = preparer.prepare(target, extras, ::step)
                 step(LaunchStep.Starting)
                 presentation.awaitReadyToPresent?.invoke()
-                start(prepared.spec, presentation)
+                val id = prepared.spec.id
+                try {
+                    lock.withLock { withContext(io) { writeTextAtomically(dispatch, id) } }
+                    beforeDispatch(id)
+                    currentCoroutineContext().ensureActive()
+                    start(prepared.spec, presentation)
+                } catch (e: Throwable) {
+                    withContext(NonCancellable + io) { dispatch.delete() }
+                    throw e
+                }
                 AmphoraLog.i("session ${prepared.spec.id}: ${prepared.spec.argv()}")
                 // Stay "launching" until the session process reports in, so the UI does not flash idle.
-                awaitRecord(prepared.spec.id)
-                LaunchResult.Started(prepared.spec.id, prepared.warnings)
+                if (awaitRecord(id)) {
+                    LaunchResult.Started(id, prepared.warnings)
+                } else {
+                    LaunchResult.Failed("Session $id did not confirm startup")
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -301,9 +362,15 @@ public class SessionController internal constructor(
         val session =
             withContext(io) {
                 val record = records.read() ?: return@withContext null
+                if (dispatch.readTextOrNull() == record.spec.id) dispatch.delete()
                 if (isAlive()) return@withContext record.toLive()
                 withContext(NonCancellable) {
                     val ended = finalizer.finalize(record)
+                    // Persist only the identity, never a second copy of the launch environment.
+                    runCatching {
+                        val play = ended.reachedDesktop && ended.gameId != null && !ended.auxiliary
+                        writeTextAtomically(lastPlay, if (play) "${ended.id}\n${ended.gameId}" else "")
+                    }.onFailure { AmphoraLog.w("Could not persist session receipt", it) }
                     records.delete()
                     removeSessionTask()
                     last.value = ended
@@ -377,14 +444,15 @@ public class SessionController internal constructor(
         }
     }
 
-    private suspend fun awaitRecord(id: String) {
-        val deadline = System.currentTimeMillis() + reportTimeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val session = observe()
-            if (session != null && session.id == id) return
+    private suspend fun awaitRecord(id: String): Boolean {
+        val start = System.nanoTime()
+        do {
+            if (observe()?.id == id) return true
+            if (last.value?.id == id) return false
             delay(50)
-        }
-        AmphoraLog.w("session $id did not report within ${reportTimeoutMs}ms")
+        } while ((System.nanoTime() - start) / 1_000_000L < reportTimeoutMs)
+        AmphoraLog.w("session $id did not confirm startup within ${reportTimeoutMs}ms")
+        return false
     }
 
     private suspend fun waitForExit(timeoutMs: Long): Boolean {
@@ -412,7 +480,7 @@ public class SessionController internal constructor(
     /** Finalizes a session that ended while the app was not running, and sweeps leftover orphans. */
     internal suspend fun housekeeping() {
         logs.prune()
-        if (observe() == null) {
+        if (observe() == null && !awaitingReport()) {
             lock.withLock {
                 if (launching.value == null && !ending.value && !isAlive()) {
                     withContext(io) { sweepProcesses(0L, null) }
@@ -425,6 +493,7 @@ public class SessionController internal constructor(
         const val POLL_LIVE_MS = 1_000L
         const val POLL_IDLE_MS = 2_500L
         const val REPORT_TIMEOUT_MS = 8_000L
+        const val DISPATCH_GRACE_MS = 60_000L
         const val END_GRACE_MS = 6_000L
         const val KILL_GRACE_MS = 2_000L
         const val FORCE_KILL_SERVER_TIMEOUT_S = 2L

@@ -14,6 +14,7 @@ import build.amphora.sdk.R
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.LocaleWrap
 import build.amphora.sdk.internal.driver.WineDriver
+import build.amphora.sdk.internal.engine.VulkanDriverRouter
 import build.amphora.sdk.internal.window.CursorContext
 import build.amphora.sdk.internal.window.DriverPort
 import build.amphora.sdk.internal.window.ModifierLatch
@@ -31,11 +32,13 @@ import build.amphora.sdk.settings.Resolution
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,8 +49,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** One job owns STOP through CONT, including the dispatcher return where cancellation can win. */
+internal class BackgroundPause {
+    private val mutex = Mutex()
+
+    suspend fun hold(stop: () -> Set<Int>, resume: (Set<Int>) -> Unit, paused: (Set<Int>) -> Unit) = mutex.withLock {
+        var pids = emptySet<Int>()
+        try {
+            withContext(Dispatchers.IO) { pids = stop() }
+            if (pids.isNotEmpty()) {
+                paused(pids)
+                awaitCancellation()
+            }
+        } finally {
+            // Even a partial STOP (exception before it returned the set) needs a /proc rescan.
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { resume(pids) }
+            }
+        }
+    }
+}
 
 /** Where a session is, as the session process sees it. */
 internal enum class Stage(@get:StringRes val labelRes: Int) {
@@ -255,6 +281,7 @@ internal object SessionHost : WindowTree.Events {
     private var kbmEngine: GamepadToKbmEngine? = null
     private var kbmTicker: GamepadToKbmTicker? = null
     private var backgroundPauseJob: Job? = null
+    private val backgroundPause = BackgroundPause()
     private var suspendedPids: Set<Int> = emptySet()
     private val presentDrainBuf = LongArray(128)
 
@@ -353,17 +380,20 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun onForeground() {
         audio?.onForeground()
+        syncGamepadKbmRouting()
     }
 
     @MainThread
     fun onActivityStarted() {
         activityStarted = true
         resumeBackgrounded()
+        syncGamepadKbmRouting()
     }
 
     @MainThread
     fun onActivityStopped() {
         activityStarted = false
+        pacing.breakContinuity()
         releaseInputs()
         exitStopped?.complete(Unit)
         scheduleBackgroundPause()
@@ -373,38 +403,31 @@ internal object SessionHost : WindowTree.Events {
     private fun scheduleBackgroundPause() {
         val currentSpec = spec ?: return
         if (!currentSpec.backgroundPause || exiting || _ui.value?.stage != Stage.Running) return
-        if (backgroundPauseJob?.isActive == true || suspendedPids.isNotEmpty()) return
+        if (backgroundPauseJob?.isActive == true) return
+        val previous = backgroundPauseJob
         backgroundPauseJob =
-            scope.launch {
-                delay(BACKGROUND_PAUSE_DELAY_MS)
-                if (activityStarted || exiting || _ui.value?.stage != Stage.Running) return@launch
-                val prefixDir = File(currentSpec.prefixDir)
-                val runtimeRoot = runtimeRootOf(currentSpec)
-                val pids =
-                    withContext(Dispatchers.IO) {
-                        WineProcesses.suspendSession(
-                            context = appContext,
-                            prefixRoot = prefixDir,
-                            runtimeRoot = runtimeRoot,
-                        )
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) { previous?.join() }
+                try {
+                    delay(BACKGROUND_PAUSE_DELAY_MS)
+                    if (activityStarted || exiting || _ui.value?.stage != Stage.Running) return@launch
+                    val prefixDir = File(currentSpec.prefixDir)
+                    val runtimeRoot = runtimeRootOf(currentSpec)
+                    backgroundPause.hold(
+                        stop = { WineProcesses.suspendSession(appContext, prefixDir, runtimeRoot) },
+                        resume = { pids -> WineProcesses.resumeSession(pids, appContext, prefixDir, runtimeRoot) },
+                    ) { pids ->
+                        suspendedPids = pids
+                        perf?.setPaused()
+                        log?.line("background pause: suspended ${pids.size} Wine process(es)")
                     }
-                if (!isActive || activityStarted || exiting || _ui.value?.stage != Stage.Running) {
-                    if (pids.isNotEmpty()) {
-                        withContext(NonCancellable + Dispatchers.IO) {
-                            WineProcesses.resumeSession(
-                                pids = pids,
-                                context = appContext,
-                                prefixRoot = prefixDir,
-                                runtimeRoot = runtimeRoot,
-                            )
-                        }
+                } finally {
+                    if (suspendedPids.isNotEmpty()) {
+                        suspendedPids = emptySet()
+                        pacing.breakContinuity()
+                        if (!exiting && _ui.value?.stage == Stage.Running) perf?.setPlaying()
+                        log?.line("background pause: resumed")
                     }
-                    return@launch
-                }
-                if (pids.isNotEmpty()) {
-                    suspendedPids = pids
-                    perf?.setPaused()
-                    log?.line("background pause: suspended ${pids.size} Wine process(es)")
                 }
             }
     }
@@ -412,24 +435,6 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     private fun resumeBackgrounded() {
         backgroundPauseJob?.cancel()
-        backgroundPauseJob = null
-        val pids = suspendedPids
-        if (pids.isEmpty()) return
-        suspendedPids = emptySet()
-        val currentSpec = spec
-        val prefixDir = currentSpec?.let { File(it.prefixDir) }
-        val runtimeRoot = currentSpec?.let(::runtimeRootOf)
-        if (!exiting && _ui.value?.stage == Stage.Running) {
-            perf?.setPlaying()
-        }
-        val resumed =
-            WineProcesses.resumeSession(
-                pids = pids,
-                context = appContext,
-                prefixRoot = prefixDir,
-                runtimeRoot = runtimeRoot,
-            )
-        log?.line("background pause: resumed $resumed Wine process(es)")
     }
 
     @MainThread
@@ -495,7 +500,9 @@ internal object SessionHost : WindowTree.Events {
         _modifierLatches.value = emptyMap()
         val tuDebug = spec.env["TU_DEBUG"].orEmpty()
         val graphicsStack =
-            if (tuDebug.contains("noubwc", ignoreCase = true)) {
+            if (VulkanDriverRouter.isWrapperHal(spec.env["WINE_ANDROID_VULKAN_HAL"])) {
+                "Vulkan Wrapper · SurfaceControl"
+            } else if (tuDebug.contains("noubwc", ignoreCase = true)) {
                 "Turnip · SurfaceControl"
             } else {
                 "Turnip UBWC · SurfaceControl"
@@ -537,8 +544,14 @@ internal object SessionHost : WindowTree.Events {
         scope.launch {
             val lock = SessionLock(File(spec.lockFile))
             try {
-                withContext(Dispatchers.IO) { lock.hold() }
+                withContext(Dispatchers.IO) {
+                    lock.hold()
+                    if (File(File(spec.lockFile).parentFile, "dispatch").readText() != spec.id) {
+                        throw IOException("Session dispatch superseded")
+                    }
+                }
             } catch (e: IOException) {
+                lock.close()
                 return@launch fail(strings.getString(R.string.amphora_err_lock_session, e.message ?: ""), e)
             }
             sessionLock = lock
@@ -838,6 +851,7 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun onWindowFocused() {
         clipboard?.syncFromAndroid()
+        syncGamepadKbmRouting()
     }
 
     override fun onPresentMetricsReset() {
@@ -1009,7 +1023,8 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     private fun syncGamepadKbmRouting() {
         val current = _ui.value ?: return
-        val active = current.gamepadKbmActive && current.physicalGamepads > 0 && !current.overlayVisible
+        val active = activityStarted && !exiting && focusTarget?.hasWindowFocus() == true &&
+            current.gamepadKbmActive && current.physicalGamepads > 0 && !current.overlayVisible
         if (current.gamepadKbmActive) {
             gamepad?.setKbmInterception { st -> kbmEngine?.onStateChanged(st) }
         } else {
@@ -1130,6 +1145,7 @@ internal object SessionHost : WindowTree.Events {
     @MainThread
     fun dismissTrackpadGuide() {
         _ui.update { it?.copy(trackpadGuideVisible = false) }
+        syncGamepadKbmRouting()
     }
 
     @MainThread
@@ -1299,6 +1315,7 @@ internal object SessionHost : WindowTree.Events {
                     exitStopped = null
                 }
             }
+            backgroundPauseJob?.join()
             withContext(Dispatchers.IO) { WineServer.kill(spec) }
             delay(EXIT_GRACE_MS)
             log?.line("still running ${EXIT_GRACE_MS}ms after wineserver -k; forcing cleanup")
@@ -1332,6 +1349,17 @@ internal object SessionHost : WindowTree.Events {
     fun exit() {
         if (exiting) return
         exiting = true
+        releaseSessionResources()
+        onExit?.invoke()
+        // Keep the process lock until death and wait for any in-flight STOP compensation.
+        scope.launch {
+            backgroundPauseJob?.join()
+            delay(EXIT_KILL_DELAY_MS)
+            Process.killProcess(Process.myPid())
+        }
+    }
+
+    private fun releaseSessionResources() {
         resumeBackgrounded()
         bootRevealJob?.cancel()
         bootRevealJob = null
@@ -1363,46 +1391,14 @@ internal object SessionHost : WindowTree.Events {
         // Stop SessionService synchronously BEFORE finishAndRemoveTask() / killProcess() so
         // AMS clears the service record and does not re-queue onTaskRemoved or restart :wine.
         appContext?.let(SessionService::stop)
-        onExit?.invoke()
-        // One beat for the task's close transition to take the window before the process goes.
-        scope.launch {
-            delay(EXIT_KILL_DELAY_MS)
-            Process.killProcess(Process.myPid())
-        }
     }
 
     private fun fail(message: String, error: Throwable?) {
         AmphoraLog.e(message, error)
         log?.line("failed: $message")
-        resumeBackgrounded()
-        bootRevealJob?.cancel()
-        bootRevealJob = null
-        contentSettleJob?.cancel()
-        contentSettleJob = null
-        heartbeat?.cancel()
-        heartbeat = null
-        pacingJob?.cancel()
-        pacingJob = null
-        diagnosticsJob?.cancel()
-        diagnosticsJob = null
-        perf?.close()
-        perf = null
-        clipboard?.stop()
-        clipboard = null
-        kbmTicker?.stop()
-        kbmTicker = null
-        kbmEngine?.reset()
-        kbmEngine = null
-        _radialMenu.value = null
-        gamepad?.stop()
-        gamepad = null
-        network?.stop()
-        network = null
-        audio?.release()
-        audio = null
+        releaseSessionResources()
         // Keep sessionLock held while Stage.Failed is shown: :wine is still alive and
         // SessionHost.active remains true until exit() terminates the process.
-        appContext?.let(SessionService::stop)
         _ui.update { it?.copy(stage = Stage.Failed, failure = message, menuOpen = false) }
     }
 

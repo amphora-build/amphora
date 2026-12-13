@@ -126,6 +126,7 @@ internal class FakeLibrary : LibraryPort {
     data class Add(val exe: File, val rootDir: File, val detectedAppId: Long?)
 
     val added = CopyOnWriteArrayList<Add>()
+    val retargeted = ConcurrentHashMap<String, File>()
     val removed = CopyOnWriteArrayList<String>()
     val renamed = ConcurrentHashMap<String, String>()
     var rejectWith: String? = null
@@ -330,6 +331,10 @@ internal class HostFixture(
         packages = packages,
         connector = connector,
         library = library,
+        setExecutable = { id, exe, _ ->
+            library.retargeted[id] = exe
+            library.rejectWith
+        },
         store = store,
         defaultGamesRoot = gamesRoot,
         hostPackage = "build.amphora.test",

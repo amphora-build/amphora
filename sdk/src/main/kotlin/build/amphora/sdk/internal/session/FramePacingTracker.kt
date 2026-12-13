@@ -19,6 +19,10 @@ internal data class PacingSummary(
     val onAc: Boolean,
     val tempStartC: Float?,
     val tempEndC: Float?,
+    val stutters50ms: Int = 0,
+    val stutters100ms: Int = 0,
+    val stalls500ms: Int = 0,
+    val maxStallMs: Float = 0f,
 ) {
     /** The session log line, without [SessionLog.PREFIX]; `na` marks telemetry the device did not report. */
     fun toLogLine(): String = buildString {
@@ -35,6 +39,10 @@ internal data class PacingSummary(
         append(" onAc=").append(onAc)
         append(" tempStartC=").append(fmt(tempStartC, 1))
         append(" tempEndC=").append(fmt(tempEndC, 1))
+        append(" stutters50ms=").append(stutters50ms)
+        append(" stutters100ms=").append(stutters100ms)
+        append(" stalls500ms=").append(stalls500ms)
+        append(" maxStallMs=").append(fmt(maxStallMs, 2))
     }
 
     private fun fmt(value: Float?, decimals: Int): String =
@@ -76,6 +84,12 @@ internal class FramePacingTracker(
     private var prevIntervalMs = Float.NaN
     private var warmupLeft = warmupFrames
 
+    // Independent ring: slow presents must not displace samples in the steady-state window.
+    private val stallEndNs = LongArray(capacity)
+    private val stallNs = LongArray(capacity)
+    private var stallHead = 0
+    private var stallCount = 0
+
     private val batteryNs = LongArray(batteryCapacity)
     private val batteryWatts = FloatArray(batteryCapacity)
     private val batteryTempC = FloatArray(batteryCapacity)
@@ -99,6 +113,13 @@ internal class FramePacingTracker(
         val deltaNs = timestampNs - lastNs
         if (deltaNs <= 0L) return
         lastNs = timestampNs
+        if (deltaNs >= 50_000_000L) {
+            stallEndNs[stallHead] = timestampNs
+            stallNs[stallHead] = deltaNs
+            stallHead = (stallHead + 1) % capacity
+            if (stallCount < capacity) stallCount++
+            if (deltaNs > maxGapNs || warmupLeft > 0) version++
+        }
         if (deltaNs > maxGapNs) {
             prevIntervalMs = Float.NaN
             return
@@ -208,6 +229,19 @@ internal class FramePacingTracker(
             }
             onAc = onAc || batteryOnAc[idx]
         }
+        var stutters50 = 0
+        var stutters100 = 0
+        var stalls500 = 0
+        var maxStall = 0L
+        for (i in 0 until stallCount) {
+            val index = (stallHead - 1 - i + capacity) % capacity
+            if (stallEndNs[index] < lastNs - windowNs) break
+            val delta = stallNs[index]
+            stutters50++
+            if (delta >= 100_000_000L) stutters100++
+            if (delta >= 500_000_000L) stalls500++
+            maxStall = maxOf(maxStall, delta)
+        }
         return PacingSummary(
             frames = n,
             windowS = (sumMs / MS_PER_S).toFloat(),
@@ -222,6 +256,10 @@ internal class FramePacingTracker(
             onAc = onAc,
             tempStartC = tempStart.takeUnless { it.isNaN() },
             tempEndC = tempEnd.takeUnless { it.isNaN() },
+            stutters50ms = stutters50,
+            stutters100ms = stutters100,
+            stalls500ms = stalls500,
+            maxStallMs = (maxStall / NANOS_PER_MS).toFloat(),
         )
     }
 
