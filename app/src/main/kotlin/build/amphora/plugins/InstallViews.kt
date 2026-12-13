@@ -108,7 +108,8 @@ fun InstallStatusPill(install: ActiveInstall) {
 
 /**
  * One install from a game source: what it is, its live progress and the controls that apply now.
- * A finished install offers the game; an ended one can be retried or dismissed.
+ * A finished install offers the game through [onOpenGame] (null where the row already sits on
+ * that game's page, so no button leads nowhere); an ended one can be retried or dismissed.
  */
 @Composable
 fun InstallRow(

@@ -21,15 +21,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -61,8 +57,9 @@ import kotlinx.coroutines.launch
  * Right-anchored side sheet with spring motion and live finger-tracking swipe-to-dismiss.
  * Shared by the Settings Inspector (`:app`) and the in-session Quick Access Menu (`:sdk`).
  *
- * While [visible], Back (gamepad B) dismisses the sheet instead of the screen beneath it, and
- * directional focus stays inside the sheet so a controller never lands on the scrimmed page.
+ * While [visible], Back (gamepad B) dismisses the sheet instead of the screen beneath it,
+ * directional focus stays inside the sheet so a controller never lands on the scrimmed page, and
+ * the sheet counts as a [ModalLayer] so the host's window-level shortcuts stand down.
  */
 @Composable
 public fun AmphoraSideSheet(
@@ -83,6 +80,9 @@ public fun AmphoraSideSheet(
     val dismissDistancePx = with(density) { 96.dp.toPx() }
     val flingVelocityPx = with(density) { 820.dp.toPx() }
     val widthPx = with(density) { (width ?: 400.dp).toPx() }
+
+    // Shell shortcuts of the page underneath (tab switching, search) stay off while the sheet is up.
+    ModalLayer(active = visible)
 
     // Hosts without a back dispatcher (e.g. a bare ComposeView) keep their own Back handling.
     if (LocalOnBackPressedDispatcherOwner.current != null) {
@@ -147,17 +147,12 @@ public fun AmphoraSideSheet(
                 scope.launch { dragOffset.snapTo(next) }
             }
 
-            val sheetInsets =
-                if (width != null) {
-                    WindowInsets.safeDrawing
-                } else {
-                    // Full-height phone sheets still lift above the keyboard, so an input never hides under it.
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                        .union(WindowInsets.ime)
-                }
             Panel(
                 modifier = Modifier
-                    .windowInsetsPadding(sheetInsets)
+                    // Bars, cutout and keyboard on every side, for the docked and the full-width phone
+                    // sheet alike: the last row never sits under the gesture bar, and an input lifts
+                    // above the keyboard (safeDrawing already includes the IME).
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(
                         horizontal = if (width != null) 16.dp else 12.dp,
                         vertical = if (width != null) 16.dp else 10.dp,

@@ -1,13 +1,10 @@
 package build.amphora.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,9 +75,9 @@ public fun AmphoraButton(
     val colors = build.amphora.ui.theme.Amphora.colors
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.97f else 1f, label = "press")
+    // Shown focus only: a touch-opened menu that parks focus here must not light the border.
+    val focused by rememberFocusVisible(interaction)
+    val scale by animatePressScale(interaction, enabled, pressedScale = 0.97f)
 
     val (container, content, outline) =
         when (kind) {
@@ -218,7 +215,7 @@ public fun IconAction(
     val shape = MaterialTheme.shapes.medium
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused by rememberFocusVisible(interaction)
     Box(
         modifier =
         modifier

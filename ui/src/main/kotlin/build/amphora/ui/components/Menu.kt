@@ -33,7 +33,8 @@ import build.amphora.ui.theme.overlineCase
 /**
  * Amphora's anchored popup menu: a raised graphite sheet with a hairline edge and the theme's
  * medium radius. Place it in a `Box` next to the control that opens it. Material's menu supplies
- * keyboard / gamepad traversal and dismissal; [AmphoraMenuItem] supplies the visuals.
+ * keyboard / gamepad traversal and dismissal; [AmphoraMenuItem] supplies the visuals. While
+ * [expanded] it is a [ModalLayer].
  */
 @Composable
 public fun AmphoraMenu(
@@ -46,6 +47,7 @@ public fun AmphoraMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = Amphora.colors
+    ModalLayer(active = expanded)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,

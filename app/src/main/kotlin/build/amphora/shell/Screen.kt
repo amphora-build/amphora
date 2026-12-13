@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import build.amphora.R
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.WidthClass
 import build.amphora.ui.theme.overlineCase
+import build.amphora.ui.theme.widthClassFor
 
 /** Widest a screen's content gets; beyond this, lines get too long to read. */
 val ContentMaxWidth: Dp = 1120.dp
@@ -90,7 +92,7 @@ fun Screen(
 ) {
     val insets = LocalScreenInsets.current
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val compact = this.maxWidth < 600.dp
+        val compact = widthClassFor(this.maxWidth) == WidthClass.Compact
         val gutter = if (compact) 12.dp else 28.dp
         val contentWidth = minOf(this.maxWidth, ContentMaxWidth)
         val layout = ScreenLayout(contentWidth - gutter * 2)
@@ -170,7 +172,7 @@ fun FixedScreen(
 ) {
     val insets = LocalScreenInsets.current
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val compact = this.maxWidth < 600.dp
+        val compact = widthClassFor(this.maxWidth) == WidthClass.Compact
         val gutter = if (compact) 12.dp else 28.dp
         val contentWidth = minOf(this.maxWidth, ContentMaxWidth)
         val layout = ScreenLayout(contentWidth - gutter * 2)

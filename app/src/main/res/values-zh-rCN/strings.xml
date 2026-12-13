@@ -593,12 +593,12 @@
     <string name="game_source_title">来源与更新</string>
     <string name="game_source_branch">分支</string>
     <string name="game_source_build">版本</string>
-    <string name="compat_tier_verified">ARM64 认证</string>
-    <string name="compat_tier_playable">ARM64 可玩</string>
-    <string name="compat_tier_unsupported">ARM64 不支持</string>
-    <string name="compat_tier_verified_short">ARM64 ✓</string>
+    <string name="compat_tier_verified">商店评级：已验证</string>
+    <string name="compat_tier_playable">商店评级：可玩</string>
+    <string name="compat_tier_unsupported">商店评级：不支持</string>
+    <string name="compat_tier_verified_short">已验证</string>
     <string name="compat_tier_playable_short">可玩</string>
-    <string name="compat_tier_unsupported_short">ARM64 ✕</string>
+    <string name="compat_tier_unsupported_short">不支持</string>
     <string name="controller_support_full">完整手柄</string>
     <string name="controller_support_partial">部分手柄</string>
     <string name="controller_support_none">键鼠操作</string>

@@ -4,7 +4,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -21,11 +25,29 @@ import androidx.compose.ui.unit.dp
 import build.amphora.ui.theme.Amphora
 
 /**
+ * Whether a focus indicator should be drawn for [interaction]: it reports focus and the player
+ * is driving with keys or a controller. Focus may exist in touch mode (a sheet's first row, a
+ * restored field, a programmatic `requestFocus`), but it is never shown there. Every focus ring,
+ * border and lift in `:ui` reads this, so the rule lives in one place.
+ */
+@Composable
+public fun rememberFocusVisible(interaction: InteractionSource): State<Boolean> {
+    val focused = interaction.collectIsFocusedAsState()
+    val inputMode = LocalInputModeManager.current
+    return remember(focused, inputMode) {
+        derivedStateOf { focusVisible(focused.value, touchMode = inputMode.inputMode == InputMode.Touch) }
+    }
+}
+
+/** The rule behind [rememberFocusVisible]: focus shows only outside touch mode. */
+internal fun focusVisible(focused: Boolean, touchMode: Boolean): Boolean = focused && !touchMode
+
+/**
  * Amphora's keyboard and gamepad focus indicator: an accent ring that traces [shape] while
- * [interactionSource] reports focus, and only outside touch mode: a programmatic focus while
- * the player is touching (a sheet's first row, a restored field) never lights a stray ring. [outset] pushes the ring outside the bounds (with a gap)
- * for artwork cards, so it never covers the cover; 0 draws it as an inner border for controls.
- * A 1dp canvas-dark halo on both sides keeps the ring legible over warm, accent-coloured art.
+ * [interactionSource] shows focus ([rememberFocusVisible]: never in touch mode). [outset] pushes
+ * the ring outside the bounds (with a gap) for artwork cards, so it never covers the cover; 0
+ * draws it as an inner border for controls. A 1dp canvas-dark halo on both sides keeps the ring
+ * legible over warm, accent-coloured art.
  */
 public fun Modifier.focusRing(
     interactionSource: InteractionSource,
@@ -34,13 +56,12 @@ public fun Modifier.focusRing(
     width: Dp = 2.dp,
     outset: Dp = 0.dp,
 ): Modifier = composed {
-    val focused by interactionSource.collectIsFocusedAsState()
-    val keyInput = LocalInputModeManager.current.inputMode != InputMode.Touch
+    val visible by rememberFocusVisible(interactionSource)
     val ringColor = if (color == Color.Unspecified) Amphora.colors.accent else color
     val haloColor = Amphora.colors.canvas
     val animatorScale = rememberAnimatorScale()
     val alpha by animateFloatAsState(
-        targetValue = if (focused && keyInput) 1f else 0f,
+        targetValue = if (visible) 1f else 0f,
         animationSpec = tween(scaledMs(120, animatorScale).toInt()),
         label = "focusRing",
     )

@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -89,6 +90,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.truncate
+
+/**
+ * Whether session labels that are not string resources yet (KBM preset titles and key captions)
+ * read in Chinese. Follows the composition's configuration, so an in-app language choice applies
+ * here exactly as it does to `stringResource`; the process default locale ignores that choice.
+ */
+@Composable
+internal fun rememberIsChinese(): Boolean {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { locale.language.startsWith("zh", ignoreCase = true) }
+}
 
 /** Live state of the shared 8-sector radial wheel rendered in Layer 1 (`SessionHudLayer`). */
 internal data class RadialMenuUiState(
@@ -147,7 +159,7 @@ internal fun VirtualKbmLeftDock(
     modifierLatches: Map<Int, ModifierLatch>,
     actions: KbmOverlayActions,
 ) {
-    val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+    val isChinese = rememberIsChinese()
     val u = rememberOverlayUnitDp(scaleFactor)
     val palette = rememberOverlayPalette(surfaceAlpha)
     val latestActions by rememberUpdatedState(actions)
@@ -225,7 +237,7 @@ internal fun VirtualKbmRightDock(
     surfaceAlpha: Float,
     actions: KbmOverlayActions,
 ) {
-    val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+    val isChinese = rememberIsChinese()
     val u = rememberOverlayUnitDp(scaleFactor)
     val palette = rememberOverlayPalette(surfaceAlpha)
     val latestActions by rememberUpdatedState(actions)
@@ -323,7 +335,7 @@ internal fun RadialMenuWheelOverlay(state: RadialMenuUiState?, modifier: Modifie
     )
     if (shown == null || (state == null && appear <= 0.001f)) return
 
-    val isChinese = remember { Locale.getDefault().language.startsWith("zh", ignoreCase = true) }
+    val isChinese = rememberIsChinese()
     val colors = Amphora.colors
     val palette = rememberOverlayPalette(WHEEL_PALETTE_ALPHA)
     val count = shown.slots.size.coerceAtLeast(1)

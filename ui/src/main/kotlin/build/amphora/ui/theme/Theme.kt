@@ -12,7 +12,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
-/** True on compact phone widths (`< 600dp`), where density and spacing tighten while tablets stay unchanged. */
+/**
+ * True where the enclosing region is [WidthClass.Compact] (`< 600dp`): density and spacing tighten
+ * while tablets stay unchanged. [AmphoraTheme] sets it from the window; a shell that takes width
+ * away from its content (a navigation rail) wraps that content in a nested [AmphoraTheme] with the
+ * width that is left.
+ */
 public val LocalAmphoraCompact: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { false }
 
 /** Access to Amphora's tokens inside [AmphoraTheme]. */
@@ -28,6 +33,11 @@ public object Amphora {
     public val compact: Boolean
         @Composable @ReadOnlyComposable
         get() = LocalAmphoraCompact.current
+
+    /** The window's layout contract: navigation placement, height class, content width class. */
+    public val layout: AmphoraLayout
+        @Composable @ReadOnlyComposable
+        get() = LocalAmphoraLayout.current
 }
 
 private val AmphoraShapes =
@@ -50,7 +60,7 @@ private val CompactAmphoraShapes =
 
 @Composable
 public fun AmphoraTheme(
-    compact: Boolean = LocalConfiguration.current.screenWidthDp < 600,
+    compact: Boolean = widthClassFor(LocalConfiguration.current.screenWidthDp.dp) == WidthClass.Compact,
     content: @Composable () -> Unit,
 ) {
     val colors = DarkAmphoraColors

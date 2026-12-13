@@ -117,13 +117,14 @@ fun PluginsScreen(onBack: (() -> Unit)?, onOpenCatalog: (String) -> Unit, onOpen
         onPauseOrDispose {}
     }
     // The hub's stage: the store game played (or installed) last, so the storefront opens on
-    // something of the player's rather than a list of plugins.
+    // something of the player's rather than a list of plugins. A game the player hid from the
+    // library is not put back on a stage here.
     val enabledIds = remember(ui.plugins) {
         ui.plugins.filter { it.trust == TrustStatus.Enabled }.map { it.pluginId }.toSet()
     }
     val showcase = remember(ui.games, ui.managed, enabledIds) {
         ui.games
-            .filter { ui.managed[it.id]?.pluginId in enabledIds }
+            .filter { !it.hidden && ui.managed[it.id]?.pluginId in enabledIds }
             .sortedByDescending { it.lastPlayedAt ?: it.addedAt }
             .take(4)
     }

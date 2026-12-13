@@ -42,8 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -86,13 +87,15 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     var activeTab by remember { mutableStateOf(SessionMenuTab.Display) }
     var confirmEnd by remember { mutableStateOf(false) }
     val resumeFocus = remember { FocusRequester() }
+    // Keys and a controller land on Resume; a finger that opened the menu parks no focus (and no
+    // ring) anywhere. A touch-opened menu still gets it on its first key press.
+    val keyInput = LocalInputModeManager.current.inputMode != InputMode.Touch
 
     LaunchedEffect(ui.menuOpen) {
-        if (!ui.menuOpen) {
-            confirmEnd = false
-        } else {
-            runCatching { resumeFocus.requestFocus() }
-        }
+        if (!ui.menuOpen) confirmEnd = false
+    }
+    LaunchedEffect(ui.menuOpen, keyInput) {
+        if (ui.menuOpen && keyInput) runCatching { resumeFocus.requestFocus() }
     }
 
     val telemetry by produceState(MenuTelemetry(), ui.menuOpen) {
@@ -541,9 +544,7 @@ private fun hudLabel(context: Context, mode: HudMode): String = context.getStrin
 private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
     val context = LocalContext.current
     val colors = Amphora.colors
-    // The session's own resources decide (an in-app language choice), not the process default.
-    val locale = LocalConfiguration.current.locales[0]
-    val isChinese = remember(locale) { locale.language.startsWith("zh", ignoreCase = true) }
+    val isChinese = rememberIsChinese()
     val padConnected = ui.physicalGamepads > 0
     val presetVisible = ui.overlayMode == VirtualOverlayMode.Kbm || (padConnected && ui.gamepadKbmActive)
     val preset = KbmPresets.resolveOrDefault(ui.kbmPresetId)

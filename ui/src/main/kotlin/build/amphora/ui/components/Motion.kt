@@ -5,11 +5,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -53,23 +54,9 @@ public fun Modifier.pressScale(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
 ): Modifier = composed {
-    val animatorScale = rememberAnimatorScale()
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val motion = enabled && animatorScale > 0f
-    val target =
-        when {
-            pressed && motion -> pressedScale
-            focused && motion -> FOCUS_LIFT
-            else -> 1f
-        }
-    val scale by animateFloatAsState(
-        targetValue = target,
-        animationSpec = tween(scaledMs(if (pressed) 90 else 160, animatorScale).toInt()),
-        label = "pressScale",
-    )
+    val scale by animatePressScale(interaction, enabled, pressedScale, focusedScale = FOCUS_LIFT)
     this
         .graphicsLayer {
             scaleX = scale
@@ -86,6 +73,42 @@ public fun Modifier.pressScale(
             onLongClick = onLongClick?.let { long -> { AmphoraHaptics.confirm(view).also { long() } } },
             onClick = onClick,
         )
+}
+
+/**
+ * The scale a pressable surface eases to: [pressedScale] while held, [focusedScale] while it shows
+ * focus ([rememberFocusVisible]), 1 otherwise. With motion turned off in the system settings it
+ * stays at 1: the press is still acknowledged by the ripple and the haptic, never by movement.
+ */
+@Composable
+internal fun animatePressScale(
+    interaction: InteractionSource,
+    enabled: Boolean,
+    pressedScale: Float,
+    focusedScale: Float = 1f,
+): State<Float> {
+    val animatorScale = rememberAnimatorScale()
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by rememberFocusVisible(interaction)
+    return animateFloatAsState(
+        targetValue = pressScaleTarget(pressed, focused, enabled && animatorScale > 0f, pressedScale, focusedScale),
+        animationSpec = tween(scaledMs(if (pressed) 90 else 160, animatorScale).toInt()),
+        label = "pressScale",
+    )
+}
+
+/** Where [animatePressScale] settles; [motion] is false for disabled surfaces and "remove animations". */
+internal fun pressScaleTarget(
+    pressed: Boolean,
+    focused: Boolean,
+    motion: Boolean,
+    pressedScale: Float,
+    focusedScale: Float,
+): Float = when {
+    !motion -> 1f
+    pressed -> pressedScale
+    focused -> focusedScale
+    else -> 1f
 }
 
 private const val FOCUS_LIFT = 1.03f

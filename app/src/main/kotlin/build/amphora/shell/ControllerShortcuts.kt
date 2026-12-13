@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,18 +36,102 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import build.amphora.R
 import build.amphora.ui.components.Hairline
+import build.amphora.ui.components.ModalLayers
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/**
- * "Focus the library search" requests (controller Y). Replayed, because Y from another tab fires
- * before the library is composed; the library header consumes it and clears the replay.
- */
-val LocalSearchRequests = compositionLocalOf { MutableSharedFlow<Unit>(replay = 1) }
+/** The controller buttons the shell routes at the window, ahead of Compose focus. */
+enum class PadButton {
+    X,
+    Y,
+    View,
+    LB,
+    RB,
+    ;
 
-/** What a controller key does at the shell level, before any screen sees it. */
-enum class ShellShortcut { PrevTab, NextTab, Search }
+    companion object {
+        fun of(keyCode: Int): PadButton? = when (keyCode) {
+            AndroidKeyEvent.KEYCODE_BUTTON_X -> X
+            AndroidKeyEvent.KEYCODE_BUTTON_Y -> Y
+            AndroidKeyEvent.KEYCODE_BUTTON_SELECT -> View
+            AndroidKeyEvent.KEYCODE_BUTTON_L1 -> LB
+            AndroidKeyEvent.KEYCODE_BUTTON_R1 -> RB
+            else -> null
+        }
+    }
+}
+
+/**
+ * What the window-level shortcuts can act on right now. The key router ([routePad]) and the
+ * on-screen legend ([hintsFor]) are both functions of this one value, so the legend can never
+ * promise a key the router would not take.
+ */
+data class ShortcutState(
+    /** A side sheet, dialog or menu is open over the page: the page's shortcuts stand down. */
+    val modal: Boolean = false,
+    /** The focused element offers quick actions. */
+    val quick: Boolean = false,
+    /** A toast with an action is showing. */
+    val held: Boolean = false,
+    /** The resumed screen has a tab strip of its own. */
+    val pageTabs: Boolean = false,
+    /** The resumed screen has a search field. */
+    val search: Boolean = false,
+)
+
+/** Where a routed pad button goes. */
+sealed interface PadRoute {
+    /** Not a shell shortcut right now: the key continues to the focused element. */
+    data object Pass : PadRoute
+
+    /** X: the focused element's quick actions. */
+    data object Quick : PadRoute
+
+    /** View: the visible toast's action. */
+    data object Held : PadRoute
+
+    /** LB / RB on a screen with its own tab strip: step it by [delta]. */
+    data class PageTab(val delta: Int) : PadRoute
+
+    /** LB / RB anywhere else: step the app's tabs by [delta]. */
+    data class ShellTab(val delta: Int) : PadRoute
+
+    /** Y: the resumed screen's own search field. */
+    data object Search : PadRoute
+}
+
+/**
+ * Routes [button] for [state]. Under a modal surface every shell shortcut passes: tabs must not
+ * switch, and the page must not search or open quick actions, behind an open sheet. Y is taken
+ * only where the screen in front registered a search field; it never jumps to another tab.
+ */
+fun routePad(button: PadButton, state: ShortcutState): PadRoute = when {
+    state.modal -> PadRoute.Pass
+    button == PadButton.X -> if (state.quick) PadRoute.Quick else PadRoute.Pass
+    button == PadButton.View -> if (state.held) PadRoute.Held else PadRoute.Pass
+    button == PadButton.Y -> if (state.search) PadRoute.Search else PadRoute.Pass
+    else -> {
+        val delta = if (button == PadButton.LB) -1 else 1
+        if (state.pageTabs) PadRoute.PageTab(delta) else PadRoute.ShellTab(delta)
+    }
+}
+
+/** One entry of the controller legend, in display order. */
+enum class PadHint { SwitchTab, Select, Quick, Held, Back, Search }
+
+/**
+ * The legend for [state]: exactly what [routePad] (plus A and B, which focus and Back handle)
+ * would act on. A modal surface leaves only its own keys.
+ */
+fun hintsFor(state: ShortcutState): List<PadHint> = buildList {
+    if (!state.modal) add(PadHint.SwitchTab)
+    add(PadHint.Select)
+    if (!state.modal && state.quick) add(PadHint.Quick)
+    if (!state.modal && state.held) add(PadHint.Held)
+    add(PadHint.Back)
+    if (!state.modal && state.search) add(PadHint.Search)
+}
 
 /**
  * Controller input seen at the window, before Compose focus routing: shoulder and face shortcuts
@@ -56,8 +139,12 @@ enum class ShellShortcut { PrevTab, NextTab, Search }
  * [MainActivity] feeds it; the shell collects it.
  */
 object ControllerInput {
-    val shortcuts = MutableSharedFlow<ShellShortcut>(extraBufferCapacity = 4)
+    /** App tab steps (-1 / +1) asked for by LB / RB. */
+    val tabSteps = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val active = MutableStateFlow(false)
+
+    /** Modal surfaces open in the app window; the shell provides it as `LocalModalLayers`. */
+    val modalLayers = ModalLayers()
 
     /** Whether the focused element offers quick actions (X), for the legend. */
     val quickAvailable = MutableStateFlow(false)
@@ -73,10 +160,23 @@ object ControllerInput {
     /** Page-local tab strips, innermost last: LB / RB step these before the app's own tabs. */
     private val pageTabs = ArrayList<Pair<Any, (Int) -> Unit>>()
 
+    /** Search fields of resumed screens, innermost last: Y enters the last one. */
+    private val searchTargets = ArrayList<Pair<Any, () -> Unit>>()
+
+    /** Whether the screen in front has a search field (Y), for the legend. */
+    val searchAvailable = MutableStateFlow(false)
+
     /** [owner] (a resumed screen with tabs) takes LB / RB as [step] (-1 / +1); null withdraws it. */
     fun registerPageTabs(owner: Any, step: ((Int) -> Unit)?) {
         pageTabs.removeAll { it.first === owner }
         if (step != null) pageTabs += owner to step
+    }
+
+    /** [owner] (a resumed screen with a search field) takes Y as [activate]; null withdraws it. */
+    fun registerSearch(owner: Any, activate: (() -> Unit)?) {
+        searchTargets.removeAll { it.first === owner }
+        if (activate != null) searchTargets += owner to activate
+        searchAvailable.value = searchTargets.isNotEmpty()
     }
 
     /** [owner] (a focused game card) offers [action] on X; null withdraws its offer. */
@@ -91,32 +191,34 @@ object ControllerInput {
         quickAvailable.value = quickAction != null
     }
 
+    private fun state() = ShortcutState(
+        modal = modalLayers.active,
+        quick = quickAction != null,
+        held = messageAction.value != null,
+        pageTabs = pageTabs.isNotEmpty(),
+        search = searchTargets.isNotEmpty(),
+    )
+
     /** Returns true when [event] was a shell shortcut and is consumed. */
     fun onKey(event: AndroidKeyEvent): Boolean {
         if (event.fromController()) active.value = true
-        val firstDown = event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0
-        when (event.keyCode) {
-            AndroidKeyEvent.KEYCODE_BUTTON_X -> {
-                val action = quickAction ?: return false
-                if (firstDown) action()
-                return true
-            }
-            AndroidKeyEvent.KEYCODE_BUTTON_SELECT -> {
-                val held = messageAction.value ?: return false
-                if (firstDown) held.run()
-                return true
-            }
-            AndroidKeyEvent.KEYCODE_BUTTON_L1, AndroidKeyEvent.KEYCODE_BUTTON_R1 -> {
-                val step = pageTabs.lastOrNull()?.second
-                if (step != null) {
-                    if (firstDown) step(if (event.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_L1) -1 else 1)
-                    return true
-                }
-            }
-        }
-        val shortcut = event.shellShortcut() ?: return false
-        if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) shortcuts.tryEmit(shortcut)
+        val button = PadButton.of(event.keyCode) ?: return false
+        val route = routePad(button, state())
+        if (route == PadRoute.Pass) return false
+        // The whole press is consumed (repeats and the release too); only its first down acts.
+        if (event.action == AndroidKeyEvent.ACTION_DOWN && event.repeatCount == 0) perform(route)
         return true
+    }
+
+    private fun perform(route: PadRoute) {
+        when (route) {
+            PadRoute.Pass -> Unit
+            PadRoute.Quick -> quickAction?.invoke()
+            PadRoute.Held -> messageAction.value?.run?.invoke()
+            is PadRoute.PageTab -> pageTabs.lastOrNull()?.second?.invoke(route.delta)
+            is PadRoute.ShellTab -> tabSteps.tryEmit(route.delta)
+            PadRoute.Search -> searchTargets.lastOrNull()?.second?.invoke()
+        }
     }
 
     fun onTouch() {
@@ -130,24 +232,21 @@ private fun AndroidKeyEvent.fromController(): Boolean =
         source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
         AndroidKeyEvent.isGamepadButton(keyCode)
 
-/** SteamOS-style shoulder and face shortcuts: LB / RB walk the tabs, Y jumps to search. */
-private fun AndroidKeyEvent.shellShortcut(): ShellShortcut? = when (keyCode) {
-    AndroidKeyEvent.KEYCODE_BUTTON_L1 -> ShellShortcut.PrevTab
-    AndroidKeyEvent.KEYCODE_BUTTON_R1 -> ShellShortcut.NextTab
-    AndroidKeyEvent.KEYCODE_BUTTON_Y -> ShellShortcut.Search
-    else -> null
-}
-
 /**
  * Docked console legend bar (SteamOS / PS5 style), shown only while a controller is driving
  * (the first touch hides it again) so it never floats over scrollable footer text or rows.
+ * [hints] comes from [hintsFor]: the bar lists what the keys do here and now, nothing else.
+ * [heldLabel] names the [PadHint.Held] action. [bottomInset] is off when a bar below already
+ * takes the navigation bar inset; [dense] trims the bar's height in short windows.
  */
 @Composable
 internal fun ControllerHints(
     visible: Boolean,
+    hints: List<PadHint>,
     modifier: Modifier = Modifier,
-    quick: Boolean = false,
-    held: String? = null,
+    heldLabel: String? = null,
+    bottomInset: Boolean = true,
+    dense: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -160,22 +259,32 @@ internal fun ControllerHints(
             Modifier
                 .fillMaxWidth()
                 .background(colors.canvas.copy(alpha = 0.96f))
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                .then(
+                    if (bottomInset) {
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Hairline()
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End),
+                    .padding(horizontal = if (dense) 16.dp else 24.dp, vertical = if (dense) 4.dp else 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (dense) 14.dp else 20.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Hint("LB RB", stringResource(R.string.hint_switch_tab))
-                Hint("A", stringResource(R.string.hint_select))
-                if (quick) Hint("X", stringResource(R.string.hint_quick))
-                if (held != null) Hint("View", held)
-                Hint("B", stringResource(R.string.hint_back))
-                Hint("Y", stringResource(R.string.hint_search))
+                hints.forEach { hint ->
+                    when (hint) {
+                        PadHint.SwitchTab -> Hint("LB RB", stringResource(R.string.hint_switch_tab))
+                        PadHint.Select -> Hint("A", stringResource(R.string.hint_select))
+                        PadHint.Quick -> Hint("X", stringResource(R.string.hint_quick))
+                        PadHint.Held -> heldLabel?.let { Hint("View", it) }
+                        PadHint.Back -> Hint("B", stringResource(R.string.hint_back))
+                        PadHint.Search -> Hint("Y", stringResource(R.string.hint_search))
+                    }
+                }
             }
         }
     }
@@ -221,6 +330,20 @@ fun PageTabsShortcut(enabled: Boolean = true, onStep: (Int) -> Unit) {
     LifecycleResumeEffect(owner, enabled) {
         if (enabled) ControllerInput.registerPageTabs(owner) { current(it) }
         onPauseOrDispose { ControllerInput.registerPageTabs(owner, null) }
+    }
+}
+
+/**
+ * Lets Y enter this screen's own search field while the screen is resumed: [onSearch] brings the
+ * field into view and activates it. Screens without one leave Y alone, and the legend omits it.
+ */
+@Composable
+fun SearchShortcut(enabled: Boolean = true, onSearch: () -> Unit) {
+    val owner = remember { Any() }
+    val current by rememberUpdatedState(onSearch)
+    LifecycleResumeEffect(owner, enabled) {
+        if (enabled) ControllerInput.registerSearch(owner) { current() }
+        onPauseOrDispose { ControllerInput.registerSearch(owner, null) }
     }
 }
 

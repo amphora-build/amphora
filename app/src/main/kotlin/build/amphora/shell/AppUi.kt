@@ -1,15 +1,18 @@
 package build.amphora.shell
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -19,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,11 +32,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.offset
@@ -47,6 +54,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Tune
@@ -84,6 +92,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -144,13 +153,21 @@ import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.Backdrop
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.LocalModalLayers
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.of
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.AmphoraLayout
+import build.amphora.ui.theme.AmphoraTheme
+import build.amphora.ui.theme.LocalAmphoraLayout
+import build.amphora.ui.theme.NavPlacement
+import build.amphora.ui.theme.NavRailWidth
+import build.amphora.ui.theme.amphoraLayoutFor
+import build.amphora.ui.theme.overlineCase
+import build.amphora.ui.theme.widthClassFor
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 private enum class Tab(@get:StringRes val labelRes: Int, val icon: ImageVector, val graph: Any, val root: Any) {
@@ -248,27 +265,27 @@ fun AmphoraAppUi() {
     val controllerActive by ControllerInput.active.collectAsStateWithLifecycle()
     val quickAvailable by ControllerInput.quickAvailable.collectAsStateWithLifecycle()
     val heldAction by ControllerInput.messageAction.collectAsStateWithLifecycle()
-    val searchRequests = remember { MutableSharedFlow<Unit>(replay = 1) }
+    val searchAvailable by ControllerInput.searchAvailable.collectAsStateWithLifecycle()
+    val modalLayers = ControllerInput.modalLayers
+    // The legend is a function of the router's own state: it lists what the keys do here and now.
+    val hints =
+        hintsFor(
+            ShortcutState(
+                modal = modalLayers.active,
+                quick = quickAvailable,
+                held = heldAction != null,
+                search = searchAvailable,
+            ),
+        )
     val currentOnTab = rememberUpdatedState(onTab)
     val tabFocus = remember { Tab.entries.associateWith { FocusRequester() } }
     LaunchedEffect(nav) {
-        ControllerInput.shortcuts.collect { shortcut ->
-            val index = visibleTabs.indexOf(selectedTab.value)
-
-            // Focus follows the switch onto the new tab's rail item, as on a console: leaving it on
-            // the old item would contradict the selection.
-            fun switchTo(tab: Tab) {
-                currentOnTab.value(tab)
-                runCatching { tabFocus.getValue(tab).requestFocus() }
-            }
-            when (shortcut) {
-                ShellShortcut.PrevTab -> switchTo(visibleTabs[(index - 1 + visibleTabs.size) % visibleTabs.size])
-                ShellShortcut.NextTab -> switchTo(visibleTabs[(index + 1) % visibleTabs.size])
-                ShellShortcut.Search -> {
-                    if (selectedTab.value != Tab.Library) nav.openTab(Tab.Library)
-                    searchRequests.tryEmit(Unit)
-                }
-            }
+        ControllerInput.tabSteps.collect { delta ->
+            val tab = visibleTabs.stepFrom(selectedTab.value, delta)
+            currentOnTab.value(tab)
+            // Focus follows the switch onto the new tab's item (rail or bottom bar), as on a
+            // console: leaving it on the old item would contradict the selection.
+            runCatching { tabFocus.getValue(tab).requestFocus() }
         }
     }
     Backdrop(
@@ -276,13 +293,21 @@ fun AmphoraAppUi() {
             .fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
     ) {
-        CompositionLocalProvider(LocalSearchRequests provides searchRequests) {
+        // Sheets, dialogs and menus anywhere in the window stand the shell's shortcuts down.
+        CompositionLocalProvider(LocalModalLayers provides modalLayers) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val wide = maxWidth >= 600.dp
                 // Bars and cutout only: the keyboard is not a screen inset. Including it (safeDrawing)
                 // recomposed the root and re-padded every list on each frame of the IME animation;
                 // screens with text inputs pad for the keyboard locally (imePadding).
                 val system = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+                // The window's layout contract, from the width a cutout or side bar leaves usable:
+                // where navigation sits, and whether the window is short.
+                val direction = LocalLayoutDirection.current
+                val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+                val usableWidth =
+                    maxWidth - sides.calculateStartPadding(direction) - sides.calculateEndPadding(direction)
+                val window = amphoraLayoutFor(usableWidth, maxHeight)
+                val showHints = controllerActive && !WindowInsets.isImeVisible
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -292,23 +317,22 @@ fun AmphoraAppUi() {
                             scaleY = s
                         },
                 ) {
-                    if (wide) {
-                        val showHints = controllerActive && !WindowInsets.isImeVisible
+                    if (window.nav == NavPlacement.Rail) {
                         Row(
                             Modifier.fillMaxSize().windowInsetsPadding(
                                 WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                             ),
                         ) {
-                            Rail(visibleTabs, selected, tabFocus, onTab)
+                            Rail(visibleTabs, selected, tabFocus, short = window.short, onSelect = onTab)
                             Column(Modifier.weight(1f).fillMaxHeight()) {
-                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                ContentSlot(window, Modifier.weight(1f).fillMaxWidth()) {
                                     ScreenInsets(
                                         PaddingValues(
                                             top = system.calculateTopPadding(),
                                             bottom = if (showHints) 0.dp else system.calculateBottomPadding(),
                                         ),
                                     ) {
-                                        AppNavHost(nav = nav)
+                                        AppNavHost(nav = nav, sidewaysTabs = false)
                                     }
                                     // Toasts sit in the bottom-right corner aligned to the screen's content
                                     // gutter, clear of centered content and flush with page controls.
@@ -339,22 +363,38 @@ fun AmphoraAppUi() {
                                 }
                                 ControllerHints(
                                     visible = showHints,
-                                    quick = quickAvailable,
-                                    held = heldAction?.label,
+                                    hints = hints,
+                                    heldLabel = heldAction?.label,
+                                    dense = window.short,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                            ContentSlot(
+                                window,
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                            ) {
                                 // The bottom bar takes the navigation bar inset.
                                 ScreenInsets(PaddingValues(top = system.calculateTopPadding())) {
-                                    AppNavHost(nav = nav)
+                                    AppNavHost(nav = nav, sidewaysTabs = true)
                                 }
                                 messages(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
                             }
-                            BottomBar(visibleTabs, selected, onTab)
+                            ControllerHints(
+                                visible = showHints,
+                                hints = hints,
+                                heldLabel = heldAction?.label,
+                                // The bar below takes the navigation bar inset.
+                                bottomInset = false,
+                                dense = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            BottomBar(visibleTabs, selected, tabFocus, onTab)
                         }
                     }
                 }
@@ -381,6 +421,21 @@ fun AmphoraAppUi() {
     }
 }
 
+/**
+ * The region the screens get, beside the rail or above the bottom bar. Its measured width, not the
+ * window's, decides the screens' density: content left compact by the rail gets compact tokens
+ * ([Amphora.compact]), and [Amphora.layout] carries the width class that is really there.
+ */
+@Composable
+private fun ContentSlot(window: AmphoraLayout, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(modifier) {
+        val layout = window.copy(content = widthClassFor(maxWidth))
+        CompositionLocalProvider(LocalAmphoraLayout provides layout) {
+            AmphoraTheme(compact = layout.compact) { content() }
+        }
+    }
+}
+
 private fun NavHostController.openTab(tab: Tab) {
     navigate(tab.graph) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
@@ -390,25 +445,41 @@ private fun NavHostController.openTab(tab: Tab) {
 }
 
 @Composable
-private fun AppNavHost(nav: NavHostController) {
+private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
+    val sideways by rememberUpdatedState(sidewaysTabs)
     NavHost(
         navController = nav,
         startDestination = LibraryGraph,
-        // Tabs stack like the rail that picks them: the next tab rises from below (the previous one
-        // settles from above) with a slight scale; pushes inside a tab keep the sideways drift.
+        // Tabs move the way the control that picks them is laid out. Beside the rail they stack:
+        // the next tab rises from below (the previous one settles from above). Above the bottom bar
+        // they sit side by side: the next tab comes in from its side. Both with a slight scale;
+        // pushes inside a tab keep the sideways drift.
         enterTransition = {
             when (val dir = tabDirection(initialState.destination, targetState.destination)) {
                 0 -> fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 28 }
-                else ->
+                else -> {
+                    val slide =
+                        if (sideways) {
+                            slideInHorizontally(tween(TAB_IN_MS, easing = EaseOutCubic)) { dir * it / 22 }
+                        } else {
+                            slideInVertically(tween(TAB_IN_MS, easing = EaseOutCubic)) { dir * it / 22 }
+                        }
                     fadeIn(tween(TAB_IN_MS, delayMillis = TAB_OUT_MS / 2)) +
-                        slideInVertically(tween(TAB_IN_MS, easing = EaseOutCubic)) { dir * it / 22 } +
+                        slide +
                         scaleIn(tween(TAB_IN_MS, easing = EaseOutCubic), initialScale = 0.985f)
+                }
             }
         },
         exitTransition = {
             when (val dir = tabDirection(initialState.destination, targetState.destination)) {
                 0 -> fadeOut(tween(160))
-                else -> fadeOut(tween(TAB_OUT_MS)) + slideOutVertically(tween(TAB_OUT_MS)) { -dir * it / 48 }
+                else ->
+                    fadeOut(tween(TAB_OUT_MS)) +
+                        if (sideways) {
+                            slideOutHorizontally(tween(TAB_OUT_MS)) { -dir * it / 48 }
+                        } else {
+                            slideOutVertically(tween(TAB_OUT_MS)) { -dir * it / 48 }
+                        }
             }
         },
         popEnterTransition = { fadeIn(tween(220)) },
@@ -524,8 +595,18 @@ private fun AppNavHost(nav: NavHostController) {
     }
 }
 
+/**
+ * The navigation rail. [short] windows (a phone on its side) drop the mark and tighten the
+ * padding, so three tabs and the status badge fit a 320dp-tall window.
+ */
 @Composable
-private fun Rail(tabs: List<Tab>, selected: Tab, focus: Map<Tab, FocusRequester>, onSelect: (Tab) -> Unit) {
+private fun Rail(
+    tabs: List<Tab>,
+    selected: Tab,
+    focus: Map<Tab, FocusRequester>,
+    short: Boolean,
+    onSelect: (Tab) -> Unit,
+) {
     val colors = Amphora.colors
     val view = LocalView.current
     val density = LocalDensity.current
@@ -548,13 +629,16 @@ private fun Rail(tabs: List<Tab>, selected: Tab, focus: Map<Tab, FocusRequester>
     Column(
         Modifier
             .fillMaxHeight()
-            .width(88.dp)
+            // The edge hairline below completes NavRailWidth.
+            .width(NavRailWidth - 1.dp)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-            .padding(vertical = 20.dp),
+            .padding(vertical = if (short) 8.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AmphoraMark(Modifier.width(22.dp))
-        Spacer(Modifier.height(28.dp))
+        if (!short) {
+            AmphoraMark(Modifier.width(22.dp))
+            Spacer(Modifier.height(28.dp))
+        }
         Box(contentAlignment = Alignment.TopCenter) {
             if (railPositioned) {
                 // Critically damped indicator pill behind the active tab icon.
@@ -633,11 +717,12 @@ private fun RailItem(tab: Tab, selected: Boolean, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun BottomBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
+private fun BottomBar(tabs: List<Tab>, selected: Tab, focus: Map<Tab, FocusRequester>, onSelect: (Tab) -> Unit) {
     val colors = Amphora.colors
     val view = LocalView.current
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        ReturnToGameBar()
         Row(
             Modifier
                 .fillMaxWidth()
@@ -648,7 +733,11 @@ private fun BottomBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEach { tab ->
-                BottomBarItem(tab = tab, selected = tab == selected) {
+                BottomBarItem(
+                    tab = tab,
+                    selected = tab == selected,
+                    modifier = Modifier.focusRequester(focus.getValue(tab)),
+                ) {
                     if (tab != selected) AmphoraHaptics.tick(view)
                     onSelect(tab)
                 }
@@ -657,8 +746,69 @@ private fun BottomBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
     }
 }
 
+/**
+ * The bottom bar's way back into a running game: one tap from any tab, the phone layout's
+ * counterpart of the rail's status badge. It slides in only while a session is live.
+ */
 @Composable
-private fun BottomBarItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+private fun ReturnToGameBar() {
+    val graph = LocalAppGraph.current
+    val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
+    val live = (session as? SessionState.Live)?.session
+    // Keeps the title while the bar animates out after the session ended.
+    val shown = remember { mutableStateOf(live) }.apply { if (live != null) value = live }.value
+    val colors = Amphora.colors
+    val shape = MaterialTheme.shapes.medium
+    AnimatedVisibility(
+        visible = live != null,
+        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+                .heightIn(min = 48.dp)
+                .clip(shape)
+                .background(colors.ok.copy(alpha = 0.08f))
+                .border(1.dp, colors.ok.copy(alpha = 0.28f), shape)
+                .focusableClick(shape, onClickLabel = stringResource(R.string.status_resume_session)) {
+                    graph.launcher.resume()
+                }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatusDot(Tone.Ok, pulse = true, size = 7.dp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.pill_running).overlineCase(),
+                    style = Amphora.type.overline,
+                    color = colors.ok,
+                    maxLines = 1,
+                )
+                Text(
+                    shown?.title.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                stringResource(R.string.game_btn_resume),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.ok,
+                maxLines = 1,
+            )
+            Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = colors.ok, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun BottomBarItem(tab: Tab, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = Amphora.colors
     val pillBg by animateColorAsState(
         targetValue = if (selected) colors.accentSoft else colors.canvas.copy(alpha = 0f),
@@ -673,7 +823,7 @@ private fun BottomBarItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
         label = "bottomLabelColor",
     )
     Column(
-        Modifier
+        modifier
             .width(72.dp)
             .clip(MaterialTheme.shapes.medium)
             .focusableClick(MaterialTheme.shapes.medium, role = Role.Tab, onClick = onClick)

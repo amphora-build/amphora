@@ -36,6 +36,9 @@ import build.amphora.ui.theme.overlineCase
  * of clipping), and actions that align right and wrap onto a second line on narrow phones
  * instead of overflowing. Keep the primary action last.
  *
+ * A shown dialog is a [ModalLayer]: the host's window-level controller shortcuts and their legend
+ * stand down until it closes.
+ *
  * [filterTouchesWhenObscured] drops touches while another app draws over the dialog, for
  * confirmations an external caller can trigger (tapjacking guard).
  */
@@ -53,6 +56,7 @@ public fun AmphoraDialog(
 ) {
     val colors = Amphora.colors
     val compact = Amphora.compact
+    ModalLayer()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         if (filterTouchesWhenObscured) {
             val root = LocalView.current.rootView

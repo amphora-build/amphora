@@ -35,7 +35,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -75,9 +74,9 @@ import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
 import build.amphora.shell.ContentMaxWidth
-import build.amphora.shell.LocalSearchRequests
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
+import build.amphora.shell.SearchShortcut
 import build.amphora.shell.gridItems
 import build.amphora.shell.quickActionTarget
 import build.amphora.shell.rememberLaunchGate
@@ -103,6 +102,8 @@ import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.WidthClass
+import build.amphora.ui.theme.widthClassFor
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -186,17 +187,13 @@ fun LibraryScreen(
     }
     val showSearch = (allGames?.size ?: 0) >= SEARCH_MIN_GAMES || ui.hiddenCount > 0 || ui.query.isNotEmpty()
     val searchController = rememberSearchFieldController()
-    val searchRequests = LocalSearchRequests.current
-    val searchAvailable by rememberUpdatedState(showSearch)
-    // Gamepad Y: collected here, not in the header item, which is not composed once scrolled away.
-    LaunchedEffect(searchRequests) {
-        searchRequests.collect {
-            searchRequests.resetReplayCache()
-            if (searchAvailable) {
-                listState.scrollToItem(0)
-                withFrameNanos {}
-                searchController.activate()
-            }
+    // Gamepad Y: registered here, not in the header item, which is not composed once scrolled away.
+    // A library too small to show the field registers nothing, so Y and its legend stay off.
+    SearchShortcut(enabled = showSearch) {
+        scope.launch {
+            listState.scrollToItem(0)
+            withFrameNanos {}
+            searchController.activate()
         }
     }
 
@@ -229,9 +226,15 @@ fun LibraryScreen(
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val gutter = if (maxWidth < 600.dp) 12.dp else 28.dp
-        val stageHeight = spotlightStageHeight(minOf(maxWidth, ContentMaxWidth) - gutter * 2)
-        val headerBand = if (maxWidth < 600.dp) STAGE_HEADER_BAND_COMPACT else STAGE_HEADER_BAND
+        val compact = widthClassFor(maxWidth) == WidthClass.Compact
+        val gutter = if (compact) 12.dp else 28.dp
+        // A phone on its side: the stage takes under half the viewport instead of all of it.
+        val stageHeight =
+            spotlightStageHeight(
+                contentWidth = minOf(maxWidth, ContentMaxWidth) - gutter * 2,
+                shortViewport = if (Amphora.layout.short) maxHeight else null,
+            )
+        val headerBand = if (compact) STAGE_HEADER_BAND_COMPACT else STAGE_HEADER_BAND
         // How far the list has carried the spotlight up, anchored on its key (banners may sit above it).
         val stage = rememberStageScroll(listState, "spotlight", with(density) { headerBand.toPx() })
         if (hero != null) {

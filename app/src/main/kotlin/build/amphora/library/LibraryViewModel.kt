@@ -3,7 +3,6 @@ package build.amphora.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import build.amphora.AppGraph
-import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.engine.Support
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -47,8 +45,6 @@ data class LibraryUi(
     val ended: EndedSession?,
     /** Live resolved settings for the spotlighted Hero game. */
     val heroSettings: ResolvedSettings? = null,
-    /** Inspected Wine prefix info for the spotlighted Hero game. */
-    val heroPrefix: PrefixInfo? = null,
     /** Non-null when this device's GPU/ABI is unsupported (e.g. Mali, non-Adreno). */
     val unsupported: Support.Unsupported? = null,
     /** The title filter typed into the library search field. */
@@ -166,21 +162,6 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
             .flatMapLatest { game -> if (game == null) flowOf(null) else sdk.settings.game(game) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val heroPrefix: StateFlow<PrefixInfo?> =
-        combine(
-            heroGame.map { it?.prefixId }.distinctUntilChanged(),
-            sdk.sessions.state.map { it is SessionState.Idle }.distinctUntilChanged(),
-        ) { prefixId, _ -> prefixId }
-            .mapLatest { prefixId ->
-                try {
-                    prefixId?.let { sdk.prefixes.info(it) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
     val state: StateFlow<LibraryUi> =
         combine(
             combine(orderedGames, sort, sdk.runtime.state, sdk.sessions.state, dismissed) {
@@ -194,13 +175,11 @@ class LibraryViewModel(private val graph: AppGraph) : ViewModel() {
                 LibraryUi(games, sortMode, runtime, session, ended)
             },
             heroSettings,
-            heroPrefix,
             unsupported,
             combine(query, spotlight, ::Pair),
-        ) { base, settings, prefix, unsupportedDevice, (filter, picked) ->
+        ) { base, settings, unsupportedDevice, (filter, picked) ->
             base.copy(
                 heroSettings = settings,
-                heroPrefix = prefix,
                 unsupported = unsupportedDevice,
                 query = filter,
                 spotlightId = picked,

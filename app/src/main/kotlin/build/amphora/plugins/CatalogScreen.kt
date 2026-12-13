@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -108,6 +109,7 @@ import build.amphora.sdk.session.LaunchTarget
 import build.amphora.shell.LaunchGate
 import build.amphora.shell.Screen
 import build.amphora.shell.ScreenLayout
+import build.amphora.shell.SearchShortcut
 import build.amphora.shell.gridItems
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.ui.components.AmphoraButton
@@ -138,6 +140,7 @@ import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * Full-page browse/install destination for one enabled game source plugin (peer to AddGameScreen).
@@ -211,6 +214,15 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val isBusy = if (ui.isRemoteSearch) ui.searching else ui.loading
     val isLoaded = if (ui.isRemoteSearch) ui.searchLoaded else ui.loaded
     var searchExpanded by rememberSaveable(pluginId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Gamepad Y searches this store, once it is connected and set up.
+    SearchShortcut(enabled = ready) {
+        searchExpanded = true
+        scope.launch {
+            listState.scrollToItem(0)
+            searchController.activate()
+        }
+    }
 
     // True infinite scroll: prefetch the next page automatically when within 3 items of the bottom.
     LaunchedEffect(listState, ui.isRemoteSearch, ui.selectedFeedId, hasNextPage) {
@@ -351,8 +363,8 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                     item(key = "state") {
                         Callout(stringResource(R.string.catalog_connecting, name), tone = Tone.Accent, pulse = true)
                     }
-                    val spacing = if (layout.wide) 16.dp else 12.dp
-                    catalogSkeleton(layout.columns(if (layout.wide) 196.dp else 148.dp, spacing), spacing)
+                    // The grid's own geometry: cards replace placeholders in place, nothing reflows.
+                    catalogSkeleton(catalogGridSpec(layout))
                 }
                 CatalogConnection.Unavailable ->
                     item(key = "state") {
@@ -739,12 +751,20 @@ private fun NeedsSetup(handshake: HandshakeResult, onSetup: (PendingIntent) -> U
     }
 }
 
+/** The store grid's columns and gaps: one geometry for the loading skeleton and the real cards. */
+internal data class CatalogGridSpec(val columns: Int, val spacing: Dp)
+
+internal fun catalogGridSpec(layout: ScreenLayout): CatalogGridSpec {
+    val spacing = if (layout.wide) 16.dp else 12.dp
+    return CatalogGridSpec(layout.columns(if (layout.wide) 236.dp else 156.dp, spacing), spacing)
+}
+
 /** Two rows of placeholder cards shaped like the real grid, while the first page loads. */
-private fun LazyListScope.catalogSkeleton(columns: Int, spacing: Dp) {
+private fun LazyListScope.catalogSkeleton(grid: CatalogGridSpec) {
     gridItems(
-        items = List(columns * 2) { it },
-        columns = columns,
-        spacing = spacing,
+        items = List(grid.columns * 2) { it },
+        columns = grid.columns,
+        spacing = grid.spacing,
         key = { "skeleton-$it" },
         contentType = "store-skeleton",
     ) {
@@ -813,17 +833,16 @@ private fun LazyListScope.catalogGrid(
             }
         }
     }
-    val spacing = if (layout.wide) 16.dp else 12.dp
-    val columns = layout.columns(if (layout.wide) 236.dp else 156.dp, spacing)
+    val grid = catalogGridSpec(layout)
     if (games.isEmpty() && isBusy) {
-        catalogSkeleton(columns, spacing)
+        catalogSkeleton(grid)
         return
     }
     if (games.isNotEmpty()) {
         gridItems(
             items = games,
-            columns = columns,
-            spacing = spacing,
+            columns = grid.columns,
+            spacing = grid.spacing,
             key = { it.sourceGameId },
             contentType = "store-card",
         ) { game ->

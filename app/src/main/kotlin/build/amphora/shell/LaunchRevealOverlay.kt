@@ -1,5 +1,6 @@
 package build.amphora.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,6 +76,7 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.ModalLayer
 import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.rememberAnimatorScale
 import build.amphora.ui.components.rememberFilmGrain
@@ -134,6 +137,13 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
     }
 
     HideSystemBarsWhile(transition != null || returning != null)
+    // A flood covers the page: LB / RB / Y / X must not act on what the player cannot see.
+    ModalLayer(active = transition != null || returning != null)
+
+    // Back (gamepad B) under the launch flood belongs to the launch, never to the page behind it:
+    // it cancels a launch that is still being prepared, and is swallowed once the session has
+    // taken over (cancelLaunch is a no-op from then on).
+    BackHandler(enabled = transition != null) { launcher.cancelLaunch() }
 
     LaunchedEffect(transition, returning) {
         if (transition == null && returning == null) progressCallback(0f)
@@ -148,6 +158,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
                 preparingPlugin = preparingPlugin,
                 cloudSync = cloudSync,
                 step = (session as? SessionState.Launching)?.step,
+                onCancel = launcher::cancelLaunch,
                 onProgress = progressCallback,
             )
         back != null ->
@@ -197,6 +208,7 @@ private fun LaunchFloodCanvas(
     preparingPlugin: Boolean,
     cloudSync: CloudSyncOverlayState?,
     step: LaunchStep?,
+    onCancel: () -> Unit,
     onProgress: (Float) -> Unit,
 ) {
     val colors = Amphora.colors
@@ -381,21 +393,32 @@ private fun LaunchFloodCanvas(
                         textAlign = TextAlign.Center,
                     )
                 }
-                if (sync != null) {
-                    Spacer(Modifier.height(14.dp))
-                    AmphoraButton(
-                        text = stringResource(R.string.btn_skip_sync),
-                        onClick = sync.onSkip,
-                        kind = ButtonKind.Ghost,
-                        size = ButtonSize.Compact,
-                    )
-                } else if (elapsedSec >= 2) {
+                if (sync == null && elapsedSec >= 2) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.session_elapsed_seconds, elapsedSec),
                         style = Amphora.type.monoSmall,
                         color = colors.textFaint,
                         textAlign = TextAlign.Center,
+                    )
+                }
+                // Every slow step shown here runs before the session takes over, so it can still
+                // be called off (Back / gamepad B does the same).
+                Spacer(Modifier.height(if (sync != null) 14.dp else 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (sync != null) {
+                        AmphoraButton(
+                            text = stringResource(R.string.btn_skip_sync),
+                            onClick = sync.onSkip,
+                            kind = ButtonKind.Ghost,
+                            size = ButtonSize.Compact,
+                        )
+                    }
+                    AmphoraButton(
+                        text = stringResource(R.string.btn_cancel),
+                        onClick = onCancel,
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
                     )
                 }
             }

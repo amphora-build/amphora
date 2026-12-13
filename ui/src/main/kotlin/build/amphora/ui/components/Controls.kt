@@ -68,10 +68,15 @@ import build.amphora.ui.theme.overlineCase
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** "amphora▍" with a terminal cursor that blinks at a terminal's pace. */
+/**
+ * "amphora▍" with a terminal cursor that blinks at a terminal's pace. With motion turned off in
+ * the system settings the cursor holds steady (an infinite animation would otherwise skip to its
+ * last keyframe and hide it).
+ */
 @Composable
 public fun Wordmark(modifier: Modifier = Modifier) {
     val colors = Amphora.colors
+    val still = rememberAnimatorScale() == 0f
     val blink by rememberInfiniteTransition(label = "cursor").animateFloat(
         initialValue = 1f,
         targetValue = 1f,
@@ -103,7 +108,7 @@ public fun Wordmark(modifier: Modifier = Modifier) {
             Modifier
                 .width(9.dp)
                 .height(18.dp)
-                .alpha(blink)
+                .alpha(if (still) 1f else blink)
                 .background(colors.accent),
         )
     }
@@ -131,15 +136,17 @@ public fun <T> Segmented(
     val bounds = remember(options) { mutableStateMapOf<Int, SegmentBounds>() }
     val selectedIdx = options.indexOf(selected)
     val targetBounds = bounds[selectedIdx]
+    val still = rememberAnimatorScale() == 0f
 
     val indicatorX = remember(options) { Animatable(0f) }
     val indicatorW = remember(options) { Animatable(0f) }
     var positioned by remember(options) { mutableStateOf(false) }
 
-    LaunchedEffect(targetBounds) {
+    LaunchedEffect(targetBounds, still) {
         val target = targetBounds ?: return@LaunchedEffect
-        if (!positioned) {
-            // Snap cleanly on initial layout so indicators never zip across on screen open.
+        if (!positioned || still) {
+            // Snap cleanly on initial layout so indicators never zip across on screen open, and
+            // always when the user turned motion off.
             indicatorX.snapTo(target.x)
             indicatorW.snapTo(target.width)
             positioned = true

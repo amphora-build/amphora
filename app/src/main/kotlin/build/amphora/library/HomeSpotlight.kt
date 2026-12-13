@@ -89,6 +89,7 @@ import build.amphora.ui.components.pressScale
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatAgo
 import build.amphora.ui.theme.Amphora
+import build.amphora.ui.theme.CompactMaxWidth
 import build.amphora.ui.theme.overlineCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -107,13 +108,31 @@ private const val JUST_ENDED_MS = 10 * 60_000L
  */
 internal const val HEADER_RATIO = 920f / 430f
 
-/** Height of the transparent stage the spotlight text sits on (the backdrop runs taller, under the shelf). */
-internal fun spotlightStageHeight(contentWidth: Dp): Dp = if (contentWidth >= 600.dp) {
-    (contentWidth / SPOTLIGHT_RATIO).coerceIn(248.dp, 300.dp)
-} else {
+/**
+ * Height of the transparent stage the spotlight text sits on (the backdrop runs taller, under the
+ * shelf). [shortViewport] is the viewport height of a short window (a phone on its side), null
+ * otherwise: there the stage takes under half of it, whatever the width, so the play button and
+ * the top of the shelf both stay above the fold.
+ */
+internal fun spotlightStageHeight(contentWidth: Dp, shortViewport: Dp? = null): Dp = when {
+    shortViewport != null ->
+        (shortViewport * SHORT_STAGE_FRACTION).coerceIn(SHORT_STAGE_MIN, SHORT_STAGE_MAX)
+    contentWidth >= CompactMaxWidth -> (contentWidth / SPOTLIGHT_RATIO).coerceIn(248.dp, 300.dp)
     // Phones stack: an art band, then the text block rising a little into its fade.
-    contentWidth * COMPACT_ART_FRACTION + COMPACT_TEXT_BLOCK - COMPACT_TEXT_RISE
+    else -> contentWidth * COMPACT_ART_FRACTION + COMPACT_TEXT_BLOCK - COMPACT_TEXT_RISE
 }
+
+/**
+ * Whether a stage [contentWidth] wide lays out side by side (text left, art right) rather than
+ * stacked. A short window always does: stacking spends the height it does not have.
+ */
+internal fun stageSideBySide(contentWidth: Dp, short: Boolean): Boolean = short || contentWidth >= CompactMaxWidth
+
+private const val SHORT_STAGE_FRACTION = 0.46f
+
+/** Room for the status line, a one-line title and the action row. */
+private val SHORT_STAGE_MIN = 132.dp
+private val SHORT_STAGE_MAX = 180.dp
 
 private const val COMPACT_ART_FRACTION = 0.40f
 private val COMPACT_TEXT_BLOCK = 158.dp
@@ -170,7 +189,7 @@ internal fun SpotlightBackdrop(
                 )
             },
     ) {
-        val wide = maxWidth >= 600.dp
+        val wide = stageSideBySide(maxWidth, Amphora.layout.short)
         // Each frame carries its own game and art, so the outgoing frame keeps showing the old game
         // while the new one fades in over it. A new image for the same game (card cover upgraded to
         // the stage hero) is a frame of its own too: it fades in instead of popping.
@@ -270,8 +289,9 @@ internal fun SpotlightBanner(
     onPromoteExe: (() -> Unit)? = null,
     onMore: () -> Unit = {},
 ) {
+    val short = Amphora.layout.short
     BoxWithConstraints(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomStart) {
-        val wide = maxWidth >= 600.dp
+        val wide = stageSideBySide(maxWidth, short)
         Box(
             Modifier
                 .widthIn(max = if (wide) maxWidth * 0.58f else maxWidth)
@@ -286,6 +306,7 @@ internal fun SpotlightBanner(
                 running,
                 canLaunch,
                 wide,
+                short,
                 onOpen,
                 onPlay,
                 onResume,
@@ -370,6 +391,8 @@ private fun SpotlightText(
     running: Boolean,
     canLaunch: Boolean,
     wide: Boolean,
+    // A short window: the status, a one-line title and the actions; "when and how" yields its line.
+    dense: Boolean,
     onOpen: () -> Unit,
     onPlay: (Rect?) -> Unit,
     onResume: () -> Unit,
@@ -387,7 +410,7 @@ private fun SpotlightText(
         if (ended == null) game.lastPlayedAt?.let { add(formatAgo(it, now)) }
         if (game.playSeconds > 0L) add(formatSpotlightPlaytime(game.playSeconds))
     }.joinToString(" · ").ifEmpty { stringResource(R.string.library_never_played) }
-    val buttonSize = if (wide) ButtonSize.Large else ButtonSize.Regular
+    val buttonSize = if (wide && !dense) ButtonSize.Large else ButtonSize.Regular
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running || ended != null) StatusDot(Tone.Ok, pulse = running, size = 6.dp)
@@ -404,29 +427,34 @@ private fun SpotlightText(
             )
             if (sourceLabel != null) Tag(sourceLabel, tone = Tone.Accent)
         }
-        StageTitle(game.title, artwork, wide)
+        StageTitle(game.title, artwork, wide, dense = dense)
         // When and how long (sans) | how it runs (mono): one baseline, split by a hairline.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                meta,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
-                maxLines = 1,
-                modifier = Modifier.alignByBaseline(),
-            )
-            if (wide) {
-                Box(Modifier.width(1.dp).height(12.dp).background(colors.hairlineStrong))
+        if (!dense) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    spotlightSpec(game, resolved),
-                    style = Amphora.type.monoSmall,
-                    color = colors.textFaint,
+                    meta,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.alignByBaseline(),
                 )
+                if (wide) {
+                    Box(Modifier.width(1.dp).height(12.dp).background(colors.hairlineStrong))
+                    Text(
+                        spotlightSpec(game, resolved),
+                        style = Amphora.type.monoSmall,
+                        color = colors.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(if (wide) 10.dp else 6.dp))
+        Spacer(Modifier.height(if (wide && !dense) 10.dp else 6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -503,10 +531,12 @@ internal fun formatSpotlightPlaytime(seconds: Long): String {
 }
 
 /**
- * Recently played, as a shelf of capsules under the spotlight. Focus (D-pad) or a first tap puts a
- * game in the spotlight; a tap on the game already there opens it, so touch never launches by
- * accident and the controller can browse without opening pages. D-pad browsing settles for a beat
- * before the stage follows, and the stage art of the spotlit game's neighbours is warmed ahead.
+ * Recently played, as a shelf of capsules under the spotlight. One grammar with every other card
+ * in the app: activating a capsule (a tap, A) opens the game; focus previews it. D-pad focus puts
+ * a game in the spotlight after it settles for a beat, so the controller browses without opening
+ * pages, and the stage art of the spotlit game's neighbours is warmed ahead. Touch has no focus to
+ * preview with, so a tap simply opens, exactly like a tap on the grid below; nothing on this shelf
+ * launches a game.
  */
 @Composable
 internal fun RecentShelf(
@@ -580,7 +610,7 @@ internal fun RecentShelf(
                 },
                 onClick = {
                     pendingSelect?.cancel()
-                    if (game.id == selectedId) onOpen(game.id) else onSelect(game.id)
+                    onOpen(game.id)
                 },
                 onQuick = { onQuick(game) },
             )
@@ -680,7 +710,7 @@ private fun ShelfCapsule(
 
 /** Shelf tiles: about four and a half across, so the row reads as browsable at a glance. */
 internal fun shelfCapsuleWidth(contentWidth: Dp): Dp =
-    if (contentWidth < 600.dp) 168.dp else (contentWidth / 4.6f).coerceIn(176.dp, 232.dp)
+    if (contentWidth < CompactMaxWidth) 168.dp else (contentWidth / 4.6f).coerceIn(176.dp, 232.dp)
 
 /**
  * A stage's title: the game's transparent logo when it has one (console style, the mark is the
@@ -688,7 +718,13 @@ internal fun shelfCapsuleWidth(contentWidth: Dp): Dp =
  * steps down a size rather than compete with it.
  */
 @Composable
-internal fun StageTitle(title: String, artwork: GameArtwork, wide: Boolean, modifier: Modifier = Modifier) {
+internal fun StageTitle(
+    title: String,
+    artwork: GameArtwork,
+    wide: Boolean,
+    modifier: Modifier = Modifier,
+    dense: Boolean = false,
+) {
     val logo = artwork.logo
     if (logo != null) {
         Image(
@@ -698,7 +734,13 @@ internal fun StageTitle(title: String, artwork: GameArtwork, wide: Boolean, modi
             alignment = Alignment.CenterStart,
             modifier = modifier
                 .padding(vertical = 4.dp)
-                .heightIn(max = if (wide) 96.dp else 64.dp)
+                .heightIn(
+                    max = when {
+                        dense -> 48.dp
+                        wide -> 96.dp
+                        else -> 64.dp
+                    },
+                )
                 .widthIn(max = if (wide) 380.dp else 260.dp),
         )
         return
@@ -706,12 +748,12 @@ internal fun StageTitle(title: String, artwork: GameArtwork, wide: Boolean, modi
     Text(
         title,
         style = when {
-            !wide -> MaterialTheme.typography.headlineSmall
+            dense || !wide -> MaterialTheme.typography.headlineSmall
             artwork.cover != null && artwork.hero == null -> MaterialTheme.typography.headlineMedium
             else -> MaterialTheme.typography.headlineLarge
         },
         color = Amphora.colors.text,
-        maxLines = 2,
+        maxLines = if (dense) 1 else 2,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )

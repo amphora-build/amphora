@@ -915,7 +915,8 @@ private fun SourcePanel(
                     source = sourceName,
                     onControl = { onControlInstall(shownInstall, it) },
                     onRetry = { onRetryInstall(shownInstall) },
-                    onOpenGame = {},
+                    // Already on this game's page: no "open game" button that goes nowhere.
+                    onOpenGame = null,
                 )
             }
         } else {

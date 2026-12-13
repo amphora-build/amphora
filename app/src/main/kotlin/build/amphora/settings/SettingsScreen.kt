@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +77,8 @@ import build.amphora.sdk.settings.ValueSource
 import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.FixedScreen
 import build.amphora.shell.Screen
+import build.amphora.shell.SearchShortcut
+import build.amphora.shell.screenBottomInset
 import build.amphora.ui.components.AmphoraHaptics
 import build.amphora.ui.components.AmphoraMenu
 import build.amphora.ui.components.AmphoraMenuDivider
@@ -96,6 +100,7 @@ import build.amphora.ui.components.focusableClick
 import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.theme.Amphora
+import kotlinx.coroutines.launch
 
 /**
  * Global settings when [gameId] is null, otherwise one game's overrides; [initialRecommendedOnly]
@@ -117,6 +122,7 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchController = rememberSearchFieldController()
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
     // Back closes the search (clearing its filter) before it leaves the page.
     BackHandler(enabled = searching || query.isNotEmpty()) {
         query = ""
@@ -218,7 +224,23 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
 
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = maxWidth >= 780.dp
+                // Gamepad Y filters the settings. The wide toolbar always shows the field; a compact
+                // one swaps it in, and its toolbar row may have scrolled away.
+                SearchShortcut {
+                    if (wide) {
+                        searchController.activate()
+                    } else {
+                        searching = true
+                        scope.launch {
+                            listState.scrollToItem(0)
+                            searchController.activate()
+                        }
+                    }
+                }
                 if (wide) {
+                    // Both columns run edge to edge under the gesture bar: they pad past it and
+                    // fade into it, as every `Screen` list does.
+                    val bottomInset = screenBottomInset()
                     FixedScreen(
                         title = title,
                         overline = overline,
@@ -291,12 +313,16 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                                     selectedGroupName = null
                                 },
                                 footnote = subtitle,
+                                bottomInset = bottomInset,
                                 modifier = Modifier.width(SETTINGS_RAIL_WIDTH).fillMaxHeight(),
                             )
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                contentPadding = PaddingValues(bottom = 44.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScrollEdgeFade(listState, bottomFadeHeight = bottomInset + EDGE_FADE),
+                                contentPadding = PaddingValues(bottom = bottomInset + EDGE_BOTTOM_ROOM),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 if (displayedGroups.isEmpty()) {
@@ -726,13 +752,14 @@ private fun GroupSidebar(
     onSelectRecommended: () -> Unit,
     modifier: Modifier = Modifier,
     footnote: String? = null,
+    bottomInset: Dp = 0.dp,
 ) {
     val scroll = rememberScrollState()
     Column(
         modifier = modifier
-            .verticalScrollEdgeFade(scroll)
+            .verticalScrollEdgeFade(scroll, bottomFadeHeight = bottomInset + EDGE_FADE)
             .verticalScroll(scroll)
-            .padding(bottom = 44.dp),
+            .padding(bottom = bottomInset + EDGE_BOTTOM_ROOM),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         SidebarRow(
@@ -1168,3 +1195,9 @@ private fun SourceTag(item: ResolvedSetting, context: SettingsContext) {
 
 /** The wide layout's group rail, and the tier switch above it. */
 private val SETTINGS_RAIL_WIDTH = 216.dp
+
+/** Room under the last row of a wide column that scrolls to the screen edge, past the system bar. */
+private val EDGE_BOTTOM_ROOM = 44.dp
+
+/** How far such a column's rows fade out above the system bar. */
+private val EDGE_FADE = 18.dp
