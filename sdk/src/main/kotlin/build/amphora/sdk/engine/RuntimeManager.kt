@@ -7,6 +7,7 @@ import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.engine.Downloader
 import build.amphora.sdk.internal.engine.HttpStatusException
+import build.amphora.sdk.internal.engine.RuntimeChannelSync
 import build.amphora.sdk.internal.engine.RuntimeInstaller
 import build.amphora.sdk.internal.engine.RuntimeMismatchException
 import build.amphora.sdk.internal.engine.TarFormatException
@@ -15,6 +16,7 @@ import build.amphora.sdk.internal.io.measureTree
 import build.amphora.sdk.internal.io.sha256
 import build.amphora.sdk.internal.sdkQuantityString
 import build.amphora.sdk.internal.sdkString
+import build.amphora.sdk.internal.session.ShaderCacheSync
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -38,7 +40,7 @@ import kotlinx.coroutines.withContext
  * downloading. It is verified exactly like a download.
  */
 public class RuntimeManager internal constructor(
-    private val recipe: Recipe,
+    recipe: Recipe,
     private val paths: AmphoraPaths,
     private val scope: CoroutineScope,
     private val io: CoroutineContext,
@@ -47,9 +49,33 @@ public class RuntimeManager internal constructor(
     private val sessionBusy: suspend () -> Boolean = { false },
     private val freeSpace: (File) -> Long = { StatFs(it.path).availableBytes },
     private val context: Context? = null,
+    private val activeRecipe: MutableStateFlow<Recipe> = MutableStateFlow(recipe),
+    initialSource: RuntimeSource = RuntimeSource.Bundled,
+    private val onRecipeChanged: suspend (Recipe) -> Unit = {},
+    private val trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
 ) {
-    /** The runtime build the recipe pins. */
-    public val artifact: RuntimeArtifact get() = recipe.runtime
+    private val bundledRecipe: Recipe = recipe
+
+    /** The active recipe currently in effect (bundled APK recipe, or a verified OTA channel override). */
+    public val recipe: StateFlow<Recipe> = activeRecipe.asStateFlow()
+
+    /** The runtime build the active recipe pins. */
+    public val artifact: RuntimeArtifact get() = activeRecipe.value.runtime
+
+    private val _source = MutableStateFlow(initialSource)
+
+    /** Whether the active recipe is the APK's bundled recipe or a user-accepted signed channel update. */
+    public val source: StateFlow<RuntimeSource> = _source.asStateFlow()
+
+    private val _canRollback = MutableStateFlow(initialSource == RuntimeSource.Channel)
+
+    /** True when running a channel override and the user can roll back to the bundled APK recipe. */
+    public val canRollback: StateFlow<Boolean> = _canRollback.asStateFlow()
+
+    private val _availableUpdate = MutableStateFlow<RuntimeUpdate?>(null)
+
+    /** Verified, protocol-compatible runtime update strictly newer than [recipe], or null if up to date. */
+    public val availableUpdate: StateFlow<RuntimeUpdate?> = _availableUpdate.asStateFlow()
 
     private val _state = MutableStateFlow<RuntimeState>(RuntimeState.Checking)
 
@@ -57,7 +83,7 @@ public class RuntimeManager internal constructor(
     public val state: StateFlow<RuntimeState> = _state.asStateFlow()
 
     private val lock = Any()
-    private val uninstallMutex = Mutex()
+    private val lifecycleMutex = Mutex()
     private var job: Job? = null
     private var installing: Boolean = false
     private var uninstalling: Boolean = false
@@ -76,6 +102,147 @@ public class RuntimeManager internal constructor(
             installing = false
             job = scope.launch { _state.value = withContext(io) { inspect() } }
         }
+    }
+
+    /**
+     * Checks the signed runtime channel for a newer protocol-compatible runtime.
+     * When [force] is false, respects the 6-hour sync TTL (used for background startup checks).
+     */
+    public suspend fun checkForUpdates(force: Boolean = true): UpdateCheckResult = withContext(io) {
+        val current = activeRecipe.value
+        val outcome =
+            RuntimeChannelSync.sync(
+                baseUrl = bundledRecipe.shaderCacheUrl,
+                channelDir = paths.runtimeChannel,
+                trustedPublicKeys = trustedPublicKeys,
+                force = force,
+            )
+        val cached =
+            outcome.manifest ?: RuntimeChannelSync.loadCached(
+                paths.runtimeChannel,
+                trustedPublicKeys = trustedPublicKeys,
+            )
+        val update = cached?.takeIf { it.isNewerThan(current) }?.toPublicUpdate()
+        _availableUpdate.value = update
+        if (update != null) {
+            AmphoraLog.i("runtime-channel: update available ${update.recipeId} (${update.runtime.name})")
+            return@withContext UpdateCheckResult.Available(update)
+        }
+        when (outcome.status) {
+            "updated", "up_to_date", "ttl_skip", "not_found" -> UpdateCheckResult.UpToDate
+            else -> UpdateCheckResult.Failed(outcome.status)
+        }
+    }
+
+    /** Loads any already-cached verified channel update and then runs a TTL-governed background check. */
+    internal suspend fun syncChannelInBackground() {
+        withContext(io) {
+            val cached = RuntimeChannelSync.loadCached(paths.runtimeChannel, trustedPublicKeys = trustedPublicKeys)
+            val update = cached?.takeIf { it.isNewerThan(activeRecipe.value) }?.toPublicUpdate()
+            _availableUpdate.value = update
+        }
+        checkForUpdates(force = false)
+    }
+
+    /**
+     * Explicitly switches to the verified cached channel update and starts installing it.
+     * Refused while a game session or another runtime operation is active. The bundled runtime
+     * is retained on disk as the N-1 fallback slot so [rollback] can restore it offline.
+     */
+    public suspend fun applyUpdate(): RuntimeSwitchResult = lifecycleMutex.withLock {
+        if (sessionBusy()) {
+            return@withLock RuntimeSwitchResult.Busy(
+                context.sdkString(
+                    R.string.amphora_err_runtime_busy_switch,
+                    "Cannot switch runtime while a session is running",
+                ),
+            )
+        }
+        val busy = synchronized(lock) { uninstalling || installing }
+        if (busy) {
+            return@withLock RuntimeSwitchResult.Busy(
+                context.sdkString(
+                    R.string.amphora_err_runtime_busy_install,
+                    "Another runtime operation is already in progress",
+                ),
+            )
+        }
+        val currentRecipe = activeRecipe.value
+        val cached =
+            withContext(io) {
+                RuntimeChannelSync.loadCached(paths.runtimeChannel, trustedPublicKeys = trustedPublicKeys)
+            }
+        if (cached == null || !cached.isNewerThan(currentRecipe)) {
+            _availableUpdate.value = null
+            return@withLock RuntimeSwitchResult.Unavailable(
+                context.sdkString(
+                    R.string.amphora_err_runtime_no_update,
+                    "No newer compatible runtime update is available",
+                ),
+            )
+        }
+        val promoted =
+            withContext(io) {
+                RuntimeChannelSync.commitCachedAsActive(paths.runtimeChannel, trustedPublicKeys = trustedPublicKeys)
+            } ?: return@withLock RuntimeSwitchResult.Failed("Failed to verify cached runtime update")
+
+        val nextRecipe = promoted.toRecipe(bundledRecipe)
+        activeRecipe.value = nextRecipe
+        _source.value = RuntimeSource.Channel
+        _canRollback.value = true
+        _availableUpdate.value = null
+        onRecipeChanged(nextRecipe)
+        val inspected = withContext(io) { inspect() }
+        _state.value = inspected
+        if (inspected !is RuntimeState.Ready) {
+            install()
+        }
+        AmphoraLog.i("runtime-channel: activated ${nextRecipe.id} (${nextRecipe.runtime.name})")
+        RuntimeSwitchResult.Switched(nextRecipe.id, nextRecipe.runtime.name)
+    }
+
+    /**
+     * Reverts from a channel override back to the APK's bundled recipe. When the N-1 bundled
+     * runtime is still present on disk, readiness is restored immediately without downloading.
+     */
+    public suspend fun rollback(): RuntimeSwitchResult = lifecycleMutex.withLock {
+        if (sessionBusy()) {
+            return@withLock RuntimeSwitchResult.Busy(
+                context.sdkString(
+                    R.string.amphora_err_runtime_busy_switch,
+                    "Cannot switch runtime while a session is running",
+                ),
+            )
+        }
+        if (_source.value != RuntimeSource.Channel) {
+            return@withLock RuntimeSwitchResult.Unavailable(
+                context.sdkString(
+                    R.string.amphora_err_runtime_no_rollback,
+                    "Already using the bundled runtime",
+                ),
+            )
+        }
+        val activeJob =
+            synchronized(lock) {
+                val prev = job
+                if (installing) prev?.cancel()
+                prev
+            }
+        activeJob?.join()
+        withContext(io) { RuntimeChannelSync.clearActive(paths.runtimeChannel) }
+        activeRecipe.value = bundledRecipe
+        _source.value = RuntimeSource.Bundled
+        _canRollback.value = false
+        onRecipeChanged(bundledRecipe)
+        val inspected = withContext(io) { inspect() }
+        _state.value = inspected
+        val cached =
+            withContext(io) {
+                RuntimeChannelSync.loadCached(paths.runtimeChannel, trustedPublicKeys = trustedPublicKeys)
+            }
+        _availableUpdate.value = cached?.takeIf { it.isNewerThan(bundledRecipe) }?.toPublicUpdate()
+        AmphoraLog.i("runtime-channel: rolled back to bundled ${bundledRecipe.id} (${bundledRecipe.runtime.name})")
+        RuntimeSwitchResult.Switched(bundledRecipe.id, bundledRecipe.runtime.name)
     }
 
     /** Starts (or resumes) installing. Idempotent while running, uninstalling, or ready. */
@@ -102,7 +269,7 @@ public class RuntimeManager internal constructor(
 
     /** Deletes the installed runtime and any downloads. Prefixes stay. */
     public suspend fun uninstall() {
-        uninstallMutex.withLock {
+        lifecycleMutex.withLock {
             check(!sessionBusy()) {
                 context.sdkString(
                     R.string.amphora_err_runtime_busy_uninstall,
@@ -127,8 +294,15 @@ public class RuntimeManager internal constructor(
                 // Clear Ready state before deleting files so concurrent launches never observe a deleted runtime.
                 _state.value = RuntimeState.Checking
                 withContext(io) {
+                    RuntimeChannelSync.clearActive(paths.runtimeChannel)
                     runCatching { deleteTree(paths.runtimes) }.onFailure { AmphoraLog.w("uninstall runtime", it) }
                     runCatching { deleteTree(paths.downloads) }
+                }
+                if (_source.value != RuntimeSource.Bundled) {
+                    activeRecipe.value = bundledRecipe
+                    _source.value = RuntimeSource.Bundled
+                    _canRollback.value = false
+                    onRecipeChanged(bundledRecipe)
                 }
                 _state.value = withContext(io) { inspect() }
             } finally {
@@ -182,50 +356,56 @@ public class RuntimeManager internal constructor(
         }
     }
 
-    private fun sideloaded(): File? = paths.sideload
-        ?.let { File(it, artifact.archiveName) }
-        ?.takeIf { it.isFile && it.length() == artifact.size }
+    private fun sideloaded(target: RuntimeArtifact = artifact): File? = paths.sideload
+        ?.let { File(it, target.archiveName) }
+        ?.takeIf { it.isFile && it.length() == target.size }
 
-    private fun partial(): File = File(paths.downloads, "${artifact.archiveName}.part")
+    private fun partial(target: RuntimeArtifact = artifact): File = File(paths.downloads, "${target.archiveName}.part")
 
     private fun inspect(): RuntimeState {
-        installer.installed(artifact)?.let { return RuntimeState.Ready(it) }
-        return RuntimeState.Missing(artifact, sideloaded = sideloaded() != null, downloaded = partial().length())
+        val target = artifact
+        installer.installed(target)?.let { return RuntimeState.Ready(it) }
+        return RuntimeState.Missing(
+            target,
+            sideloaded = sideloaded(target) != null,
+            downloaded = partial(target).length(),
+        )
     }
 
     private suspend fun runInstall(): RuntimeState {
-        installer.installed(artifact)?.let { return RuntimeState.Ready(it) }
-        val meter = Meter()
+        val target = artifact
+        installer.installed(target)?.let { return RuntimeState.Ready(it) }
+        val meter = Meter(target)
         return try {
-            cleanStale()
-            val local = sideloaded()
-            val part = partial()
-            val needed = artifact.bytes + (if (local == null) artifact.size - part.length() else 0) + HEADROOM
+            cleanStale(target)
+            val local = sideloaded(target)
+            val part = partial(target)
+            val needed = target.bytes + (if (local == null) target.size - part.length() else 0) + HEADROOM
             val available = freeSpace(paths.root.apply { mkdirs() })
-            if (available < needed) return RuntimeState.Failed(artifact, RuntimeError.Storage(needed, available))
+            if (available < needed) return RuntimeState.Failed(target, RuntimeError.Storage(needed, available))
 
             val archive =
                 local ?: run {
-                    meter.start(InstallPhase.Downloading, artifact.size, part.length())
-                    downloader.download(artifact.url, part, artifact.size) { meter.update(it) }
+                    meter.start(InstallPhase.Downloading, target.size, part.length())
+                    downloader.download(target.url, part, target.size) { meter.update(it) }
                     part
                 }
 
-            meter.start(InstallPhase.Verifying, artifact.size)
+            meter.start(InstallPhase.Verifying, target.size)
             val actual = sha256(archive) { meter.update(it) }
-            if (!actual.equals(artifact.sha256, ignoreCase = true)) {
+            if (!actual.equals(target.sha256, ignoreCase = true)) {
                 if (archive == part) part.delete()
-                return RuntimeState.Failed(artifact, RuntimeError.Integrity(artifact.sha256, actual))
+                return RuntimeState.Failed(target, RuntimeError.Integrity(target.sha256, actual))
             }
 
-            meter.start(InstallPhase.Extracting, artifact.size)
-            val runtime = installer.install(archive, artifact) { meter.update(it) }
+            meter.start(InstallPhase.Extracting, target.size)
+            val runtime = installer.install(archive, target) { meter.update(it) }
 
             meter.start(InstallPhase.Finalizing, 1)
             part.delete()
-            cleanStale()
+            cleanStale(target)
             AmphoraLog.i(
-                "runtime ${artifact.name} installed from ${if (local != null) "side-loaded archive" else "download"}",
+                "runtime ${target.name} installed from ${if (local != null) "side-loaded archive" else "download"}",
             )
             RuntimeState.Ready(runtime)
         } catch (e: CancellationException) {
@@ -233,14 +413,14 @@ public class RuntimeManager internal constructor(
             throw e
         } catch (e: HttpStatusException) {
             RuntimeState.Failed(
-                artifact,
+                target,
                 RuntimeError.Network(
                     context.sdkString(R.string.amphora_err_http_status, "Server returned HTTP ${e.status}", e.status),
                 ),
             )
         } catch (e: RuntimeMismatchException) {
             RuntimeState.Failed(
-                artifact,
+                target,
                 RuntimeError.Corrupt(
                     e.message ?: context.sdkString(
                         R.string.amphora_err_runtime_mismatch,
@@ -250,7 +430,7 @@ public class RuntimeManager internal constructor(
             )
         } catch (e: TarFormatException) {
             RuntimeState.Failed(
-                artifact,
+                target,
                 RuntimeError.Corrupt(
                     e.message ?: context.sdkString(R.string.amphora_err_runtime_tar, "Malformed runtime archive"),
                 ),
@@ -263,23 +443,41 @@ public class RuntimeManager internal constructor(
                 } else {
                     RuntimeError.Io(e.message ?: e.javaClass.simpleName)
                 }
-            RuntimeState.Failed(artifact, error)
+            RuntimeState.Failed(target, error)
         } catch (e: Exception) {
             AmphoraLog.w("runtime install failed unexpectedly in ${meter.phase}", e)
-            RuntimeState.Failed(artifact, RuntimeError.Io(e.message ?: e.javaClass.simpleName))
+            RuntimeState.Failed(target, RuntimeError.Io(e.message ?: e.javaClass.simpleName))
         }
     }
 
-    /** Removes other runtime versions and interrupted staging directories. */
-    private fun cleanStale() {
-        installer.stale(keep = artifact.name).forEach { dir ->
+    /**
+     * Removes stale runtime versions and interrupted staging directories. When running a channel
+     * override, retains the bundled runtime as the N-1 known-good fallback slot for instant rollback.
+     */
+    private fun cleanStale(target: RuntimeArtifact = artifact) {
+        val keep =
+            buildSet {
+                add(target.name)
+                if (_source.value == RuntimeSource.Channel && installer.installed(bundledRecipe.runtime) != null) {
+                    add(bundledRecipe.runtime.name)
+                }
+            }
+        installer.stale(keep = keep).forEach { dir ->
             runCatching { deleteTree(dir) }.onFailure { AmphoraLog.w("cannot remove $dir", it) }
         }
-        paths.downloads.listFiles()?.filter { it.name != "${artifact.archiveName}.part" }?.forEach { it.delete() }
+        paths.downloads.listFiles()?.filter { it.name != "${target.archiveName}.part" }?.forEach { it.delete() }
     }
 
+    private fun RuntimeChannelSync.RemoteRuntimeManifest.toPublicUpdate(): RuntimeUpdate = RuntimeUpdate(
+        recipeId = id,
+        channelSeq = channelSeq,
+        runtime = runtime,
+        updatedAt = updatedAt,
+        notes = notes,
+    )
+
     /** Publishes progress at most every 100 ms, with a smoothed rate. */
-    private inner class Meter {
+    private inner class Meter(private val target: RuntimeArtifact) {
         var phase: InstallPhase = InstallPhase.Downloading
             private set
         private var total = 0L
@@ -313,7 +511,7 @@ public class RuntimeManager internal constructor(
 
         private fun publish(done: Long) {
             lastPublish = System.nanoTime()
-            _state.value = RuntimeState.Working(artifact, phase, done, total, rate.toLong())
+            _state.value = RuntimeState.Working(target, phase, done, total, rate.toLong())
         }
     }
 
@@ -325,3 +523,39 @@ public class RuntimeManager internal constructor(
 
 /** Outcome of [RuntimeManager.verify]: whether the installed tree is complete, and what was found. */
 public data class VerifyResult(val ok: Boolean, val detail: String)
+
+/** A verified, protocol-compatible runtime update offered by the signed runtime channel. */
+public data class RuntimeUpdate(
+    val recipeId: String,
+    val channelSeq: Int,
+    val runtime: RuntimeArtifact,
+    val updatedAt: String,
+    val notes: String? = null,
+)
+
+/** Origin of the currently active runtime recipe. */
+public enum class RuntimeSource { Bundled, Channel }
+
+/** Outcome of [RuntimeManager.checkForUpdates]. */
+public sealed interface UpdateCheckResult {
+    public data class Available(val update: RuntimeUpdate) : UpdateCheckResult
+
+    public data object UpToDate : UpdateCheckResult
+
+    public data class Failed(val status: String) : UpdateCheckResult
+}
+
+/** Outcome of [RuntimeManager.applyUpdate] or [RuntimeManager.rollback]. */
+public sealed interface RuntimeSwitchResult {
+    /** Active recipe switched; observe [RuntimeManager.state] for install progress or instant readiness. */
+    public data class Switched(val recipeId: String, val runtimeName: String) : RuntimeSwitchResult
+
+    /** Refused because a session or another runtime operation is active. */
+    public data class Busy(val reason: String) : RuntimeSwitchResult
+
+    /** Nothing newer to apply, or already on the bundled runtime. */
+    public data class Unavailable(val reason: String) : RuntimeSwitchResult
+
+    /** Failed to verify or activate the target runtime. */
+    public data class Failed(val reason: String) : RuntimeSwitchResult
+}

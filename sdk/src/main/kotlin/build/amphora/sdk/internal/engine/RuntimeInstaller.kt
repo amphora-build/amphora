@@ -78,7 +78,10 @@ internal class RuntimeInstaller(private val runtimes: File) {
     }
 
     /** Runtimes on disk other than [keep], plus leftovers of interrupted installs. */
-    fun stale(keep: String): List<File> = runtimes.listFiles()?.filter { it.name != keep }.orEmpty()
+    fun stale(keep: String): List<File> = stale(setOf(keep))
+
+    /** Runtimes on disk other than [keep] names, plus leftovers of interrupted installs. */
+    fun stale(keep: Set<String>): List<File> = runtimes.listFiles()?.filter { it.name !in keep }.orEmpty()
 
     private fun readManifest(dir: File): RuntimeManifest? {
         val file = File(dir, RuntimeManifest.FILE_NAME)

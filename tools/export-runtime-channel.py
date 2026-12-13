@@ -57,6 +57,9 @@ def export_manifest(recipe: dict[str, Any], protocol: int, updated_at: str, note
         "runtime": runtime,
         "components": components,
     }
+    channel_seq = recipe.get("channelSeq")
+    if isinstance(channel_seq, int) and not isinstance(channel_seq, bool) and channel_seq > 0:
+        manifest["channelSeq"] = channel_seq
     if recipe.get("mono") is not None:
         manifest["mono"] = validate_artifact("mono", recipe["mono"])
     if notes.strip():

@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:5cb951781b02ae2af1dd722312ac047f5dafca19e2a1b60719137405054ded72
+sha256:67bfad162f27ec99ff9a177a0ba397a8f65810bb549814f1497f854632678b17
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -97,8 +97,8 @@ public final class build.amphora.sdk.container.PrefixRecord$Companion {
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.container.PrefixRecord> serializer();
 }
 public final class build.amphora.sdk.container.PrefixStore {
-  public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1, android.content.Context, kotlin.jvm.functions.Function0, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlin.jvm.functions.Function0<? extends java.io.File>, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0<? extends java.util.List<build.amphora.sdk.internal.container.DriveMount>>, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>);
+  public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1, android.content.Context, kotlin.jvm.functions.Function0, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlin.jvm.functions.Function0<? extends java.io.File>, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0<? extends java.util.List<build.amphora.sdk.internal.container.DriveMount>>, kotlin.jvm.functions.Function0<build.amphora.sdk.engine.Recipe>, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>);
   public final java.lang.Object delete(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object info(java.lang.String, kotlin.coroutines.Continuation<? super build.amphora.sdk.container.PrefixInfo>);
   public final java.lang.Object list(kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.container.PrefixInfo>>);
@@ -586,8 +586,8 @@ public final class build.amphora.sdk.engine.MesaInfo$Companion {
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.MesaInfo> serializer();
 }
 public final class build.amphora.sdk.engine.MonoManager {
-  public build.amphora.sdk.engine.MonoManager(build.amphora.sdk.engine.AddonArtifact, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, android.content.Context, kotlin.jvm.functions.Function1, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.engine.MonoManager(build.amphora.sdk.engine.AddonArtifact, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super kotlin.Unit>, ? extends java.lang.Object>);
+  public build.amphora.sdk.engine.MonoManager(build.amphora.sdk.engine.AddonArtifact, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, android.content.Context, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.engine.MonoManager(build.amphora.sdk.engine.AddonArtifact, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlin.jvm.functions.Function0<build.amphora.sdk.engine.AddonArtifact>, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super kotlin.Unit>, ? extends java.lang.Object>);
   public final build.amphora.sdk.engine.AddonArtifact getArtifact();
   public final java.lang.Object install(kotlin.coroutines.Continuation<? super build.amphora.sdk.engine.AddonResult>);
   public final java.lang.Object remove(kotlin.coroutines.Continuation<? super kotlin.Unit>);
@@ -601,14 +601,16 @@ public final class build.amphora.sdk.engine.MonoManager$Companion {
 }
 public final class build.amphora.sdk.engine.Recipe {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.engine.Recipe(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set, java.util.List, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.engine.Recipe(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set<? extends build.amphora.sdk.engine.Component>, java.util.List<build.amphora.sdk.engine.GameFix>, java.lang.String, build.amphora.sdk.engine.AddonArtifact);
+  public build.amphora.sdk.engine.Recipe(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set, java.util.List, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.engine.Recipe(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set<? extends build.amphora.sdk.engine.Component>, java.util.List<build.amphora.sdk.engine.GameFix>, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int);
   public final build.amphora.sdk.engine.AddonArtifact component7();
   public final build.amphora.sdk.engine.AddonArtifact getMono();
-  public final build.amphora.sdk.engine.Recipe copy(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set<? extends build.amphora.sdk.engine.Component>, java.util.List<build.amphora.sdk.engine.GameFix>, java.lang.String, build.amphora.sdk.engine.AddonArtifact);
+  public final build.amphora.sdk.engine.Recipe copy(int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set<? extends build.amphora.sdk.engine.Component>, java.util.List<build.amphora.sdk.engine.GameFix>, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int);
   public final build.amphora.sdk.engine.RuntimeArtifact component3();
   public final build.amphora.sdk.engine.RuntimeArtifact getRuntime();
   public final int component1();
+  public final int component8();
+  public final int getChannelSeq();
   public final int getFormat();
   public final java.lang.String component2();
   public final java.lang.String component6();
@@ -620,7 +622,7 @@ public final class build.amphora.sdk.engine.Recipe {
   public final java.util.Set<build.amphora.sdk.engine.Component> getComponents();
   public int hashCode();
   public java.lang.String toString();
-  public static build.amphora.sdk.engine.Recipe copy$default(build.amphora.sdk.engine.Recipe, int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set, java.util.List, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int, java.lang.Object);
+  public static build.amphora.sdk.engine.Recipe copy$default(build.amphora.sdk.engine.Recipe, int, java.lang.String, build.amphora.sdk.engine.RuntimeArtifact, java.util.Set, java.util.List, java.lang.String, build.amphora.sdk.engine.AddonArtifact, int, int, java.lang.Object);
   public static final build.amphora.sdk.engine.Recipe$Companion Companion;
   public static final int FORMAT = 1;
 }
@@ -918,17 +920,25 @@ public final class build.amphora.sdk.engine.RuntimeError$Storage implements buil
   public static build.amphora.sdk.engine.RuntimeError$Storage copy$default(build.amphora.sdk.engine.RuntimeError$Storage, long, long, int, java.lang.Object);
 }
 public final class build.amphora.sdk.engine.RuntimeManager {
-  public build.amphora.sdk.engine.RuntimeManager(build.amphora.sdk.engine.Recipe, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.internal.engine.RuntimeInstaller, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, android.content.Context, int, kotlin.jvm.internal.DefaultConstructorMarker);
-  public build.amphora.sdk.engine.RuntimeManager(build.amphora.sdk.engine.Recipe, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.internal.engine.RuntimeInstaller, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context);
+  public build.amphora.sdk.engine.RuntimeManager(build.amphora.sdk.engine.Recipe, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.internal.engine.RuntimeInstaller, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, android.content.Context, kotlinx.coroutines.flow.MutableStateFlow, build.amphora.sdk.engine.RuntimeSource, kotlin.jvm.functions.Function2, java.util.Map, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.engine.RuntimeManager(build.amphora.sdk.engine.Recipe, build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.internal.engine.RuntimeInstaller, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlinx.coroutines.flow.MutableStateFlow<build.amphora.sdk.engine.Recipe>, build.amphora.sdk.engine.RuntimeSource, kotlin.jvm.functions.Function2<? super build.amphora.sdk.engine.Recipe, ? super kotlin.coroutines.Continuation<? super kotlin.Unit>, ? extends java.lang.Object>, java.util.Map<java.lang.String, byte[]>);
   public final build.amphora.sdk.engine.InstalledRuntime getCurrent();
   public final build.amphora.sdk.engine.RuntimeArtifact getArtifact();
+  public final java.lang.Object applyUpdate(kotlin.coroutines.Continuation<? super build.amphora.sdk.engine.RuntimeSwitchResult>);
+  public final java.lang.Object checkForUpdates(boolean, kotlin.coroutines.Continuation<? super build.amphora.sdk.engine.UpdateCheckResult>);
+  public final java.lang.Object rollback(kotlin.coroutines.Continuation<? super build.amphora.sdk.engine.RuntimeSwitchResult>);
   public final java.lang.Object uninstall(kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object verify(kotlin.coroutines.Continuation<? super build.amphora.sdk.engine.VerifyResult>);
+  public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.Recipe> getRecipe();
+  public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RuntimeSource> getSource();
   public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RuntimeState> getState();
+  public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RuntimeUpdate> getAvailableUpdate();
+  public final kotlinx.coroutines.flow.StateFlow<java.lang.Boolean> getCanRollback();
   public final void cancel();
   public final void install();
   public final void refresh();
   public static final long HEADROOM = 805306368l;
+  public static java.lang.Object checkForUpdates$default(build.amphora.sdk.engine.RuntimeManager, boolean, kotlin.coroutines.Continuation, int, java.lang.Object);
 }
 public final class build.amphora.sdk.engine.RuntimeManifest {
   public boolean equals(java.lang.Object);
@@ -977,6 +987,13 @@ public final class build.amphora.sdk.engine.RuntimeManifest {
 public final class build.amphora.sdk.engine.RuntimeManifest$Companion {
   public build.amphora.sdk.engine.RuntimeManifest$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.engine.RuntimeManifest> serializer();
+}
+public final class build.amphora.sdk.engine.RuntimeSource extends java.lang.Enum<build.amphora.sdk.engine.RuntimeSource> {
+  public static build.amphora.sdk.engine.RuntimeSource valueOf(java.lang.String);
+  public static build.amphora.sdk.engine.RuntimeSource[] values();
+  public static final build.amphora.sdk.engine.RuntimeSource Bundled;
+  public static final build.amphora.sdk.engine.RuntimeSource Channel;
+  public static kotlin.enums.EnumEntries<build.amphora.sdk.engine.RuntimeSource> getEntries();
 }
 public interface build.amphora.sdk.engine.RuntimeState {
 }
@@ -1041,6 +1058,69 @@ public final class build.amphora.sdk.engine.RuntimeState$Working implements buil
   public java.lang.String toString();
   public static build.amphora.sdk.engine.RuntimeState$Working copy$default(build.amphora.sdk.engine.RuntimeState$Working, build.amphora.sdk.engine.RuntimeArtifact, build.amphora.sdk.engine.InstallPhase, long, long, long, int, java.lang.Object);
 }
+public interface build.amphora.sdk.engine.RuntimeSwitchResult {
+}
+public final class build.amphora.sdk.engine.RuntimeSwitchResult$Busy implements build.amphora.sdk.engine.RuntimeSwitchResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RuntimeSwitchResult$Busy(java.lang.String);
+  public final build.amphora.sdk.engine.RuntimeSwitchResult$Busy copy(java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String getReason();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RuntimeSwitchResult$Busy copy$default(build.amphora.sdk.engine.RuntimeSwitchResult$Busy, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RuntimeSwitchResult$Failed implements build.amphora.sdk.engine.RuntimeSwitchResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RuntimeSwitchResult$Failed(java.lang.String);
+  public final build.amphora.sdk.engine.RuntimeSwitchResult$Failed copy(java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String getReason();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RuntimeSwitchResult$Failed copy$default(build.amphora.sdk.engine.RuntimeSwitchResult$Failed, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RuntimeSwitchResult$Switched implements build.amphora.sdk.engine.RuntimeSwitchResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RuntimeSwitchResult$Switched(java.lang.String, java.lang.String);
+  public final build.amphora.sdk.engine.RuntimeSwitchResult$Switched copy(java.lang.String, java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String getRecipeId();
+  public final java.lang.String getRuntimeName();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RuntimeSwitchResult$Switched copy$default(build.amphora.sdk.engine.RuntimeSwitchResult$Switched, java.lang.String, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RuntimeSwitchResult$Unavailable implements build.amphora.sdk.engine.RuntimeSwitchResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RuntimeSwitchResult$Unavailable(java.lang.String);
+  public final build.amphora.sdk.engine.RuntimeSwitchResult$Unavailable copy(java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String getReason();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RuntimeSwitchResult$Unavailable copy$default(build.amphora.sdk.engine.RuntimeSwitchResult$Unavailable, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.RuntimeUpdate {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.RuntimeUpdate(java.lang.String, int, build.amphora.sdk.engine.RuntimeArtifact, java.lang.String, java.lang.String);
+  public build.amphora.sdk.engine.RuntimeUpdate(java.lang.String, int, build.amphora.sdk.engine.RuntimeArtifact, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final build.amphora.sdk.engine.RuntimeArtifact component3();
+  public final build.amphora.sdk.engine.RuntimeArtifact getRuntime();
+  public final build.amphora.sdk.engine.RuntimeUpdate copy(java.lang.String, int, build.amphora.sdk.engine.RuntimeArtifact, java.lang.String, java.lang.String);
+  public final int component2();
+  public final int getChannelSeq();
+  public final java.lang.String component1();
+  public final java.lang.String component4();
+  public final java.lang.String component5();
+  public final java.lang.String getNotes();
+  public final java.lang.String getRecipeId();
+  public final java.lang.String getUpdatedAt();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.RuntimeUpdate copy$default(build.amphora.sdk.engine.RuntimeUpdate, java.lang.String, int, build.amphora.sdk.engine.RuntimeArtifact, java.lang.String, java.lang.String, int, java.lang.Object);
+}
 public interface build.amphora.sdk.engine.Support {
 }
 public final class build.amphora.sdk.engine.Support$Supported implements build.amphora.sdk.engine.Support {
@@ -1078,6 +1158,34 @@ public final class build.amphora.sdk.engine.Support$Untested implements build.am
   public int hashCode();
   public java.lang.String toString();
   public static build.amphora.sdk.engine.Support$Untested copy$default(build.amphora.sdk.engine.Support$Untested, java.lang.String, int, int, java.lang.Object);
+}
+public interface build.amphora.sdk.engine.UpdateCheckResult {
+}
+public final class build.amphora.sdk.engine.UpdateCheckResult$Available implements build.amphora.sdk.engine.UpdateCheckResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.UpdateCheckResult$Available(build.amphora.sdk.engine.RuntimeUpdate);
+  public final build.amphora.sdk.engine.RuntimeUpdate component1();
+  public final build.amphora.sdk.engine.RuntimeUpdate getUpdate();
+  public final build.amphora.sdk.engine.UpdateCheckResult$Available copy(build.amphora.sdk.engine.RuntimeUpdate);
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.UpdateCheckResult$Available copy$default(build.amphora.sdk.engine.UpdateCheckResult$Available, build.amphora.sdk.engine.RuntimeUpdate, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.UpdateCheckResult$Failed implements build.amphora.sdk.engine.UpdateCheckResult {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.engine.UpdateCheckResult$Failed(java.lang.String);
+  public final build.amphora.sdk.engine.UpdateCheckResult$Failed copy(java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String getStatus();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.engine.UpdateCheckResult$Failed copy$default(build.amphora.sdk.engine.UpdateCheckResult$Failed, java.lang.String, int, java.lang.Object);
+}
+public final class build.amphora.sdk.engine.UpdateCheckResult$UpToDate implements build.amphora.sdk.engine.UpdateCheckResult {
+  public boolean equals(java.lang.Object);
+  public int hashCode();
+  public java.lang.String toString();
+  public static final build.amphora.sdk.engine.UpdateCheckResult$UpToDate INSTANCE;
 }
 public final class build.amphora.sdk.engine.VerifyResult {
   public boolean equals(java.lang.Object);
@@ -2105,8 +2213,8 @@ public final class build.amphora.sdk.settings.SettingsFile$Companion {
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.settings.SettingsFile> serializer();
 }
 public final class build.amphora.sdk.settings.SettingsRepository {
-  public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context);
-  public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context, kotlinx.coroutines.flow.StateFlow, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context, kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.Recipe>);
   public final java.lang.Object resetGame(build.amphora.sdk.library.Game, java.util.Collection<java.lang.String>, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object resetGlobal(java.util.Collection<java.lang.String>, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object resolve(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super build.amphora.sdk.settings.ResolvedSettings>);

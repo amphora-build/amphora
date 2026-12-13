@@ -86,8 +86,7 @@ public sealed interface AddonResult {
  * mscoree looks; no prefix holds a copy, and removing it removes the links.
  */
 public class MonoManager internal constructor(
-    /** What the recipe pins; null when it offers no Wine Mono. */
-    public val artifact: AddonArtifact?,
+    artifact: AddonArtifact?,
     private val paths: AmphoraPaths,
     scope: CoroutineScope,
     private val io: CoroutineContext,
@@ -95,9 +94,15 @@ public class MonoManager internal constructor(
     private val sessionBusy: suspend () -> Boolean = { false },
     private val freeSpace: (File) -> Long = { StatFs(it.path).availableBytes },
     private val context: Context? = null,
+    private val artifactProvider: (() -> AddonArtifact?)? = null,
     /** After an install or removal: brings existing prefixes' links up to date. */
     private val onChanged: suspend () -> Unit = {},
 ) {
+    private val initialArtifact: AddonArtifact? = artifact
+
+    /** What the active recipe pins; null when it offers no Wine Mono. */
+    public val artifact: AddonArtifact? get() = artifactProvider?.invoke() ?: initialArtifact
+
     private val _state =
         MutableStateFlow<AddonState>(if (artifact == null) AddonState.Unavailable else AddonState.Checking)
 
@@ -108,7 +113,17 @@ public class MonoManager internal constructor(
     private val lock = Mutex()
 
     init {
-        if (artifact != null) scope.launch { lock.withLock { _state.value = withContext(io) { inspect(artifact) } } }
+        artifact?.let { initial ->
+            scope.launch { lock.withLock { _state.value = withContext(io) { inspect(initial) } } }
+        }
+    }
+
+    /** Re-inspects disk state after an active recipe switch. */
+    internal suspend fun refresh() {
+        lock.withLock {
+            val current = artifact
+            _state.value = if (current == null) AddonState.Unavailable else withContext(io) { inspect(current) }
+        }
     }
 
     /**

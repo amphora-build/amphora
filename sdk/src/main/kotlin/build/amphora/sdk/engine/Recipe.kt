@@ -32,6 +32,11 @@ public data class Recipe(
      * only on demand ([MonoManager]). Null when the recipe offers none.
      */
     val mono: AddonArtifact? = null,
+    /**
+     * Strictly monotonic sequence number used by the signed runtime OTA channel
+     * to guarantee a lagging remote manifest can never downgrade a newer APK.
+     */
+    val channelSeq: Int = 0,
 ) {
     /** Recipe format constants. */
     public companion object {

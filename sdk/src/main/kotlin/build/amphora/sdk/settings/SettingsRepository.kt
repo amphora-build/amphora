@@ -10,8 +10,8 @@ import build.amphora.sdk.library.Game
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 
 /**
  * Read and change settings. Everything the settings screen shows comes from
@@ -20,27 +20,32 @@ import kotlinx.coroutines.flow.map
  */
 public class SettingsRepository internal constructor(
     private val store: SettingsStore,
-    private val recipe: Recipe,
+    recipe: Recipe,
     private val context: Context? = null,
+    recipeFlow: StateFlow<Recipe>? = null,
 ) {
-    private val fixIndex = MutableStateFlow(buildFixIndex(recipe.fixes))
+    private val initialRecipe: Recipe = recipe
+    private val activeRecipe: StateFlow<Recipe> = recipeFlow ?: MutableStateFlow(initialRecipe)
+    private val recipe: Recipe get() = activeRecipe.value
+    private val fixIndex = MutableStateFlow(buildFixIndex(initialRecipe.fixes))
 
     internal fun updateExtraFixes(fixes: List<GameFix>) {
         // A verified OTA catalog supersedes the entire bundled layer, including removed rules.
-        fixIndex.value = buildFixIndex(fixes.ifEmpty { recipe.fixes })
+        fixIndex.value = buildFixIndex(fixes.ifEmpty { initialRecipe.fixes })
     }
 
     /** The whole catalog, in display order. */
     public val specs: List<SettingSpec> get() = SettingsCatalog.all
 
     /** Global context: recipe default < user global. */
-    public fun global(): Flow<ResolvedSettings> =
-        store.global().map { SettingsResolver.resolve(specs, recipe.components, it, null) }
+    public fun global(): Flow<ResolvedSettings> = combine(store.global(), activeRecipe) { global, current ->
+        SettingsResolver.resolve(specs, current.components, global, null)
+    }
 
     /** One game: all four layers. */
     public fun game(game: Game): Flow<ResolvedSettings> =
-        combine(store.global(), store.game(game.id), fixIndex) { global, values, index ->
-            SettingsResolver.resolve(specs, recipe.components, global, layer(game, values, index))
+        combine(store.global(), store.game(game.id), fixIndex, activeRecipe) { global, values, index, current ->
+            SettingsResolver.resolve(specs, current.components, global, layer(game, values, index))
         }
 
     /** One-shot resolution, for launching. */

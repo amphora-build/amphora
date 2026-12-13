@@ -21,7 +21,7 @@
 
 | 频道 | SDK 模块 | 本地目录 | TTL / 退避 | 离线与防篡改策略 |
 |---|---|---|---|---|
-| **Runtime** | `RuntimeChannelSync` | `files/amphora/runtime-channel/p1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 读取与同步均校验 Ed25519 + SHA-256 + HTTPS URL；篡改即清除；不静默中断已安装运行环境。（**当前状态**：端侧已完成验签落盘与日志提示，尚未接通热切换/升级 UI，实际安装仍认 APK 内置 `recipe.json`；接通消费链时须同步加单调序号防降级与 N-1 回退） |
+| **Runtime** | `RuntimeChannelSync` + `RuntimeManager` | `files/amphora/runtime-channel/p1.{meta.json,json,checked}`<br>`p1.active.{meta.json,json}` | 成功/404: 6h；错误: 30m；503: 6h | 读取与同步均校验 Ed25519 + SHA-256 + HTTPS URL + 单调递增 `channelSeq` 防降级；用户于空闲态显式确认后原子提交 `p1.active.*` 并保留 N-1 内置运行时支持离线一键回退；新版 APK 追平 `channelSeq` 后自动清理 `p1.active.*`；篡改即清除并回退内置 `recipe.json` |
 | **Fixes** | `GameFixSync` | `files/amphora/fixes/v1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 启动时立即可读本地已验签缓存，后台非阻塞拉取更新并响应式推送到 `SettingsRepository` |
 | **Shader** | `ShaderCacheSync` | `cache/amphora/games/<id>/fossilize/pool/cloud.{foz,sha256,...}` | 命中 6h；未命中 10m；503: 6h | 验签 + SHA-256 + `\x81FOSSILIZEDB` 魔数校验；计量网络限制 ≤ 4 MiB；不阻塞启动 |
 
@@ -50,8 +50,8 @@
    - 合并进 `main` 后由 `publish-content.yml` 事件触发，自动校验、Ed25519 签名并发布到 `/v1/fixes/`。
 
 2. **发布兼容的 Runtime 频道更新（Runtime 频道）**
-   - `amphora-engine` CI 发布新 Runtime Release 后，更新 `amphora/sdk/src/main/assets/amphora/recipe.json`（若未改宿主↔`wineandroid.drv` JNI/socket 协议，仍属 `protocol = 1`）。
-   - 合并进 `main` 后由 `publish-content.yml` 自动导出 `p1.json`、Ed25519 签名并发布到 `/v1/runtime/p1.*`。
+   - `amphora-engine` CI 发布新 Runtime Release 后，由 `build.yml`（配 `AMPHORA_PR_TOKEN` 时）自动调用 `ci/open-recipe-pr.py` 向 `amphora` 提交更新 `sdk/src/main/assets/amphora/recipe.json`（含递增 `id` 与 `channelSeq`）的 PR（未改宿主↔`wineandroid.drv` JNI/socket 协议时仍属 `protocol = 1`）。
+   - 审核并真机验收合并进 `main` 后，由 `publish-content.yml` 自动导出 `p1.json`、Ed25519 签名并发布到 `/v1/runtime/p1.*`。
 
 3. **紧急熔断**
    - 在 Cloudflare Dashboard 将 `amphora-cache` Worker 环境变量 `REMOTE_DISABLED` 设为 `"true"`，所有 `/v1/*` 立即返回 `503`，端侧自动退避 6 小时并无缝回退本地已验签缓存或 APK 内置 `recipe.json`。

@@ -5,6 +5,9 @@ import build.amphora.sdk.engine.Component
 import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.engine.RuntimeArtifact
 import build.amphora.sdk.internal.AmphoraJson
+import build.amphora.sdk.internal.AmphoraLog
+import build.amphora.sdk.internal.io.writeAtomically
+import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.internal.session.ShaderCacheSync
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -50,6 +53,7 @@ internal object RuntimeChannelSync {
         val format: Int = MANIFEST_FORMAT,
         val protocol: Int = PROTOCOL_VERSION,
         val id: String,
+        val channelSeq: Int = 0,
         val updatedAt: String = "",
         val runtime: RuntimeArtifact,
         val components: Set<Component>,
@@ -60,9 +64,43 @@ internal object RuntimeChannelSync {
         fun toRecipe(base: Recipe): Recipe = base.copy(
             format = format,
             id = id,
+            channelSeq = channelSeq,
             runtime = runtime,
             components = components,
             mono = mono,
+        )
+
+        /** True only when this manifest is strictly newer than [current] and changes the runtime or recipe id. */
+        fun isNewerThan(current: Recipe): Boolean {
+            if (runtime.name == current.runtime.name && id == current.id) return false
+            return isNewer(channelSeq, id, current.channelSeq, current.id)
+        }
+    }
+
+    private val RECIPE_ID_REGEX = Regex("""^(\d{4})\.(\d{2})-m(\d+)\.(\d+)$""")
+
+    /**
+     * Strict monotonic ordering to prevent stale remote manifests from downgrading a newer APK.
+     * Uses explicit positive [candidateSeq] vs [currentSeq] when both are present, falling back to
+     * structured `YYYY.MM-m<major>.<minor>` recipe ids; fails safe (`false`) on unparseable ids.
+     */
+    internal fun isNewer(candidateSeq: Int, candidateId: String, currentSeq: Int, currentId: String): Boolean {
+        if (candidateSeq > 0 && currentSeq > 0) return candidateSeq > currentSeq
+        val cand = parseRecipeVersion(candidateId) ?: return false
+        val curr = parseRecipeVersion(currentId) ?: return false
+        for (i in cand.indices) {
+            if (cand[i] != curr[i]) return cand[i] > curr[i]
+        }
+        return false
+    }
+
+    private fun parseRecipeVersion(id: String): IntArray? {
+        val m = RECIPE_ID_REGEX.matchEntire(id.trim()) ?: return null
+        return intArrayOf(
+            m.groupValues[1].toIntOrNull() ?: return null,
+            m.groupValues[2].toIntOrNull() ?: return null,
+            m.groupValues[3].toIntOrNull() ?: return null,
+            m.groupValues[4].toIntOrNull() ?: return null,
         )
     }
 
@@ -108,26 +146,27 @@ internal object RuntimeChannelSync {
         return null
     }
 
-    private fun channelSpec(protocol: Int) = SignedChannelStore.ChannelSpec<RemoteRuntimeMeta, RemoteRuntimeManifest>(
-        logTag = "runtime-channel",
-        remotePrefix = "v1/runtime",
-        metaFileName = "p$protocol.meta.json",
-        bodyFileName = "p$protocol.json",
-        checkedFileName = "p$protocol.checked",
-        bodyErrorPrefix = "manifest",
-        maxBodyBytes = MAX_MANIFEST_BYTES,
-        decodeMeta = { AmphoraJson.decodeFromString(RemoteRuntimeMeta.serializer(), it) },
-        verifyMeta = { meta, keys -> verifyMeta(meta, protocol, keys) },
-        metaSha256 = { it.sha256 },
-        metaSize = { it.size },
-        parseAndValidateBody = { bytes ->
-            val manifest =
-                AmphoraJson.decodeFromString(RemoteRuntimeManifest.serializer(), bytes.toString(Charsets.UTF_8))
-            val invalid = validateManifest(manifest, protocol)
-            if (invalid != null) null to invalid else manifest to null
-        },
-        logUpdated = { _, manifest -> "synced p$protocol ${manifest.id} (${manifest.runtime.name})" },
-    )
+    private fun channelSpec(protocol: Int, active: Boolean = false) =
+        SignedChannelStore.ChannelSpec<RemoteRuntimeMeta, RemoteRuntimeManifest>(
+            logTag = if (active) "runtime-channel-active" else "runtime-channel",
+            remotePrefix = "v1/runtime",
+            metaFileName = if (active) "p$protocol.active.meta.json" else "p$protocol.meta.json",
+            bodyFileName = if (active) "p$protocol.active.json" else "p$protocol.json",
+            checkedFileName = "p$protocol.checked",
+            bodyErrorPrefix = "manifest",
+            maxBodyBytes = MAX_MANIFEST_BYTES,
+            decodeMeta = { AmphoraJson.decodeFromString(RemoteRuntimeMeta.serializer(), it) },
+            verifyMeta = { meta, keys -> verifyMeta(meta, protocol, keys) },
+            metaSha256 = { it.sha256 },
+            metaSize = { it.size },
+            parseAndValidateBody = { bytes ->
+                val manifest =
+                    AmphoraJson.decodeFromString(RemoteRuntimeManifest.serializer(), bytes.toString(Charsets.UTF_8))
+                val invalid = validateManifest(manifest, protocol)
+                if (invalid != null) null to invalid else manifest to null
+            },
+            logUpdated = { _, manifest -> "synced p$protocol ${manifest.id} (${manifest.runtime.name})" },
+        )
 
     /** Loads a previously synced manifest from [channelDir] only if its signature and digest still verify. */
     fun loadCached(
@@ -135,6 +174,66 @@ internal object RuntimeChannelSync {
         protocol: Int = PROTOCOL_VERSION,
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
     ): RemoteRuntimeManifest? = SignedChannelStore.loadCached(channelDir, channelSpec(protocol), trustedPublicKeys)
+
+    /**
+     * Loads the user-accepted active channel override (`p<protocol>.active.{json,meta.json}`),
+     * re-verifying its Ed25519 signature and SHA-256 digest on every read.
+     */
+    fun loadActive(
+        channelDir: File,
+        protocol: Int = PROTOCOL_VERSION,
+        trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+    ): RemoteRuntimeManifest? =
+        SignedChannelStore.loadCached(channelDir, channelSpec(protocol, active = true), trustedPublicKeys)
+
+    /**
+     * Re-verifies the cached synced manifest in [channelDir] and atomically promotes it to the
+     * active override (`body` first, `meta` second). Returns the promoted manifest or null if the
+     * cached manifest is missing or fails verification.
+     */
+    fun commitCachedAsActive(
+        channelDir: File,
+        protocol: Int = PROTOCOL_VERSION,
+        trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+    ): RemoteRuntimeManifest? {
+        val manifest = loadCached(channelDir, protocol, trustedPublicKeys) ?: return null
+        val cachedSpec = channelSpec(protocol, active = false)
+        val activeSpec = channelSpec(protocol, active = true)
+        val bodyBytes = File(channelDir, cachedSpec.bodyFileName).readBytes()
+        val metaText = File(channelDir, cachedSpec.metaFileName).readText()
+        channelDir.mkdirs()
+        writeAtomically(File(channelDir, activeSpec.bodyFileName), bodyBytes)
+        writeTextAtomically(File(channelDir, activeSpec.metaFileName), metaText)
+        return loadActive(channelDir, protocol, trustedPublicKeys)
+    }
+
+    /** Removes any persisted active channel override so the SDK reverts to its bundled recipe. */
+    fun clearActive(channelDir: File, protocol: Int = PROTOCOL_VERSION) {
+        val activeSpec = channelSpec(protocol, active = true)
+        runCatching { File(channelDir, activeSpec.metaFileName).delete() }
+        runCatching { File(channelDir, activeSpec.bodyFileName).delete() }
+    }
+
+    /**
+     * Resolves the startup recipe by checking `p<protocol>.active.{json,meta.json}` against [bundled].
+     * Automatically clears the active override when the bundled APK has caught up or overtaken it.
+     */
+    fun resolveStartupRecipe(
+        bundled: Recipe,
+        channelDir: File,
+        protocol: Int = PROTOCOL_VERSION,
+        trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+    ): Pair<Recipe, Boolean> {
+        val active = loadActive(channelDir, protocol, trustedPublicKeys) ?: return bundled to false
+        if (!active.isNewerThan(bundled)) {
+            AmphoraLog.i(
+                "runtime-channel: bundled ${bundled.id} caught up with active ${active.id}; clearing override",
+            )
+            clearActive(channelDir, protocol)
+            return bundled to false
+        }
+        return active.toRecipe(bundled) to true
+    }
 
     /**
      * Checks `<baseUrl>/v1/runtime/p<protocol>.meta.json` and, when newer and verified, downloads and
@@ -146,9 +245,10 @@ internal object RuntimeChannelSync {
         protocol: Int = PROTOCOL_VERSION,
         nowMs: Long = System.currentTimeMillis(),
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+        force: Boolean = false,
     ): SyncOutcome {
         val (status, manifest) =
-            SignedChannelStore.sync(baseUrl, channelDir, channelSpec(protocol), nowMs, trustedPublicKeys)
+            SignedChannelStore.sync(baseUrl, channelDir, channelSpec(protocol), nowMs, trustedPublicKeys, force)
         return SyncOutcome(status, manifest)
     }
 }

@@ -73,12 +73,14 @@ internal fun runtimeStamp(runtime: InstalledRuntime): Long =
  */
 internal class PrefixTemplates(
     private val paths: AmphoraPaths,
-    private val recipe: Recipe,
+    private val initialRecipe: Recipe,
     private val initializer: PrefixInitializer,
     /** Bytes that can still be written to the volume holding a directory. */
     private val freeSpace: (File) -> Long,
     private val context: Context? = null,
+    private val recipeProvider: (() -> Recipe)? = null,
 ) {
+    private val recipe: Recipe get() = recipeProvider?.invoke() ?: initialRecipe
     val dir: File get() = paths.template(recipe.id)
     val tree: File get() = File(dir, TREE)
 

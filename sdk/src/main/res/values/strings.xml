@@ -168,6 +168,10 @@
     <string name="amphora_err_http_status">Server returned HTTP %1$d</string>
     <string name="amphora_err_runtime_mismatch">Runtime package contents do not match recipe</string>
     <string name="amphora_err_runtime_tar">Malformed runtime archive</string>
+    <string name="amphora_err_runtime_busy_switch">Cannot switch runtime while a session is running</string>
+    <string name="amphora_err_runtime_busy_install">Another runtime operation is already in progress</string>
+    <string name="amphora_err_runtime_no_update">No newer compatible runtime update is available</string>
+    <string name="amphora_err_runtime_no_rollback">Already using the bundled runtime</string>
     <string name="amphora_err_prefix_busy_reset">Cannot rebuild prefix while a session is running</string>
     <string name="amphora_err_prefix_busy_delete">Cannot delete prefix while a session is running</string>
     <string name="amphora_err_template_space">Failed to initialize Windows environment: insufficient storage (needs ~%1$d MiB temporary space, %2$d MiB available)</string>

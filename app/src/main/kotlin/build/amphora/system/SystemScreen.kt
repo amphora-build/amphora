@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -74,7 +75,9 @@ import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.engine.DeviceInfo
 import build.amphora.sdk.engine.InstalledRuntime
+import build.amphora.sdk.engine.RuntimeSource
 import build.amphora.sdk.engine.RuntimeState
+import build.amphora.sdk.engine.RuntimeUpdate
 import build.amphora.sdk.engine.Support
 import build.amphora.sdk.engine.VerifyResult
 import build.amphora.sdk.library.Game
@@ -100,6 +103,7 @@ import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.Segmented
+import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
 import build.amphora.ui.format.Formats
@@ -118,6 +122,10 @@ fun SystemScreen(
     val model = viewModel { SystemViewModel(graph) }
     val ui by model.ui.collectAsStateWithLifecycle()
     val runtime by model.runtime.collectAsStateWithLifecycle()
+    val recipe by model.recipe.collectAsStateWithLifecycle()
+    val runtimeSource by model.runtimeSource.collectAsStateWithLifecycle()
+    val availableUpdate by model.availableUpdate.collectAsStateWithLifecycle()
+    val canRollback by model.canRollback.collectAsStateWithLifecycle()
     val session by model.session.collectAsStateWithLifecycle()
     val games by model.games.collectAsStateWithLifecycle()
     val mono by model.mono.collectAsStateWithLifecycle()
@@ -140,20 +148,34 @@ fun SystemScreen(
             when (val state = runtime) {
                 is RuntimeState.Ready ->
                     RuntimeReady(
-                        state.runtime,
-                        model.recipe.id,
-                        model.recipe.components,
-                        ui.verify,
-                        idle,
-                        model::verify,
-                    ) {
-                        confirm = Danger.Uninstall
-                    }
-                else -> RuntimePanel(state, model.sideloadDir, model::install, model::cancelInstall)
+                        runtime = state.runtime,
+                        recipeId = recipe.id,
+                        components = recipe.components,
+                        source = runtimeSource,
+                        availableUpdate = availableUpdate,
+                        canRollback = canRollback,
+                        checkingUpdates = ui.checkingUpdates,
+                        verify = ui.verify,
+                        idle = idle,
+                        onVerify = model::verify,
+                        onCheckUpdates = model::checkForRuntimeUpdates,
+                        onRequestUpdate = { confirm = Danger.UpdateRuntime },
+                        onRequestRollback = { confirm = Danger.RollbackRuntime },
+                        onUninstall = { confirm = Danger.Uninstall },
+                    )
+                else ->
+                    RuntimePanel(
+                        state = state,
+                        sideloadDir = model.sideloadDir,
+                        onInstall = model::install,
+                        onCancel = model::cancelInstall,
+                        canRollback = canRollback && idle,
+                        onRollback = { confirm = Danger.RollbackRuntime },
+                    )
             }
         }
         val addonsPanel: @Composable () -> Unit = {
-            model.monoArtifact?.let { artifact ->
+            recipe.mono?.let { artifact ->
                 AddonsPanel(artifact, mono, idle, model::installMono) { confirm = Danger.RemoveMono }
             }
         }
@@ -167,7 +189,7 @@ fun SystemScreen(
         val generalPanel: @Composable () -> Unit = {
             GeneralPanel(
                 logs = ui.logs,
-                recipeId = model.recipe.id,
+                recipeId = recipe.id,
                 dataDir = model.dataDir.path,
                 onOpenLogs = onOpenLogs,
                 onOpenLicenses = onOpenLicenses,
@@ -197,7 +219,7 @@ fun SystemScreen(
                         ui.prefixes is Load.Done,
                         ui.device is Load.Done,
                         runtime::class,
-                        model.monoArtifact != null,
+                        recipe.mono != null,
                     ),
                 ) {
                     libraryPanel()
@@ -214,7 +236,7 @@ fun SystemScreen(
             item(key = "runtime") { runtimePanel() }
             item(key = "device") { devicePanel() }
             item(key = "prefix") { prefixPanel() }
-            if (model.monoArtifact != null) item(key = "addons") { addonsPanel() }
+            if (recipe.mono != null) item(key = "addons") { addonsPanel() }
             item(key = "tools") { toolsPanel() }
             item(key = "general") { generalPanel() }
         }
@@ -224,10 +246,37 @@ fun SystemScreen(
         Danger.Uninstall ->
             ConfirmDialog(
                 title = stringResource(R.string.system_uninstall_title),
-                message = stringResource(R.string.system_uninstall_body, Formats.bytes(model.recipe.runtime.bytes)),
+                message = stringResource(R.string.system_uninstall_body, Formats.bytes(recipe.runtime.bytes)),
                 confirmLabel = stringResource(R.string.btn_uninstall),
                 danger = true,
                 onConfirm = model::uninstall,
+                onDismiss = { confirm = null },
+            )
+        Danger.UpdateRuntime -> {
+            val update = availableUpdate
+            if (update != null) {
+                ConfirmDialog(
+                    title = stringResource(R.string.system_runtime_update_confirm_title, update.recipeId),
+                    message = stringResource(
+                        R.string.system_runtime_update_confirm_body,
+                        Formats.bytes(update.runtime.size),
+                    ),
+                    confirmLabel = stringResource(R.string.system_runtime_btn_update),
+                    danger = false,
+                    onConfirm = model::applyRuntimeUpdate,
+                    onDismiss = { confirm = null },
+                )
+            } else {
+                confirm = null
+            }
+        }
+        Danger.RollbackRuntime ->
+            ConfirmDialog(
+                title = stringResource(R.string.system_runtime_rollback_confirm_title),
+                message = stringResource(R.string.system_runtime_rollback_confirm_body),
+                confirmLabel = stringResource(R.string.system_runtime_btn_rollback),
+                danger = false,
+                onConfirm = model::rollbackRuntime,
                 onDismiss = { confirm = null },
             )
         Danger.ResetPrefix ->
@@ -244,7 +293,7 @@ fun SystemScreen(
                 title = stringResource(R.string.system_mono_remove_title),
                 message = stringResource(
                     R.string.system_mono_remove_body,
-                    Formats.bytes(model.monoArtifact?.bytes ?: 0),
+                    Formats.bytes(recipe.mono?.bytes ?: 0),
                 ),
                 confirmLabel = stringResource(R.string.btn_remove),
                 danger = true,
@@ -280,7 +329,7 @@ private fun formatDeviceTitle(manufacturer: String, model: String): String {
     return "$displayMaker $cleanModel"
 }
 
-private enum class Danger { Uninstall, ResetPrefix, RemoveMono }
+private enum class Danger { Uninstall, UpdateRuntime, RollbackRuntime, ResetPrefix, RemoveMono }
 
 /** Optional components outside the runtime; today only Wine Mono. One row, its action beside it. */
 @Composable
@@ -359,9 +408,16 @@ private fun RuntimeReady(
     runtime: InstalledRuntime,
     recipeId: String,
     components: Set<Component>,
+    source: RuntimeSource,
+    availableUpdate: RuntimeUpdate?,
+    canRollback: Boolean,
+    checkingUpdates: Boolean,
     verify: build.amphora.system.Load<VerifyResult>?,
     idle: Boolean,
     onVerify: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onRequestUpdate: () -> Unit,
+    onRequestRollback: () -> Unit,
     onUninstall: () -> Unit,
 ) {
     val colors = Amphora.colors
@@ -380,8 +436,55 @@ private fun RuntimeReady(
             Readout(stringResource(R.string.readout_files), manifest.files.toString())
             Readout(stringResource(R.string.kv_recipe), recipeId)
         }
+        if (availableUpdate != null) {
+            Spacer(Modifier.height(14.dp))
+            Hairline()
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                StatusDot(Tone.Accent, size = 8.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.system_runtime_update_available, availableUpdate.recipeId),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text,
+                    )
+                    val notes = availableUpdate.notes?.trim().orEmpty()
+                    Text(
+                        if (notes.isNotEmpty()) {
+                            stringResource(
+                                R.string.system_runtime_update_detail_notes,
+                                Formats.bytes(availableUpdate.runtime.size),
+                                notes,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.system_runtime_update_detail,
+                                Formats.bytes(availableUpdate.runtime.size),
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                    )
+                }
+                AmphoraButton(
+                    stringResource(R.string.system_runtime_btn_update),
+                    onRequestUpdate,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Download,
+                    enabled = idle,
+                )
+            }
+        }
         Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             AmphoraButton(
                 stringResource(R.string.btn_verify_files),
                 onVerify,
@@ -390,23 +493,52 @@ private fun RuntimeReady(
                 icon = Icons.AutoMirrored.Outlined.FactCheck,
                 enabled = verify != Load.Loading && idle,
             )
-            when (verify) {
-                null -> Unit
-                Load.Loading -> ProgressTrack(null, ticks = false, height = 4.dp, modifier = Modifier.weight(1f))
-                is Load.Done ->
-                    Text(
-                        verify.value.detail,
-                        style = Amphora.type.monoSmall,
-                        color = if (verify.value.ok) colors.ok else colors.danger,
-                        modifier = Modifier.weight(1f),
-                    )
-                is Load.Failed ->
-                    Text(
-                        verify.message,
-                        style = Amphora.type.monoSmall,
-                        color = colors.danger,
-                        modifier = Modifier.weight(1f),
-                    )
+            AmphoraButton(
+                stringResource(
+                    if (checkingUpdates) {
+                        R.string.system_runtime_checking_updates
+                    } else {
+                        R.string.system_runtime_check_updates
+                    },
+                ),
+                onCheckUpdates,
+                kind = ButtonKind.Ghost,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.Refresh,
+                enabled = !checkingUpdates && idle,
+            )
+            if (canRollback) {
+                AmphoraButton(
+                    stringResource(R.string.system_runtime_btn_rollback),
+                    onRequestRollback,
+                    kind = ButtonKind.Ghost,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.RestartAlt,
+                    enabled = idle,
+                )
+            }
+        }
+        when (verify) {
+            null -> Unit
+            Load.Loading -> {
+                Spacer(Modifier.height(10.dp))
+                ProgressTrack(null, ticks = false, height = 4.dp, modifier = Modifier.fillMaxWidth())
+            }
+            is Load.Done -> {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    verify.value.detail,
+                    style = Amphora.type.monoSmall,
+                    color = if (verify.value.ok) colors.ok else colors.danger,
+                )
+            }
+            is Load.Failed -> {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    verify.message,
+                    style = Amphora.type.monoSmall,
+                    color = colors.danger,
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -415,6 +547,16 @@ private fun RuntimeReady(
             expanded = details,
             onToggle = { details = !details },
         ) {
+            KeyValueRow(
+                stringResource(R.string.system_runtime_source_label),
+                stringResource(
+                    when (source) {
+                        RuntimeSource.Bundled -> R.string.system_runtime_source_bundled
+                        RuntimeSource.Channel -> R.string.system_runtime_source_channel
+                    },
+                ),
+                labelWidth = SYSTEM_LABEL_WIDTH,
+            )
             KeyValueRow(
                 stringResource(R.string.kv_commit),
                 Formats.shortHash(manifest.wine.commit),

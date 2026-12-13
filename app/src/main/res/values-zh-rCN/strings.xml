@@ -404,6 +404,20 @@
     <!-- System -->
     <string name="system_title">设置</string>
     <string name="system_uninstall_title">卸载运行时？</string>
+    <string name="system_runtime_check_updates">检查更新</string>
+    <string name="system_runtime_checking_updates">检查中…</string>
+    <string name="system_runtime_update_available">发现新版运行时 %1$s</string>
+    <string name="system_runtime_update_detail">需下载 %1$s · 保留内置版本以便随时回退</string>
+    <string name="system_runtime_update_detail_notes">需下载 %1$s · %2$s</string>
+    <string name="system_runtime_btn_update">立即更新</string>
+    <string name="system_runtime_btn_rollback">回退内置版</string>
+    <string name="system_runtime_source_label">来源</string>
+    <string name="system_runtime_source_bundled">应用内置配方</string>
+    <string name="system_runtime_source_channel">签名在线更新</string>
+    <string name="system_runtime_update_confirm_title">更新运行时至 %1$s？</string>
+    <string name="system_runtime_update_confirm_body">将下载 %1$s 并切换至经签名的在线运行时。应用内置的运行时会保留在本地以便随时一键回退；已有前缀会在下次启动时自动重建并保留存档。</string>
+    <string name="system_runtime_rollback_confirm_title">回退至内置运行时？</string>
+    <string name="system_runtime_rollback_confirm_body">将切回本版本应用自带的内置运行时。若本地仍保留内置副本，将立即离线生效无需重新下载。</string>
     <string name="system_uninstall_body">删除已安装的 Wine 运行时和下载缓存（约 %1$s）。游戏、设置和存档都保留；前缀链接着运行时，重新安装后第一次启动时重建。</string>
     <string name="btn_uninstall">卸载</string>
     <string name="system_reset_default_prefix_title">重建内置程序的前缀？</string>
@@ -947,5 +961,10 @@
     <string name="config_engine_defaults">引擎默认项 · %1$d</string>
     <string name="settings_fix_chip_overridden">推荐 %1$s · 当前 %2$s</string>
     <string name="msg_runtime_verified">运行库文件校验通过 · %1$s</string>
+    <string name="msg_runtime_update_found">发现新版运行时 %1$s</string>
+    <string name="msg_runtime_up_to_date">运行时已是最新</string>
+    <string name="msg_runtime_update_check_failed">检查更新失败：%1$s</string>
+    <string name="msg_runtime_update_started">正在切换至运行时 %1$s…</string>
+    <string name="msg_runtime_rolled_back">已回退至内置运行时（%1$s）</string>
     <string name="msg_runtime_verify_problem">运行库校验发现问题 · %1$s</string>
 </resources>

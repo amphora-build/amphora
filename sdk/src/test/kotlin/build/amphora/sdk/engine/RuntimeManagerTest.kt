@@ -3,6 +3,7 @@ package build.amphora.sdk.engine
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.engine.Downloader
+import build.amphora.sdk.internal.engine.RuntimeChannelSync
 import build.amphora.sdk.internal.engine.RuntimeInstaller
 import build.amphora.sdk.internal.engine.TarWriter
 import build.amphora.sdk.internal.engine.TarWriter.Companion.MODE_EXEC
@@ -11,12 +12,18 @@ import build.amphora.sdk.internal.io.sha256
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.EdECPrivateKeySpec
+import java.security.spec.NamedParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -137,11 +144,142 @@ class RuntimeManagerTest {
         assertTrue(manager.state.first { it is RuntimeState.Missing } is RuntimeState.Missing)
     }
 
+    @Test
+    fun `applies verified OTA update, retains N-1 bundled runtime, refuses switch when busy, and rolls back offline`() =
+        runTest {
+            val bundledArchive = buildArchive(File(paths.sideload!!, "$NAME.tar.xz"), NAME)
+            val nextName = "amphora-wine-11.0-next"
+            val nextArchive = buildArchive(File(paths.sideload!!, "$nextName.tar.xz"), nextName)
+            val nextArtifact =
+                RuntimeArtifact(
+                    name = nextName,
+                    url =
+                    "https://github.com/amphora-build/amphora-engine/releases/download/" +
+                        "$nextName/$nextName.tar.xz",
+                    sha256 = sha256(nextArchive),
+                    size = nextArchive.length(),
+                    files = PAYLOAD.size,
+                    bytes = PAYLOAD.values.sumOf { it.encodeToByteArray().size.toLong() },
+                )
+            val remoteManifest =
+                RuntimeChannelSync.RemoteRuntimeManifest(
+                    format = 1,
+                    protocol = 1,
+                    id = "2026.12-m3.30",
+                    channelSeq = 30,
+                    updatedAt = "2026-12-13T14:00:00Z",
+                    runtime = nextArtifact,
+                    components = setOf(Component.Wine),
+                    notes = "Next runtime",
+                )
+            serveSignedManifest(remoteManifest)
+
+            var busy = false
+            val bundled =
+                recipe(bundledArchive, id = "2026.12-m3.29", channelSeq = 29, shaderCacheUrl = baseUrl)
+            val manager =
+                manager(
+                    bundled,
+                    backgroundScope,
+                    sessionBusy = { busy },
+                    trustedPublicKeys = mapOf(TEST_KEY_ID to TEST_PUBLIC_KEY),
+                )
+            manager.state.first { it !is RuntimeState.Checking }
+            manager.install()
+            val readyBundled = manager.state.first { it is RuntimeState.Ready } as RuntimeState.Ready
+            assertEquals(NAME, readyBundled.runtime.manifest.name)
+
+            // Check discovers the newer signed update
+            val check = manager.checkForUpdates(force = true)
+            assertTrue("expected Available, got $check", check is UpdateCheckResult.Available)
+            assertEquals("2026.12-m3.30", manager.availableUpdate.value?.recipeId)
+
+            // Refused while a game session is active
+            busy = true
+            assertTrue(manager.applyUpdate() is RuntimeSwitchResult.Busy)
+            busy = false
+
+            // Apply switches recipe, installs nextName, and retains bundled NAME on disk as N-1 slot
+            val switched = manager.applyUpdate()
+            assertTrue("expected Switched, got $switched", switched is RuntimeSwitchResult.Switched)
+            val readyNext =
+                manager.state.first {
+                    it is RuntimeState.Ready && it.runtime.manifest.name == nextName
+                } as RuntimeState.Ready
+            assertEquals(nextName, readyNext.runtime.manifest.name)
+            assertEquals("2026.12-m3.30", manager.recipe.value.id)
+            assertEquals(RuntimeSource.Channel, manager.source.value)
+            assertTrue(manager.canRollback.value)
+            assertNull(manager.availableUpdate.value)
+            assertTrue(
+                "N-1 bundled runtime must be retained for instant rollback",
+                File(paths.runtimes, NAME).isDirectory,
+            )
+
+            // Remove sideloaded archives to prove rollback works strictly offline from the retained N-1 slot
+            assertTrue(bundledArchive.delete())
+            assertTrue(nextArchive.delete())
+
+            busy = true
+            assertTrue(manager.rollback() is RuntimeSwitchResult.Busy)
+            busy = false
+
+            val rolledBack = manager.rollback()
+            assertTrue("expected Switched on rollback, got $rolledBack", rolledBack is RuntimeSwitchResult.Switched)
+            val restored = manager.state.value as RuntimeState.Ready
+            assertEquals(NAME, restored.runtime.manifest.name)
+            assertEquals("2026.12-m3.29", manager.recipe.value.id)
+            assertEquals(RuntimeSource.Bundled, manager.source.value)
+            assertFalse(manager.canRollback.value)
+            assertEquals("2026.12-m3.30", manager.availableUpdate.value?.recipeId)
+        }
+
+    @Test
+    fun `ignores lagging signed channel manifest so newer bundled APK is never downgraded`() = runTest {
+        val bundledArchive = buildArchive(File(paths.sideload!!, "$NAME.tar.xz"), NAME)
+        val staleName = "amphora-wine-11.0-stale"
+        val staleManifest =
+            RuntimeChannelSync.RemoteRuntimeManifest(
+                format = 1,
+                protocol = 1,
+                id = "2026.12-m3.28",
+                channelSeq = 28,
+                updatedAt = "2026-12-12T10:00:00Z",
+                runtime =
+                RuntimeArtifact(
+                    name = staleName,
+                    url =
+                    "https://github.com/amphora-build/amphora-engine/releases/download/" +
+                        "$staleName/$staleName.tar.xz",
+                    sha256 = "ab".repeat(32),
+                    size = 1024L,
+                    files = 3,
+                    bytes = 4096L,
+                ),
+                components = setOf(Component.Wine),
+            )
+        serveSignedManifest(staleManifest)
+
+        val bundled = recipe(bundledArchive, id = "2026.12-m3.29", channelSeq = 29, shaderCacheUrl = baseUrl)
+        val manager =
+            manager(
+                bundled,
+                backgroundScope,
+                trustedPublicKeys = mapOf(TEST_KEY_ID to TEST_PUBLIC_KEY),
+            )
+        manager.state.first { it !is RuntimeState.Checking }
+
+        assertEquals(UpdateCheckResult.UpToDate, manager.checkForUpdates(force = true))
+        assertNull(manager.availableUpdate.value)
+        assertTrue(manager.applyUpdate() is RuntimeSwitchResult.Unavailable)
+    }
+
     private fun manager(
         recipe: Recipe,
         scope: kotlinx.coroutines.CoroutineScope,
         sessionBusy: suspend () -> Boolean = { false },
         freeBytes: Long = 10L shl 30,
+        trustedPublicKeys: Map<String, ByteArray> = emptyMap(),
     ) = RuntimeManager(
         recipe = recipe,
         paths = paths,
@@ -151,15 +289,21 @@ class RuntimeManagerTest {
         installer = RuntimeInstaller(paths.runtimes),
         sessionBusy = sessionBusy,
         freeSpace = { freeBytes },
+        trustedPublicKeys = trustedPublicKeys,
     )
 
     private suspend fun recipe(
         archive: File,
         url: String = "$baseUrl/$NAME.tar.xz",
         sha256Override: String? = null,
+        id: String = "test-recipe",
+        channelSeq: Int = 0,
+        shaderCacheUrl: String? = null,
     ): Recipe = Recipe(
         format = Recipe.FORMAT,
-        id = "test-recipe",
+        id = id,
+        channelSeq = channelSeq,
+        shaderCacheUrl = shaderCacheUrl,
         runtime =
         RuntimeArtifact(
             name = NAME,
@@ -172,11 +316,55 @@ class RuntimeManagerTest {
         components = setOf(Component.Wine),
     )
 
-    private fun buildArchive(dest: File): File {
+    private fun serveSignedManifest(manifest: RuntimeChannelSync.RemoteRuntimeManifest) {
+        val bodyBytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeManifest.serializer(), manifest).toByteArray()
+        val sha = MessageDigest.getInstance("SHA-256").digest(bodyBytes).joinToString("") { "%02x".format(it) }
+        val payload =
+            RuntimeChannelSync.signedPayload(
+                manifest.protocol,
+                manifest.format,
+                sha,
+                bodyBytes.size.toLong(),
+                manifest.updatedAt,
+            )
+        val priv =
+            KeyFactory.getInstance("Ed25519")
+                .generatePrivate(EdECPrivateKeySpec(NamedParameterSpec.ED25519, TEST_SEED))
+        val sig =
+            Signature.getInstance("Ed25519").run {
+                initSign(priv)
+                update(payload)
+                sign()
+            }.joinToString("") { "%02x".format(it) }
+        val meta =
+            RuntimeChannelSync.RemoteRuntimeMeta(
+                format = manifest.format,
+                protocol = manifest.protocol,
+                id = manifest.id,
+                sha256 = sha,
+                size = bodyBytes.size.toLong(),
+                updatedAt = manifest.updatedAt,
+                signature = sig,
+                keyId = TEST_KEY_ID,
+            )
+        val metaBytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeMeta.serializer(), meta).toByteArray()
+        server.createContext("/v1/runtime/p1.meta.json") { ex ->
+            ex.sendResponseHeaders(200, metaBytes.size.toLong())
+            ex.responseBody.use { it.write(metaBytes) }
+        }
+        server.createContext("/v1/runtime/p1.json") { ex ->
+            ex.sendResponseHeaders(200, bodyBytes.size.toLong())
+            ex.responseBody.use { it.write(bodyBytes) }
+        }
+    }
+
+    private fun buildArchive(dest: File, name: String = NAME): File {
         val manifest =
             RuntimeManifest(
                 format = RuntimeManifest.FORMAT,
-                name = NAME,
+                name = name,
                 abi = "arm64-v8a",
                 minSdk = 30,
                 wine = WineInfo("11.0", "deadbeef", "wine-11.0", listOf("aarch64")),
@@ -209,5 +397,12 @@ class RuntimeManagerTest {
                 "lib/libfreetype.so" to "ft",
             )
         val EXECUTABLES = setOf("lib/wine/aarch64-unix/wine", "bin/wineserver")
+        const val TEST_KEY_ID = "test-runtime-2026"
+        val TEST_SEED =
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60".chunked(2)
+                .map { it.toInt(16).toByte() }.toByteArray()
+        val TEST_PUBLIC_KEY =
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".chunked(2)
+                .map { it.toInt(16).toByte() }.toByteArray()
     }
 }

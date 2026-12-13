@@ -428,6 +428,20 @@
     <!-- System -->
     <string name="system_title">Settings</string>
     <string name="system_uninstall_title">Uninstall Runtime?</string>
+    <string name="system_runtime_check_updates">Check updates</string>
+    <string name="system_runtime_checking_updates">Checking…</string>
+    <string name="system_runtime_update_available">Runtime update %1$s available</string>
+    <string name="system_runtime_update_detail">Download %1$s · Previous bundled runtime is kept for rollback</string>
+    <string name="system_runtime_update_detail_notes">Download %1$s · %2$s</string>
+    <string name="system_runtime_btn_update">Update</string>
+    <string name="system_runtime_btn_rollback">Roll back</string>
+    <string name="system_runtime_source_label">Source</string>
+    <string name="system_runtime_source_bundled">Bundled recipe</string>
+    <string name="system_runtime_source_channel">Signed update channel</string>
+    <string name="system_runtime_update_confirm_title">Update Runtime to %1$s?</string>
+    <string name="system_runtime_update_confirm_body">Downloads %1$s and switches to the signed channel runtime. The bundled runtime stays on disk so you can roll back anytime; existing prefixes rebuild automatically on next launch while keeping saves.</string>
+    <string name="system_runtime_rollback_confirm_title">Roll Back to Bundled Runtime?</string>
+    <string name="system_runtime_rollback_confirm_body">Reverts to the runtime bundled with this app version. If the bundled copy is still on disk it activates immediately without downloading.</string>
     <string name="system_uninstall_body">Deletes the installed Wine runtime and download cache (~%1$s). Games, settings, and saves are kept; prefixes link into the runtime and will rebuild on first launch after reinstalling.</string>
     <string name="btn_uninstall">Uninstall</string>
     <string name="system_reset_default_prefix_title">Rebuild Built-in Tools Prefix?</string>
@@ -1003,5 +1017,10 @@
     <string name="config_engine_defaults">Engine defaults · %1$d</string>
     <string name="settings_fix_chip_overridden">recommended %1$s · now %2$s</string>
     <string name="msg_runtime_verified">Runtime files verified · %1$s</string>
+    <string name="msg_runtime_update_found">Runtime update %1$s available</string>
+    <string name="msg_runtime_up_to_date">Runtime is up to date</string>
+    <string name="msg_runtime_update_check_failed">Update check failed: %1$s</string>
+    <string name="msg_runtime_update_started">Switching to runtime %1$s…</string>
+    <string name="msg_runtime_rolled_back">Rolled back to bundled runtime (%1$s)</string>
     <string name="msg_runtime_verify_problem">Runtime check found a problem · %1$s</string>
 </resources>

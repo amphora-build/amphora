@@ -11,6 +11,7 @@ import build.amphora.sdk.engine.MonoManager
 import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.engine.RedistManager
 import build.amphora.sdk.engine.RuntimeManager
+import build.amphora.sdk.engine.RuntimeSource
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
@@ -33,6 +34,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,15 +51,20 @@ public class AmphoraSdk private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val io = Dispatchers.IO
 
-    /** The single combination of runtime and fixes this build runs (12 §2.1). */
-    public val recipe: Recipe = parseRecipe(loadRecipeText(app))
+    private val bundledRecipe: Recipe = parseRecipe(loadRecipeText(app))
+    private val initialRecipeResolution: Pair<Recipe, Boolean> =
+        RuntimeChannelSync.resolveStartupRecipe(bundledRecipe, paths.runtimeChannel)
+    private val activeRecipe = MutableStateFlow(initialRecipeResolution.first)
+
+    /** The active combination of runtime and fixes this build runs (12 §2.1). */
+    public val recipe: Recipe get() = activeRecipe.value
 
     private val downloader = Downloader(userAgent(app), io)
 
-    /** The runtime the recipe pins: disk state, install progress, verification. */
+    /** The runtime the recipe pins: disk state, install progress, verification, and OTA channel updates. */
     public val runtime: RuntimeManager =
         RuntimeManager(
-            recipe = recipe,
+            recipe = bundledRecipe,
             paths = paths,
             scope = scope,
             io = io,
@@ -65,21 +72,26 @@ public class AmphoraSdk private constructor(context: Context) {
             installer = RuntimeInstaller(paths.runtimes),
             sessionBusy = { sessions.isBusy() },
             context = app,
+            activeRecipe = activeRecipe,
+            initialSource = if (initialRecipeResolution.second) RuntimeSource.Channel else RuntimeSource.Bundled,
+            onRecipeChanged = { mono.refresh() },
         )
 
     /** The settings catalog, the user's global and per-game layers, and resolution (13 §2). */
-    public val settings: SettingsRepository = SettingsRepository(SettingsStore(paths, io), recipe, context = app)
+    public val settings: SettingsRepository =
+        SettingsRepository(SettingsStore(paths, io), bundledRecipe, context = app, recipeFlow = activeRecipe)
 
     /** Wine Mono for .NET Framework programs: optional, installed on demand, outside the runtime. */
     public val mono: MonoManager =
         MonoManager(
-            artifact = recipe.mono,
+            artifact = activeRecipe.value.mono,
             paths = paths,
             scope = scope,
             io = io,
             downloader = downloader,
             sessionBusy = { sessions.isBusy() },
             context = app,
+            artifactProvider = { activeRecipe.value.mono },
             onChanged = { prefixes.syncMono() },
         )
 
@@ -99,11 +111,12 @@ public class AmphoraSdk private constructor(context: Context) {
     public val prefixes: PrefixStore =
         PrefixStore(
             paths,
-            recipe,
+            bundledRecipe,
             io,
             context = app,
             sessionBusy = { sessions.isBusy() },
             mono = { mono.installedDir() },
+            recipeProvider = { activeRecipe.value },
         )
 
     /** The games the user added. */
@@ -133,18 +146,19 @@ public class AmphoraSdk private constructor(context: Context) {
             planner =
             SessionPlanner(
                 paths,
-                recipe,
+                bundledRecipe,
                 prefixes,
                 settings,
                 context = app,
                 gpu = { probedGpu },
+                recipeProvider = { activeRecipe.value },
             ) { screenSize(app) },
             prefixes = prefixes,
             library = library,
             logs = logs,
             scope = scope,
             io = io,
-            recipe = recipe,
+            recipe = bundledRecipe,
             shaderCloudMode = { game ->
                 settings.resolve(game).items
                     .firstOrNull { it.spec.id == SettingsCatalog.SHADER_CLOUD }
@@ -170,16 +184,10 @@ public class AmphoraSdk private constructor(context: Context) {
             }
             sessions.housekeeping()
             withContext(io) {
-                val outcome = GameFixSync.sync(recipe.shaderCacheUrl, paths.fixes)
+                val outcome = GameFixSync.sync(bundledRecipe.shaderCacheUrl, paths.fixes)
                 if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
-                val rtOutcome = RuntimeChannelSync.sync(recipe.shaderCacheUrl, paths.runtimeChannel)
-                val latest = rtOutcome.manifest
-                if (latest != null && latest.runtime.name != recipe.runtime.name) {
-                    AmphoraLog.i(
-                        "runtime-channel: newer compatible runtime available: ${latest.id} (${latest.runtime.name})",
-                    )
-                }
             }
+            runtime.syncChannelInBackground()
         }
     }
 

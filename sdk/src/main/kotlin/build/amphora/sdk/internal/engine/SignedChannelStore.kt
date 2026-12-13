@@ -98,12 +98,15 @@ internal object SignedChannelStore {
         spec: ChannelSpec<M, R>,
         nowMs: Long,
         trustedPublicKeys: Map<String, ByteArray>,
+        force: Boolean = false,
     ): Pair<String, R?> {
         val cleanBase = baseUrl?.trim()?.trimEnd('/').orEmpty()
         if (cleanBase.isEmpty()) return "no_url" to null
 
-        val nextAllowed = readNextCheckAt(dir, spec.checkedFileName)
-        if (nextAllowed > nowMs) return "ttl_skip" to null
+        if (!force) {
+            val nextAllowed = readNextCheckAt(dir, spec.checkedFileName)
+            if (nextAllowed > nowMs) return "ttl_skip" to null
+        }
 
         return runCatching {
             val metaResp = httpGet("$cleanBase/${spec.remotePrefix}/${spec.metaFileName}", MAX_META_BYTES)

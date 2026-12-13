@@ -162,6 +162,10 @@
     <string name="amphora_err_http_status">服务器返回 HTTP %1$d</string>
     <string name="amphora_err_runtime_mismatch">运行时包内容不符</string>
     <string name="amphora_err_runtime_tar">运行时包格式错误</string>
+    <string name="amphora_err_runtime_busy_switch">会话运行中，无法切换运行时</string>
+    <string name="amphora_err_runtime_busy_install">正在执行其他运行时操作</string>
+    <string name="amphora_err_runtime_no_update">当前没有可用的新版兼容运行时</string>
+    <string name="amphora_err_runtime_no_rollback">当前已在内置运行时版本</string>
     <string name="amphora_err_prefix_busy_reset">会话运行中，无法重建前缀</string>
     <string name="amphora_err_prefix_busy_delete">会话运行中，无法删除前缀</string>
     <string name="amphora_err_template_space">初始化 Windows 环境失败：存储空间不足，要临时占用约 %1$d MiB，现在只有 %2$d MiB</string>

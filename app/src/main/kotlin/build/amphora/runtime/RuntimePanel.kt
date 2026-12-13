@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +75,8 @@ fun RuntimePanel(
     onInstall: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    canRollback: Boolean = false,
+    onRollback: (() -> Unit)? = null,
 ) {
     val colors = Amphora.colors
     Panel(
@@ -89,9 +92,9 @@ fun RuntimePanel(
             Column {
                 when (current) {
                     RuntimeState.Checking -> Checking()
-                    is RuntimeState.Missing -> Missing(current, sideloadDir, onInstall)
+                    is RuntimeState.Missing -> Missing(current, sideloadDir, onInstall, canRollback, onRollback)
                     is RuntimeState.Working -> Working(current, onCancel)
-                    is RuntimeState.Failed -> Failed(current, sideloadDir, onInstall)
+                    is RuntimeState.Failed -> Failed(current, sideloadDir, onInstall, canRollback, onRollback)
                     is RuntimeState.Ready -> Unit
                 }
             }
@@ -112,7 +115,13 @@ private fun Checking() {
 }
 
 @Composable
-private fun Missing(state: RuntimeState.Missing, sideloadDir: File?, onInstall: () -> Unit) {
+private fun Missing(
+    state: RuntimeState.Missing,
+    sideloadDir: File?,
+    onInstall: () -> Unit,
+    canRollback: Boolean,
+    onRollback: (() -> Unit)?,
+) {
     val colors = Amphora.colors
     val artifact = state.artifact
     PanelTitle(stringResource(R.string.runtime_install_title)) {
@@ -135,7 +144,7 @@ private fun Missing(state: RuntimeState.Missing, sideloadDir: File?, onInstall: 
     ArtifactFacts(artifact, downloaded = state.downloaded.takeIf { it > 0 && !state.sideloaded })
     Spacer(Modifier.height(18.dp))
     var showSideload by rememberSaveable { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AmphoraButton(
             text =
             stringResource(
@@ -149,6 +158,14 @@ private fun Missing(state: RuntimeState.Missing, sideloadDir: File?, onInstall: 
             kind = ButtonKind.Primary,
             icon = Icons.Outlined.Download,
         )
+        if (canRollback && onRollback != null) {
+            AmphoraButton(
+                stringResource(R.string.system_runtime_btn_rollback),
+                onClick = onRollback,
+                kind = ButtonKind.Ghost,
+                icon = Icons.Outlined.RestartAlt,
+            )
+        }
         if (!state.sideloaded && sideloadDir != null) {
             AmphoraButton(
                 stringResource(if (showSideload) R.string.runtime_btn_hide else R.string.runtime_btn_adb_sideload),
@@ -303,7 +320,13 @@ private fun Pipeline(current: InstallPhase) {
 }
 
 @Composable
-private fun Failed(state: RuntimeState.Failed, sideloadDir: File?, onRetry: () -> Unit) {
+private fun Failed(
+    state: RuntimeState.Failed,
+    sideloadDir: File?,
+    onRetry: () -> Unit,
+    canRollback: Boolean,
+    onRollback: (() -> Unit)?,
+) {
     val colors = Amphora.colors
     val error = state.error
     PanelTitle(
@@ -337,13 +360,21 @@ private fun Failed(state: RuntimeState.Failed, sideloadDir: File?, onRetry: () -
     Spacer(Modifier.height(12.dp))
     CodeWell(listOf("E " + error.message(LocalContext.current)))
     Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AmphoraButton(
             stringResource(R.string.btn_retry),
             onRetry,
             kind = ButtonKind.Primary,
             icon = Icons.Outlined.Refresh,
         )
+        if (canRollback && onRollback != null) {
+            AmphoraButton(
+                stringResource(R.string.system_runtime_btn_rollback),
+                onRollback,
+                kind = ButtonKind.Ghost,
+                icon = Icons.Outlined.RestartAlt,
+            )
+        }
     }
     if (sideloadDir != null && error !is RuntimeError.Storage) {
         Spacer(Modifier.height(16.dp))

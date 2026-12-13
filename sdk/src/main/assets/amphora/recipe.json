@@ -1,6 +1,7 @@
 {
   "format": 1,
   "id": "2026.12-m3.29",
+  "channelSeq": 29,
   "shaderCacheUrl": "https://cache.amphora.build",
   "runtime": {
     "name": "amphora-wine-11.0-e918d1385b16-fex-727948a-gfx-1d91edef",

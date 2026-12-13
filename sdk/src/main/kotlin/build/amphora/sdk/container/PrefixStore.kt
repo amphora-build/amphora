@@ -110,7 +110,7 @@ public data class TemplateInfo(
  */
 public class PrefixStore internal constructor(
     private val paths: AmphoraPaths,
-    private val recipe: Recipe,
+    recipe: Recipe,
     private val io: CoroutineContext,
     initializer: PrefixInitializer? = null,
     versionSetter: PrefixVersionSetter? = null,
@@ -120,8 +120,11 @@ public class PrefixStore internal constructor(
     private val mono: () -> File? = { null },
     monoSetup: PrefixMonoSetup? = null,
     private val defaultDrives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
+    private val recipeProvider: (() -> Recipe)? = null,
     private val sessionBusy: suspend () -> Boolean = { false },
 ) {
+    private val initialRecipe: Recipe = recipe
+    private val recipe: Recipe get() = recipeProvider?.invoke() ?: initialRecipe
     private val wineBoot: WineBoot? = if (initializer == null ||
         versionSetter == null ||
         monoSetup == null
@@ -131,7 +134,14 @@ public class PrefixStore internal constructor(
         null
     }
     private val templates =
-        PrefixTemplates(paths, recipe, initializer ?: requireNotNull(wineBoot), freeSpace, context)
+        PrefixTemplates(
+            paths,
+            initialRecipe,
+            initializer ?: requireNotNull(wineBoot),
+            freeSpace,
+            context,
+            recipeProvider = { recipe },
+        )
     private val versionSetter: PrefixVersionSetter = versionSetter ?: requireNotNull(wineBoot)
     private val monoSetup: PrefixMonoSetup = monoSetup ?: requireNotNull(wineBoot)
     private val builder = PrefixBuilder(paths)

@@ -12,7 +12,12 @@ import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.container.TemplateInfo
 import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.DeviceInfo
+import build.amphora.sdk.engine.Recipe
+import build.amphora.sdk.engine.RuntimeSource
 import build.amphora.sdk.engine.RuntimeState
+import build.amphora.sdk.engine.RuntimeSwitchResult
+import build.amphora.sdk.engine.RuntimeUpdate
+import build.amphora.sdk.engine.UpdateCheckResult
 import build.amphora.sdk.engine.VerifyResult
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.logs.LogFile
@@ -50,6 +55,7 @@ data class SystemUi(
     val prefixesRefreshing: Boolean = false,
     val logs: Load<List<LogFile>> = Load.Loading,
     val verify: Load<VerifyResult>? = null,
+    val checkingUpdates: Boolean = false,
     val storageAccess: Boolean = false,
     /** Prefix reset or runtime removal running. */
     val busy: Boolean = false,
@@ -63,13 +69,16 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     val ui: StateFlow<SystemUi> = _ui.asStateFlow()
 
     val runtime: StateFlow<RuntimeState> = sdk.runtime.state
+    val recipe: StateFlow<Recipe> = sdk.runtime.recipe
+    val runtimeSource: StateFlow<RuntimeSource> = sdk.runtime.source
+    val availableUpdate: StateFlow<RuntimeUpdate?> = sdk.runtime.availableUpdate
+    val canRollback: StateFlow<Boolean> = sdk.runtime.canRollback
     val games: StateFlow<List<Game>?> = sdk.library.games
     val session: StateFlow<SessionState> = sdk.sessions.state
-    val recipe = sdk.recipe
     val dataDir = sdk.dataDir
     val sideloadDir = sdk.sideloadDir
     val mono: StateFlow<AddonState> = sdk.mono.state
-    val monoArtifact = sdk.mono.artifact
+    val monoArtifact get() = sdk.mono.artifact
 
     init {
         loadDevice()
@@ -130,6 +139,84 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
     fun uninstall() = busy(R.string.msg_runtime_uninstalled) {
         sdk.runtime.uninstall()
         _ui.update { it.copy(verify = null) }
+    }
+
+    fun checkForRuntimeUpdates() {
+        if (_ui.value.checkingUpdates || _ui.value.busy) return
+        _ui.update { it.copy(checkingUpdates = true) }
+        viewModelScope.launch {
+            try {
+                when (val result = sdk.runtime.checkForUpdates(force = true)) {
+                    is UpdateCheckResult.Available ->
+                        graph.messages.show(
+                            graph.string(R.string.msg_runtime_update_found, result.update.recipeId),
+                            Message.Tone.Ok,
+                        )
+                    UpdateCheckResult.UpToDate ->
+                        graph.messages.show(graph.string(R.string.msg_runtime_up_to_date), Message.Tone.Ok)
+                    is UpdateCheckResult.Failed ->
+                        graph.messages.show(
+                            graph.string(R.string.msg_runtime_update_check_failed, result.status),
+                            Message.Tone.Error,
+                        )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                graph.messages.show(
+                    graph.string(R.string.msg_runtime_update_check_failed, e.message ?: e.javaClass.simpleName),
+                    Message.Tone.Error,
+                )
+            } finally {
+                _ui.update { it.copy(checkingUpdates = false) }
+            }
+        }
+    }
+
+    fun applyRuntimeUpdate() {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true) }
+        graph.scope.launch {
+            try {
+                when (val res = sdk.runtime.applyUpdate()) {
+                    is RuntimeSwitchResult.Switched -> {
+                        _ui.update { it.copy(verify = null) }
+                        graph.messages.show(
+                            graph.string(R.string.msg_runtime_update_started, res.recipeId),
+                            Message.Tone.Ok,
+                        )
+                    }
+                    is RuntimeSwitchResult.Busy -> graph.messages.show(res.reason, Message.Tone.Error)
+                    is RuntimeSwitchResult.Unavailable -> graph.messages.show(res.reason, Message.Tone.Error)
+                    is RuntimeSwitchResult.Failed -> graph.messages.show(res.reason, Message.Tone.Error)
+                }
+            } finally {
+                _ui.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun rollbackRuntime() {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true) }
+        graph.scope.launch {
+            try {
+                when (val res = sdk.runtime.rollback()) {
+                    is RuntimeSwitchResult.Switched -> {
+                        _ui.update { it.copy(verify = null, prefixes = loadPrefixes()) }
+                        graph.messages.show(
+                            graph.string(R.string.msg_runtime_rolled_back, res.recipeId),
+                            Message.Tone.Ok,
+                        )
+                    }
+                    is RuntimeSwitchResult.Busy -> graph.messages.show(res.reason, Message.Tone.Error)
+                    is RuntimeSwitchResult.Unavailable -> graph.messages.show(res.reason, Message.Tone.Error)
+                    is RuntimeSwitchResult.Failed -> graph.messages.show(res.reason, Message.Tone.Error)
+                }
+            } finally {
+                _ui.update { it.copy(busy = false) }
+            }
+        }
     }
 
     fun installMono() = graph.installMono()

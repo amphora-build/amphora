@@ -54,15 +54,18 @@ internal data class ScreenSize(val width: Int, val height: Int, val refreshHz: I
 /** Turns a launch target into a [SessionSpec] using the settings, the runtime and the prefix. */
 internal class SessionPlanner(
     private val paths: AmphoraPaths,
-    private val recipe: Recipe,
+    recipe: Recipe,
     private val prefixes: PrefixStore,
     private val settings: SettingsRepository,
     private val context: Context? = null,
     private val drives: () -> List<DriveMount> = { PrefixDrives.discover(context) },
     private val gpu: () -> Pair<String?, Int?> = { "Adreno (TM) 830" to 830 },
     private val gameMode: () -> Int = { SessionPerformance.gameMode(context) },
+    private val recipeProvider: (() -> Recipe)? = null,
     private val screen: () -> ScreenSize,
 ) {
+    private val initialRecipe: Recipe = recipe
+    private val recipe: Recipe get() = recipeProvider?.invoke() ?: initialRecipe
     suspend fun plan(
         target: LaunchTarget,
         runtime: InstalledRuntime,

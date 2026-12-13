@@ -14,7 +14,9 @@ import java.security.spec.EdECPrivateKeySpec
 import java.security.spec.NamedParameterSpec
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -44,10 +46,12 @@ class RuntimeChannelSyncTest {
     private fun sampleManifest(
         protocol: Int = 1,
         id: String = "2026.12-m3.25",
+        channelSeq: Int = 25,
     ): RuntimeChannelSync.RemoteRuntimeManifest = RuntimeChannelSync.RemoteRuntimeManifest(
         format = 1,
         protocol = protocol,
         id = id,
+        channelSeq = channelSeq,
         updatedAt = "2026-12-10T07:00:00Z",
         runtime =
         RuntimeArtifact(
@@ -185,6 +189,96 @@ class RuntimeChannelSyncTest {
             )
             File(dir, "p1.json").appendText(" ")
             assertNull(RuntimeChannelSync.loadCached(dir, trustedPublicKeys = trustedKeys))
+        }
+    }
+
+    @Test
+    fun `enforces monotonic channelSeq anti-downgrade and recipe id fallback`() {
+        assertTrue(RuntimeChannelSync.isNewer(30, "2026.12-m3.30", 29, "2026.12-m3.29"))
+        assertFalse(RuntimeChannelSync.isNewer(29, "2026.12-m3.29", 29, "2026.12-m3.29"))
+        assertFalse(RuntimeChannelSync.isNewer(28, "2026.12-m3.30", 29, "2026.12-m3.29"))
+        // Structured id fallback when channelSeq is absent (0)
+        assertTrue(RuntimeChannelSync.isNewer(0, "2026.12-m3.30", 0, "2026.12-m3.29"))
+        assertTrue(RuntimeChannelSync.isNewer(0, "2027.01-m3.30", 0, "2026.12-m3.29"))
+        assertFalse(RuntimeChannelSync.isNewer(0, "2026.12-m3.28", 0, "2026.12-m3.29"))
+        // Unparseable ids fail safe (never downgrade)
+        assertFalse(RuntimeChannelSync.isNewer(0, "custom-build", 0, "2026.12-m3.29"))
+    }
+
+    @Test
+    fun `commits verified active override, purges tampered active, and auto-clears when bundled catches up`() {
+        val manifest = sampleManifest(id = "2026.12-m3.30", channelSeq = 30)
+        val bytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeManifest.serializer(), manifest).toByteArray()
+        val metaBytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeMeta.serializer(), signedMeta(manifest, bytes))
+                .toByteArray()
+        val bundledOld =
+            Recipe(
+                format = 1,
+                id = "2026.12-m3.29",
+                channelSeq = 29,
+                runtime = RuntimeArtifact("old-rt", "https://example.invalid/old-rt.tar.xz", "00".repeat(32), 1, 1, 1),
+                components = setOf(Component.Wine),
+                shaderCacheUrl = "https://cache.amphora.build",
+            )
+        val bundledCaughtUp = bundledOld.copy(id = "2026.12-m3.30", channelSeq = 30)
+
+        val metaHits = AtomicInteger(0)
+        withServer(
+            metaHandler = {
+                metaHits.incrementAndGet()
+                200 to metaBytes
+            },
+            bodyHandler = { 200 to bytes },
+        ) { baseUrl ->
+            val dir = File(tmp.root, "active-override")
+            val t0 = 1_700_000_000_000L
+            assertEquals(
+                "updated",
+                RuntimeChannelSync.sync(baseUrl, dir, nowMs = t0, trustedPublicKeys = trustedKeys).status,
+            )
+            // Force sync bypasses the 6-hour TTL
+            assertEquals(
+                "up_to_date",
+                RuntimeChannelSync.sync(
+                    baseUrl,
+                    dir,
+                    nowMs = t0 + 1_000L,
+                    trustedPublicKeys = trustedKeys,
+                    force = true,
+                ).status,
+            )
+            assertEquals(2, metaHits.get())
+
+            val promoted = RuntimeChannelSync.commitCachedAsActive(dir, trustedPublicKeys = trustedKeys)
+            assertEquals(manifest, promoted)
+
+            // Startup with older bundled APK activates the verified channel override
+            val (resolved, isChannel) = RuntimeChannelSync.resolveStartupRecipe(
+                bundledOld,
+                dir,
+                trustedPublicKeys = trustedKeys,
+            )
+            assertTrue(isChannel)
+            assertEquals("2026.12-m3.30", resolved.id)
+            assertEquals(30, resolved.channelSeq)
+            assertEquals("amphora-wine-test", resolved.runtime.name)
+
+            // Startup once APK catches up auto-clears p1.active.* and returns bundled
+            val (caughtUp, isStillChannel) =
+                RuntimeChannelSync.resolveStartupRecipe(bundledCaughtUp, dir, trustedPublicKeys = trustedKeys)
+            assertFalse(isStillChannel)
+            assertEquals(bundledCaughtUp, caughtUp)
+            assertFalse(File(dir, "p1.active.json").exists())
+
+            // Re-commit and tamper active file -> fails verification and falls back to bundled
+            RuntimeChannelSync.commitCachedAsActive(dir, trustedPublicKeys = trustedKeys)
+            File(dir, "p1.active.json").appendText(" ")
+            val (fallback, afterTamper) =
+                RuntimeChannelSync.resolveStartupRecipe(bundledOld, dir, trustedPublicKeys = trustedKeys)
+            assertFalse(afterTamper)
+            assertEquals(bundledOld, fallback)
         }
     }
 
