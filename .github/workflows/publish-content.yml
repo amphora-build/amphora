@@ -18,8 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish-direct:
-    if: ${{ secrets.SIGNING_PRIVATE_KEY != '' && secrets.MERGE_TOKEN != '' }}
+  publish:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +26,23 @@ jobs:
       - name: Validate fixes catalog
         run: python3 tools/sync-fixes.py --check
 
+      - name: Choose publication path
+        id: route
+        env:
+          DIRECT: ${{ secrets.SIGNING_PRIVATE_KEY != '' && secrets.MERGE_TOKEN != '' }}
+          DISPATCH: ${{ secrets.AMPHORA_CACHE_DISPATCH_TOKEN != '' }}
+        run: |
+          if [[ "$DIRECT" == true ]]; then
+            echo "mode=direct" >> "$GITHUB_OUTPUT"
+          elif [[ "$DISPATCH" == true ]]; then
+            echo "mode=dispatch" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::No content publication credentials configured"
+            exit 1
+          fi
+
       - name: Publish fixes channel (idempotent)
+        if: steps.route.outputs.mode == 'direct'
         uses: amphora-build/amphora-cache/.github/actions/publish-fixes@main
         with:
           fixes-dir: fixes
@@ -36,6 +51,7 @@ jobs:
           if-changed: ${{ inputs.force && 'false' || 'true' }}
 
       - name: Publish runtime p1 channel (idempotent)
+        if: steps.route.outputs.mode == 'direct'
         uses: amphora-build/amphora-cache/.github/actions/publish-runtime@main
         with:
           recipe: sdk/src/main/assets/amphora/recipe.json
@@ -44,11 +60,8 @@ jobs:
           merge-token: ${{ secrets.MERGE_TOKEN }}
           if-changed: ${{ inputs.force && 'false' || 'true' }}
 
-  publish-dispatch:
-    if: ${{ secrets.SIGNING_PRIVATE_KEY == '' && secrets.AMPHORA_CACHE_DISPATCH_TOKEN != '' }}
-    runs-on: ubuntu-24.04
-    steps:
       - name: Dispatch publish-fixes and publish-runtime to amphora-cache
+        if: steps.route.outputs.mode == 'dispatch'
         env:
           GH_TOKEN: ${{ secrets.AMPHORA_CACHE_DISPATCH_TOKEN }}
         run: |

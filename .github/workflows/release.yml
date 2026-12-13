@@ -177,7 +177,7 @@ jobs:
           - **Signing Certificate SHA-256**: \`${CERT_SHA256}\`
 
           > [!NOTE]
-          > **Upgrading from an older debug / Kiroween \`0.1.x\` build**: release builds use Amphora's permanent signing key. Export your saves first (Game Details › Export Saves) before uninstalling an older debug-signed build.
+          > **Upgrading from Kiroween \`0.1.x\`**: keep the old app (\`app.amphora\`) installed. The new app (\`build.amphora\`) can coexist with it but cannot automatically read its private saves. Older builds may have no export feature. Do not uninstall the old app or clear its data until you have verified your saves in the new app. A debug build with the same package name but a different signing key cannot be upgraded in place.
           EOF
 
           FLAGS=(--title "Amphora ${TAG}" --notes-file "$NOTES_FILE")

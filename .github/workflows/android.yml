@@ -64,6 +64,9 @@ jobs:
       - name: Debug APK
         run: ./gradlew --console=plain assembleDebug
 
+      - name: App release APK (R8)
+        run: ./gradlew --console=plain :app:assembleRelease
+
       # A second host on :sdk alone (no :ui), and the AARs + POMs it would consume (D8).
       # The second build resolves amphora-sdk from ~/.m2, proving a real consumer embeds the AAR.
       - name: SDK sample host and Maven publish
