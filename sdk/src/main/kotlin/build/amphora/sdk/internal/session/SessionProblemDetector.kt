@@ -19,6 +19,17 @@ import java.io.RandomAccessFile
 internal object SessionProblemDetector {
     private const val MAX_LOG_BYTES = 512 * 1024L
 
+    /**
+     * Game-bundled native `dbghelp.dll` (e.g. Unreal Engine CrashReportClient) forwards
+     * `MiniDumpWriteDump` to `dbgcore.dll`, which Wine does not ship separately. Wine logs
+     * that during crash reporting; it is crash-dump noise rather than a missing game dependency.
+     */
+    private val ignoredForwardedModuleRegex =
+        Regex(
+            """module not found for\s+(?:forward\s+)?(?:L?['"])?dbgcore(?:\.dll|[.'"\s]|$)""",
+            RegexOption.IGNORE_CASE,
+        )
+
     fun detect(context: Context?, pid: Int, logFile: File, log: ((String) -> Unit)? = null): SessionProblem? {
         fromExitInfo(context, pid, log)?.let { return it }
         return readTail(logFile)?.let(::detectFromLog)
@@ -39,9 +50,7 @@ internal object SessionProblemDetector {
                 when {
                     line.contains(":err:mscoree:") && line.contains("Wine Mono is not installed") ->
                         SessionProblem.MissingMono
-                    (line.contains(":err:module:import_dll") && line.contains("not found")) ||
-                        (line.contains(":err:module:find_forwarded_export") && line.contains("module not found")) ->
-                        SessionProblem.MissingDll
+                    isMissingDllLine(line) -> SessionProblem.MissingDll
                     line.contains(":err:vulkan:") -> SessionProblem.VulkanFailed
                     line.contains("wine:") && line.contains("starting debugger...") -> SessionProblem.AppCrash
                     else -> null
@@ -52,6 +61,14 @@ internal object SessionProblemDetector {
         }
         return found
     }
+
+    internal fun isMissingDllLine(line: String): Boolean =
+        (line.contains(":err:module:import_dll") && line.contains("not found")) ||
+            (
+                line.contains(":err:module:find_forwarded_export") &&
+                    line.contains("module not found") &&
+                    !ignoredForwardedModuleRegex.containsMatchIn(line)
+                )
 
     private fun priority(problem: SessionProblem): Int = when (problem) {
         SessionProblem.MissingMono -> 0

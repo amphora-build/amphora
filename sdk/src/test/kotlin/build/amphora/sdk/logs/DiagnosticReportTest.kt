@@ -69,6 +69,21 @@ class DiagnosticReportTest {
     }
 
     @Test
+    fun `does not prioritize dbgcore crash-dump forwarding noise over real crashes`() {
+        val dbgcoreNoise =
+            "02a4:err:module:find_forwarded_export module not found for forward 'dbgcore.MiniDumpWriteDump' " +
+                "used by L\"D:\\\\Game\\\\dbghelp.dll\""
+        val trailingNoise = (1..20).joinToString("\n") { i -> "0100:err:ntoskrnl:noise_$i failed" }
+        val crash =
+            "wine: Unhandled exception 0xc0000005 at address 0000000140123456 (thread 02a4), starting debugger..."
+        val log = "$dbgcoreNoise\n$trailingNoise\n$crash"
+
+        val capped = DiagnosticReport.format(log, maxErrorLines = 5)
+        assertTrue("fatal crash prioritized", capped.contains("starting debugger..."))
+        assertFalse("dbgcore noise not promoted into priority bucket", capped.contains("dbgcore.MiniDumpWriteDump"))
+    }
+
+    @Test
     fun `renders runtime diagnostics section when structured telemetry lines are present`() {
         val log = """
             amphora: session 20261211-013000-dsp · DSP

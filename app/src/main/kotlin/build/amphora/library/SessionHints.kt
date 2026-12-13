@@ -24,7 +24,9 @@ object SessionHints {
         for (line in logText.lineSequence()) {
             importDllPattern.find(line)?.groupValues?.getOrNull(1)?.let { return it }
             forwardedPattern.find(line)?.groupValues?.getOrNull(1)?.let { name ->
-                return if (name.endsWith(".dll", ignoreCase = true)) name else "$name.dll"
+                if (!name.equals("dbgcore", ignoreCase = true) && !name.equals("dbgcore.dll", ignoreCase = true)) {
+                    return if (name.endsWith(".dll", ignoreCase = true)) name else "$name.dll"
+                }
             }
         }
         return null

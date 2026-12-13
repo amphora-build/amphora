@@ -25,6 +25,21 @@ class SessionHintsTest {
     }
 
     @Test
+    fun ignoresDbgcoreCrashDumpForwardAndExtractsRealMissingDll() {
+        val dbgcoreOnly =
+            "02a4:err:module:find_forwarded_export module not found for forward 'dbgcore.MiniDumpWriteDump' " +
+                "used by L\"D:\\\\Game\\\\dbghelp.dll\""
+        assertNull(SessionHints.extractMissingDll(dbgcoreOnly))
+
+        val dbgcoreThenReal =
+            """
+            $dbgcoreOnly
+            0024:err:module:import_dll Library vcruntime140.dll (which is needed by L"D:\\game.exe") not found
+            """.trimIndent()
+        assertEquals("vcruntime140.dll", SessionHints.extractMissingDll(dbgcoreThenReal))
+    }
+
+    @Test
     fun returnsNullWhenNoMissingDllLinePresent() {
         assertNull(SessionHints.extractMissingDll("amphora: desktop 1280x720\nwine exited with code 0"))
     }

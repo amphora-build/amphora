@@ -69,6 +69,38 @@ class SessionProblemDetectorTest {
     }
 
     @Test
+    fun `ignores dbgcore forwarded-export crash-dump noise while keeping real missing DLLs`() {
+        val dbgcoreForward =
+            "02a4:err:module:find_forwarded_export module not found for forward " +
+                "'dbgcore.MiniDumpWriteDump' used by L\"D:\\\\UEGame\\\\Engine\\\\Binaries\\\\ThirdParty\\\\DbgHelp\\\\dbghelp.dll\"\n"
+        assertNull(SessionProblemDetector.detectFromLog(dbgcoreForward))
+
+        val dbgcoreWide =
+            "02a4:err:module:find_forwarded_export module not found for L\"dbgcore.dll\"\n"
+        assertNull(SessionProblemDetector.detectFromLog(dbgcoreWide))
+
+        val dbgcoreShort =
+            "02a4:err:module:find_forwarded_export module not found for L\"dbgcore\"\n"
+        assertNull(SessionProblemDetector.detectFromLog(dbgcoreShort))
+
+        val ueCrashWithDbgcore = """
+            $dbgcoreForward
+            wine: Unhandled exception 0xc0000005 at address 0000000140123456 (thread 02a4), starting debugger...
+        """.trimIndent()
+        assertEquals(SessionProblem.AppCrash, SessionProblemDetector.detectFromLog(ueCrashWithDbgcore))
+
+        val realForwardedWithDbgcoreInPath =
+            "014c:err:module:find_forwarded_export module not found for forward " +
+                "'icuuc68.u_charsToUChars_68' used by L\"D:\\\\dbgcore_test\\\\icu.dll\"\n"
+        assertEquals(SessionProblem.MissingDll, SessionProblemDetector.detectFromLog(realForwardedWithDbgcoreInPath))
+
+        val realImport =
+            "0100:err:module:import_dll Library vcruntime140.dll " +
+                "(which is needed by L\"D:\\\\game.exe\") not found\n"
+        assertEquals(SessionProblem.MissingDll, SessionProblemDetector.detectFromLog(realImport))
+    }
+
+    @Test
     fun `prefers root-cause missing runtime over downstream crash`() {
         val log = """
             00f0:err:mscoree:CLRRuntimeInfo_GetRuntimeHost Wine Mono is not installed

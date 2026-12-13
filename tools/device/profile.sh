@@ -7,7 +7,7 @@
 #   profile.sh [snapshot]            Full one-shot diagnostic snapshot (default)
 #   profile.sh watch [sec] [count]   Periodic compact timeline (default: 5s x 12)
 #   profile.sh latency [sec] [layer] SurfaceFlinger compositor FPS / 1% low / p95 / p99
-#   profile.sh pull-logs [out_dir]   Pull newest session log + recent Unity/UE engine logs
+#   profile.sh pull-logs [out_dir]   Pull newest session log + recent Unity/UE engine & crash logs
 #
 # Environment: ANDROID_SERIAL (default: HA262AAH), PKG (default: build.amphora)
 set -uo pipefail
@@ -295,6 +295,46 @@ print(f"refresh={1e9 / refresh_ns:.1f}Hz frames={n} avgFps={1000.0 / avg_ms:.1f}
 '
 }
 
+summarize_crash_context() {
+  local xml_file="$1"
+  python3 - "$xml_file" <<'PY'
+import html, re, sys, xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+try:
+    raw = open(path, "rb").read().decode("utf-8", errors="replace")
+except OSError as e:
+    print(f"CrashType=? | ErrorMessage=<read error: {e}>")
+    sys.exit(0)
+
+crash_type = ""
+err_msg = ""
+try:
+    root = ET.fromstring(raw.lstrip("\ufeff"))
+    ct = root.find(".//CrashType")
+    em = root.find(".//ErrorMessage")
+    if ct is not None and ct.text:
+        crash_type = ct.text
+    if em is not None and em.text:
+        err_msg = em.text
+except ET.ParseError:
+    m_ct = re.search(r"<CrashType[^>]*>(.*?)</CrashType>", raw, re.DOTALL)
+    m_em = re.search(r"<ErrorMessage[^>]*>(.*?)</ErrorMessage>", raw, re.DOTALL)
+    if m_ct:
+        crash_type = html.unescape(m_ct.group(1))
+    if m_em:
+        err_msg = html.unescape(m_em.group(1))
+
+def clean(s, limit=180):
+    s = " ".join(s.split())
+    if not s:
+        return "-"
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+print(f"CrashType={clean(crash_type, 64)} | ErrorMessage={clean(err_msg, 180)}")
+PY
+}
+
 cmd_pull_logs() {
   local out_dir="${1:-./amphora-profile-$(date '+%Y%m%d-%H%M%S')}"
   mkdir -p "$out_dir"
@@ -328,6 +368,30 @@ cmd_pull_logs() {
       adb_sh "run-as $PKG cat '$f'" > "$out_dir/engine-${idx}-${safe}"
       echo "pulled: $out_dir/engine-${idx}-${safe}"
     done <<< "$engine_files"
+
+    local crash_files
+    crash_files="$(adb_sh "run-as $PKG sh -c '
+      u=\"files/amphora/userdata/$pfx_id/steamuser/AppData\"
+      [ -d \"\$u/Local\" ] || exit 0
+      find \"\$u/Local\" -maxdepth 5 -path \"*/Saved/Crashes/*/CrashContext.runtime-xml\" -type f 2>/dev/null \
+        | while IFS= read -r p; do
+            [ -f \"\$p\" ] || continue
+            ts=\$(stat -c %Y \"\$p\" 2>/dev/null || echo 0)
+            printf \"%s\t%s\n\" \"\$ts\" \"\$p\"
+          done | sort -rn | head -n 6 | cut -f2-
+    '" | tr -d '\r')"
+    local cidx=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      cidx=$((cidx + 1))
+      local safe dest summary
+      safe="$(echo "${f#files/amphora/userdata/$pfx_id/steamuser/AppData/}" | tr '/ ' '__')"
+      dest="$out_dir/crash-${cidx}-${safe}"
+      adb_sh "run-as $PKG cat '$f'" > "$dest"
+      summary="$(summarize_crash_context "$dest")"
+      echo "pulled: $dest"
+      echo "  summary: $summary"
+    done <<< "$crash_files"
   fi
 }
 

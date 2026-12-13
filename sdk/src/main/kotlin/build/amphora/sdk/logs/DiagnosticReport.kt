@@ -1,5 +1,6 @@
 package build.amphora.sdk.logs
 
+import build.amphora.sdk.internal.session.SessionProblemDetector
 import build.amphora.sdk.settings.DEFAULT_WINEDEBUG
 
 /**
@@ -173,7 +174,6 @@ public object DiagnosticReport {
         line.startsWith("amphora: process exit reason:") ||
         (line.contains("wine:") && line.contains("starting debugger...")) ||
         (line.contains(":err:mscoree:") && line.contains("Wine Mono is not installed")) ||
-        (line.contains(":err:module:import_dll") && line.contains("not found")) ||
-        (line.contains(":err:module:find_forwarded_export") && line.contains("module not found")) ||
+        SessionProblemDetector.isMissingDllLine(line) ||
         line.contains(":err:vulkan:")
 }

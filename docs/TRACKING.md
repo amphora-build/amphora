@@ -2,7 +2,13 @@
 
 > 只记当前状态和可复现的证据；决策和理由在 [`research/12-REWRITE-DESIGN.md`](research/12-REWRITE-DESIGN.md)。
 
-## 当前状态（2026-12-11）
+## 当前状态（2026-12-13）
+
+- **DXVK KGSL KeyedMutex 降级 + Wine ARM64EC SEH 防死循环 + 探针与诊断补齐（2026-12-13，待新 CI runtime 发版后更新 `recipe.json`）**：
+  - **根因实证（Y700 `HA262AAH`，Adreno 830 / Turnip 26.3.1 KGSL / DXVK `3.1.1-240`）**：UE 5.8.4 DX11 游戏《酒鬼女神的酒诡》（Steam AppID `4150720`）语言选择页 `ElectraPlayer` 使用 `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX` 共享视频纹理，直连 HAL 实测 Turnip KGSL 对 `OPAQUE_FD`（binary/timeline）均返回 `features=0`（仅二值 `SYNC_FD=3`），导致生产端创建本地不可导出 fence（`sync_handle=0`），消费端 `DxvkKeyedMutex::AcquireSync` 解引用空 `m_fence` 触发 AV（`d3d11+0x14adc8`，同 `doitsujin/dxvk#5967`，上游明确拒修）；且 `d3d11.dll` ARM64EC 非叶 entry thunk `0x3be6dc` 缺失 `ExtraRFETable`（静态扫描 151/166 缺失）叠加 `signal_arm64ec.c:call_seh_handlers()` 漏移植 `d5c3d165d9` 无进展守卫，使单次 AV 陷入 46 万次 99.6% 用户态 unwind 死循环，120 s 后触发 UE Hang（写 minidump 时 `dbghelp -> dbgcore.MiniDumpWriteDump` 二次崩溃 `0xc06d007f`）。
+  - **三仓修复**：① `proton-wine` `e918d1385b` 给 `dlls/ntdll/signal_arm64ec.c:call_seh_handlers()` 补齐 `Pc/Sp` 无进展守卫；② `amphora-engine` 新增 `elements/dxvk/patches/dxvk-keyed-mutex-kmt-fallback.patch`（非 NT KMT 双端对称降级、`ReleaseSync` 无 fence 时补 `ExecuteFlush`、`CreateSharedHandle` NT 判空返 `DXGI_ERROR_UNSUPPORTED`、导入失败抛异常防单边降级）并将 `DXVK_PATCHES` 摘要接入 `runtime.sh` `graphics` 指纹；③ `amphora-steam` 新增 `tools/keyedmutex/` 双 device 像素探针、`tools/crashtest` `--mode ec-av`/`ec-d3d11`、`tools/device/profile.sh pull-logs` 补拉 UE `Saved/Crashes/*/CrashContext.runtime-xml`（`-maxdepth 5`，保留同 GUID `_0000`/`_0001`），并修复 `SessionProblemDetector`/`DiagnosticReport`/`SessionHints` 将 `dbgcore` 崩溃转发噪声误报为 `MissingDll`。
+  - **Y700 `HA262AAH` 真机验收（GCP 22 核 `amphora-builder` 编完增量推入）**：① `keyedmutex64.exe` 基线 12 s watchdog 超时复现，打补丁后 **200 轮/400 次双 device 交接 + Clear-only 无 Flush 精确像素 + NT 防护全过（230 ms，`RESULT PASS (fails=0)`）**；② 《酒鬼女神的酒诡》全默认（**不禁用 `mfplat`**）右下角黑块恢复角色动画、点击丝滑进入完整片头 2D 演职员视频，零 `err:`、零线程空转（`RenderThread 0` 1.9 s / `RHIThread` 0.8 s / `ElectraPlayer::` 2.5 s）；③ `crash64.exe --mode ec-d3d11` 基线 100% CPU 自旋，打 Wine 补丁后 0 s 输出 `err:seh:call_seh_handlers no unwind progress` 干净退出；④ 合并态 `smoke.sh` 7/7（23 s）+ `crash64/32` 2/2（7 s）+ `keyedmutex64` 全绿。
+  - **后续专项记录**：① `win32u/vulkan.c:4612`（`win32u_vkImportFenceWin32HandleKHR` 失败硬编码 `return VK_SUCCESS;`）与 `:1097` 能力门控待下轮 Wine 同步顺手修复；② DXVK ARM64EC `d3d11.dll` 151/166 entry thunk 缺 `ExtraRFETable` 待专项排查 `scripts/d3d.sh`/LLD；③ `MultiGameMatrixTest` 等 4 个 instrumentation 套件待补 `frames > 0` 断言。
 
 - **活跃组织与服务**：`amphora-build`（`amphora`、`amphora-engine`、`proton-wine`、`amphora-cache`、`buildstream-sdk`、`amphora-plugin-itch`、`wrapper-bionic`、`panvk-bionic`；平级独立仓库 `depotcore`；`amphora-dev` 已作为竞赛提交快照冻结只读）。云着色器服务 `https://cache.amphora.build`（Ed25519 签名 `keyId=amphora-cache-2026-12`，线上 14 个签名池）。
 - **当前配方**：`2026.12-m3.28`（`amphora-wine-11.0-7a91c2a430c5-fex-727948a-gfx-bdbb31e8`，CI `48691916576`，`.tar.xz` 83.3 MiB / 1,802 文件 / sha256 `294c5fc9…`）：
