@@ -1,15 +1,19 @@
 package build.amphora.game
 
 import build.amphora.sdk.library.Game
-import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+import java.util.zip.CheckedInputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -17,15 +21,18 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class GameBackupManifest(
-    val format: Int = FORMAT,
+    val format: Int = 1,
     val gameTitle: String = "",
     val exeName: String = "",
     val prefixId: String = "",
     val exportedAt: Long = 0L,
     val settings: Map<String, String> = emptyMap(),
+    val fileCount: Int? = null,
+    val totalBytes: Long? = null,
+    val filesSha256: String? = null,
 ) {
     companion object {
-        const val FORMAT = 1
+        const val FORMAT = 2
     }
 }
 
@@ -34,7 +41,7 @@ data class BackupExportResult(val files: Int, val bytes: Long, val settingsCount
 data class BackupImportResult(val files: Int, val bytes: Long, val settings: Map<String, String>)
 
 /**
- * Self-contained save and per-game settings archive (`amphora-backup-v1`).
+ * V2 writes the manifest last, committing the count, bytes and ordered file digest.
  *
  * Exports `manifest.json` + regular files under the prefix's `C:\users` (`userdata/`),
  * skipping symlinks. Imports stage into a sibling directory and swap atomically so a
@@ -85,10 +92,7 @@ object GameBackup {
         var files = 0
         var bytes = 0L
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
-            zip.putNextEntry(ZipEntry(MANIFEST_ENTRY).apply { time = nowMs })
-            zip.write(json.encodeToString(GameBackupManifest.serializer(), manifest).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-
+            val digest = MessageDigest.getInstance("SHA-256")
             if (userdataDir.isDirectory) {
                 val rootPath = userdataDir.toPath()
                 val regularFiles = ArrayList<Pair<String, File>>()
@@ -96,6 +100,8 @@ object GameBackup {
                 regularFiles.sortBy { it.first }
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 for ((rel, file) in regularFiles) {
+                    if (files >= MAX_RESTORE_FILES || '\\' in rel) throw IOException("Unsupported backup entry: $rel")
+                    val hash = MessageDigest.getInstance("SHA-256")
                     val entry = ZipEntry(USERDATA_PREFIX + rel).apply { time = file.lastModified() }
                     zip.putNextEntry(entry)
                     file.inputStream().use { input ->
@@ -103,13 +109,22 @@ object GameBackup {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             zip.write(buffer, 0, read)
+                            hash.update(buffer, 0, read)
                             bytes += read
+                            if (bytes > MAX_RESTORE_BYTES) throw IOException("Backup exceeds restore size limit")
                         }
                     }
                     zip.closeEntry()
+                    digest.record(rel, hash)
                     files++
                 }
             }
+            val complete = manifest.copy(fileCount = files, totalBytes = bytes, filesSha256 = digest.finish())
+            val payload = json.encodeToString(GameBackupManifest.serializer(), complete).encodeToByteArray()
+            if (payload.size > MAX_MANIFEST_BYTES) throw IOException("Backup manifest exceeds size limit")
+            zip.putNextEntry(ZipEntry(MANIFEST_ENTRY).apply { time = nowMs })
+            zip.write(payload)
+            zip.closeEntry()
         }
         return BackupExportResult(files = files, bytes = bytes, settingsCount = gameSettings.size)
     }
@@ -131,18 +146,32 @@ object GameBackup {
         val stagingRoot = staging.canonicalFile.toPath()
 
         var manifest: GameBackupManifest? = null
-        var sawUserdata = false
+        val digest = MessageDigest.getInstance("SHA-256")
         var files = 0
         var bytes = 0L
         val buffer = ByteArray(COPY_BUFFER_BYTES)
 
+        val archive = File(parent, ".${targetUserdataDir.name}.archive-$stamp.zip")
         try {
-            ZipInputStream(BufferedInputStream(input)).use { zip ->
+            tryEnableCasefold(staging)
+            Files.newOutputStream(archive.toPath(), StandardOpenOption.CREATE_NEW).use { out ->
+                var copied = 0L
                 while (true) {
-                    val entry = zip.nextEntry ?: break
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    copied += read
+                    if (copied > MAX_RESTORE_BYTES + 128L * 1024 * 1024) throw IOException("Backup too large")
+                    out.write(buffer, 0, read)
+                }
+            }
+            // Unlike ZipInputStream, ZipFile requires a readable end record and central directory.
+            ZipFile(archive).use { zip ->
+                if (zip.size() > MAX_RESTORE_FILES + 1) throw IOException("Too many archive entries")
+                for (entry in zip.entries()) {
                     val rawName = entry.name.replace('\\', '/')
                     if (rawName == MANIFEST_ENTRY && !entry.isDirectory) {
-                        val payload = readBounded(zip, MAX_MANIFEST_BYTES)
+                        if (manifest != null) throw IOException("Duplicate backup manifest")
+                        val payload = zip.readChecked(entry) { readBounded(it, MAX_MANIFEST_BYTES) }
                         manifest =
                             try {
                                 json.decodeFromString(GameBackupManifest.serializer(), payload.toString(Charsets.UTF_8))
@@ -150,7 +179,6 @@ object GameBackup {
                                 throw IOException("Invalid backup manifest", e)
                             }
                     } else if (rawName.startsWith(USERDATA_PREFIX)) {
-                        sawUserdata = true
                         val rel = rawName.removePrefix(USERDATA_PREFIX)
                         if (rel.isNotEmpty() && !entry.isDirectory) {
                             val relSafe = validateRelativePath(rel)
@@ -167,42 +195,86 @@ object GameBackup {
                                     throw IOException("Cannot create directory: ${dir.path}")
                                 }
                             }
-                            dst.outputStream().use { out ->
-                                while (true) {
-                                    val read = zip.read(buffer)
-                                    if (read <= 0) break
-                                    bytes += read
-                                    if (bytes > maxRestoreBytes) {
-                                        throw IOException("Backup archive exceeds maximum uncompressed size")
+                            val hash = MessageDigest.getInstance("SHA-256")
+                            val start = bytes
+                            zip.readChecked(entry) { source ->
+                                Files.newOutputStream(dst.toPath(), StandardOpenOption.CREATE_NEW).use { out ->
+                                    while (true) {
+                                        val read = source.read(buffer)
+                                        if (read <= 0) break
+                                        bytes += read
+                                        if (bytes > maxRestoreBytes) {
+                                            throw IOException("Backup archive exceeds maximum uncompressed size")
+                                        }
+                                        out.write(buffer, 0, read)
+                                        hash.update(buffer, 0, read)
                                     }
-                                    out.write(buffer, 0, read)
                                 }
                             }
+                            if (bytes - start != entry.size) throw IOException("Incorrect ZIP size: $rawName")
+                            digest.record(relSafe, hash)
                             if (entry.time > 0L) dst.setLastModified(entry.time)
                         }
                     } else if (rawName.startsWith("/") || rawName.contains("..")) {
                         throw IOException("Unsafe archive entry: $rawName")
                     }
-                    zip.closeEntry()
                 }
             }
-            val parsedManifest = manifest
-            if (parsedManifest == null && !sawUserdata) {
-                throw IOException("Not an Amphora save backup archive")
-            }
-            if (parsedManifest != null && parsedManifest.format !in 1..GameBackupManifest.FORMAT) {
+            val parsedManifest = manifest ?: throw IOException("Missing backup manifest")
+            if (parsedManifest.format !in 1..GameBackupManifest.FORMAT) {
                 throw IOException("Unsupported backup format version: ${parsedManifest.format}")
+            }
+            val complete = parsedManifest.format >= 2
+            if ((complete || parsedManifest.fileCount != null) && parsedManifest.fileCount != files ||
+                (complete || parsedManifest.totalBytes != null) && parsedManifest.totalBytes != bytes ||
+                (complete || parsedManifest.filesSha256 != null) && parsedManifest.filesSha256 != digest.finish()
+            ) {
+                throw IOException("Incomplete or corrupt backup")
+            }
+            if (files == 0 && targetUserdataDir.exists() && targetUserdataDir.list()?.isEmpty() != true) {
+                throw IOException("An empty backup cannot replace existing saves")
             }
             beforeSwap()
             swapDirectory(staging, targetUserdataDir, stamp)
             return BackupImportResult(
                 files = files,
                 bytes = bytes,
-                settings = parsedManifest?.settings.orEmpty(),
+                settings = parsedManifest.settings,
             )
         } catch (t: Throwable) {
-            staging.deleteRecursively()
+            removeTree(staging)
             throw t
+        } finally {
+            archive.delete()
+        }
+    }
+
+    private fun MessageDigest.record(path: String, hash: MessageDigest) {
+        update(path.encodeToByteArray())
+        update(0.toByte())
+        update(hash.digest())
+    }
+
+    private fun MessageDigest.finish(): String = digest().joinToString("") { "%02x".format(it) }
+
+    private fun <T> ZipFile.readChecked(entry: ZipEntry, read: (InputStream) -> T): T {
+        val crc = CRC32()
+        val result = CheckedInputStream(getInputStream(entry), crc).use(read)
+        if (crc.value != entry.crc) throw IOException("Corrupt ZIP entry: ${entry.name}")
+        return result
+    }
+
+    private fun tryEnableCasefold(dir: File) {
+        val chattr = File("/system/bin/chattr")
+        if (!chattr.canExecute()) return
+        try {
+            val proc = ProcessBuilder(chattr.path, "+F", dir.path).redirectErrorStream(true).start()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        } catch (_: IOException) {
+            // As with new prefixes, filesystems without casefold support are usable.
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Restore interrupted", e)
         }
     }
 
@@ -214,14 +286,24 @@ object GameBackup {
             throw IOException("Cannot replace existing saves at ${target.path}")
         }
         if (!staging.renameTo(target)) {
-            if (hadTarget) previous.renameTo(target)
+            if (hadTarget && !previous.renameTo(target)) {
+                throw IOException("Could not roll back restore; original saves retained at ${previous.path}")
+            }
             throw IOException("Cannot move restored saves into ${target.path}")
         }
-        if (hadTarget) previous.deleteRecursively()
+        if (hadTarget) removeTree(previous)
+    }
+
+    // Wine user directories may contain links out of the backup scope.
+    private fun removeTree(file: File) {
+        if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory) {
+            file.listFiles()?.forEach(::removeTree)
+        }
+        file.delete()
     }
 
     private fun collectRegularFiles(dir: File, rootPath: java.nio.file.Path, out: MutableList<Pair<String, File>>) {
-        val children = dir.listFiles() ?: return
+        val children = dir.listFiles() ?: throw IOException("Cannot enumerate saves: $dir")
         for (child in children) {
             val childPath = child.toPath()
             if (Files.isSymbolicLink(childPath)) continue

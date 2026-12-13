@@ -11,6 +11,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,6 +32,44 @@ class GameBackupTest {
         addedAt = 1_700_000_000_000L,
         prefixId = "abc123def456",
     )
+
+    @Test
+    fun rejectsTruncationAndIncompleteManifestsBeforeSwap() {
+        val userdata = temp.newFolder("original")
+        val save = File(userdata, "keep.sav").apply { writeText("keep") }
+        fun archive(manifest: String, withFile: Boolean = true): ByteArray {
+            val bytes = ByteArrayOutputStream()
+            ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(manifest.encodeToByteArray())
+                zip.closeEntry()
+                if (withFile) {
+                    zip.putNextEntry(ZipEntry("userdata/save"))
+                    zip.write("ok".encodeToByteArray())
+                    zip.closeEntry()
+                }
+            }
+            return bytes.toByteArray()
+        }
+        val legacy = archive("""{"format":1}""")
+        val manifestOnly = archive("""{"format":1}""", false)
+        for (broken in listOf(
+            legacy.copyOf(legacy.size - 22),
+            manifestOnly.copyOf(manifestOnly.size - 22),
+            manifestOnly,
+            archive("""{"format":1,"fileCount":2,"totalBytes":2}"""),
+            archive("""{"format":1,"fileCount":1,"totalBytes":3}"""),
+            archive("""{"format":2,"fileCount":1,"totalBytes":2,"filesSha256":"wrong"}"""),
+        )) {
+            assertThrows(IOException::class.java) {
+                GameBackup.importFromZip(broken.inputStream(), userdata) { error("must not reach swap") }
+            }
+            assertEquals("keep", save.readText())
+            assertEquals(listOf("original"), temp.root.list()!!.toList())
+        }
+        GameBackup.importFromZip(legacy.inputStream(), userdata)
+        assertEquals("ok", File(userdata, "save").readText())
+    }
 
     @Test
     fun roundTripPreservesSavesAndSettings() {
@@ -76,8 +115,12 @@ class GameBackupTest {
         val exported = GameBackup.exportToZip(sampleGame(), userdata, emptyMap(), zipBytes)
         assertEquals(1, exported.files)
 
-        val restoreDir = File(temp.root, "restored-links")
+        val restoreDir = temp.newFolder("restored-links")
+        val outside = temp.newFolder("outside")
+        val keep = File(outside, "keep").apply { writeText("original") }
+        Files.createSymbolicLink(File(restoreDir, "linked").toPath(), outside.toPath())
         val imported = GameBackup.importFromZip(ByteArrayInputStream(zipBytes.toByteArray()), restoreDir)
+        assertEquals("original", keep.readText())
         assertEquals(1, imported.files)
         assertTrue(File(restoreDir, "real.sav").isFile)
         assertFalse(File(restoreDir, "escape.sav").exists())
@@ -185,6 +228,9 @@ class GameBackupTest {
 
         val zipBytes = ByteArrayOutputStream()
         ZipOutputStream(zipBytes).use { z ->
+            z.putNextEntry(ZipEntry("manifest.json"))
+            z.write("""{"format":1}""".encodeToByteArray())
+            z.closeEntry()
             z.putNextEntry(ZipEntry("userdata/new.sav"))
             z.write("incoming".toByteArray())
             z.closeEntry()
@@ -199,6 +245,7 @@ class GameBackupTest {
                 )
             }.exceptionOrNull()
         assertTrue(error is IOException)
+        assertEquals("session active", error?.message)
         assertEquals("untouched", File(userdata, "keep.sav").readText())
         assertFalse(File(userdata, "new.sav").exists())
     }

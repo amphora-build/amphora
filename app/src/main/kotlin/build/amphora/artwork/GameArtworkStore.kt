@@ -556,6 +556,10 @@ internal class GameArtworkStore(
             }
         }
 
+        if (!changed) {
+            transientBackoffUntil[game.id] = nowMs() + TRANSIENT_BACKOFF_MS
+            return
+        }
         writeMeta(
             game.id,
             meta.copy(
@@ -569,7 +573,7 @@ internal class GameArtworkStore(
                 negativeUntilMs = 0L,
             ),
         )
-        if (changed) invalidate(game.id)
+        invalidate(game.id)
     }
 
     private suspend fun fetchPluginArtBytes(

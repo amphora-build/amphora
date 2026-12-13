@@ -316,7 +316,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
     fun exportSaves(uri: Uri) {
         val current = (game.value as? GameLookup.Found)?.game ?: return
         if (_backupBusy.value) return
-        if (session.value !is SessionState.Idle) {
+        if (!graph.launcher.reserveSaves()) {
             graph.messages.show(graph.string(R.string.msg_backup_busy_session), Message.Tone.Warn)
             return
         }
@@ -347,6 +347,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                     Message.Tone.Error,
                 )
             } finally {
+                graph.launcher.releaseSaves()
                 _backupBusy.value = false
             }
         }
@@ -356,7 +357,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
     fun importSaves(uri: Uri) {
         val current = (game.value as? GameLookup.Found)?.game ?: return
         if (_backupBusy.value) return
-        if (session.value !is SessionState.Idle) {
+        if (!graph.launcher.reserveSaves()) {
             graph.messages.show(graph.string(R.string.msg_backup_busy_session), Message.Tone.Warn)
             return
         }
@@ -397,6 +398,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                     Message.Tone.Error,
                 )
             } finally {
+                graph.launcher.releaseSaves()
                 _backupBusy.value = false
                 prefixChanged.value++
                 refreshPreview()
@@ -406,6 +408,10 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
 
     private fun prefixAction(@StringRes doneRes: Int, block: suspend (String) -> Unit) {
         val prefixId = (game.value as? GameLookup.Found)?.game?.prefixId ?: return
+        if (!graph.launcher.reserveSaves()) {
+            graph.messages.show(graph.string(R.string.msg_backup_busy_session), Message.Tone.Warn)
+            return
+        }
         graph.scope.launch {
             try {
                 block(prefixId)
@@ -418,6 +424,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                     Message.Tone.Error,
                 )
             } finally {
+                graph.launcher.releaseSaves()
                 prefixChanged.value++
             }
         }

@@ -54,12 +54,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -69,6 +72,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * The app's object graph: the SDK plus the few things screens share. Manual
@@ -237,6 +243,7 @@ class AppGraph(val app: Application) {
         scope.launch { announceEndedInstalls() }
         scope.launch {
             refreshPlugins(reconnectAll = true)
+            launcher.recoverPluginLaunches()
             for (first in packageChanges) {
                 delay(PACKAGE_REFRESH_DEBOUNCE_MS)
                 val replaced = LinkedHashSet<String>()
@@ -421,6 +428,19 @@ data class PendingCloudConflict(
 /** Records a local one-shot executable override so Spotlight can offer "Set as primary?" after >= 60s play. */
 data class OneShotPromotion(val sessionId: String, val gameId: String, val exe: File)
 
+/** No launch arguments, environment or plugin-provided file paths survive process death. */
+@Serializable
+private data class PluginExitWork(
+    val sessionId: String,
+    val pluginSessionId: String,
+    val pluginId: String,
+    val sourceGameId: String,
+    val gameId: String,
+    val prefixId: String,
+    val syncSaves: Boolean,
+    val ended: Boolean = false,
+)
+
 /**
  * Starts sessions and turns every outcome into something the user can read.
  * Launches run in the app scope: leaving the screen must not cancel one
@@ -449,7 +469,26 @@ class Launcher(
     private val _lastOneShot = MutableStateFlow<OneShotPromotion?>(null)
     val lastOneShot: StateFlow<OneShotPromotion?> = _lastOneShot.asStateFlow()
     private val preparing = AtomicBoolean(false)
+    private var savesBusy = false
+    private var launchJob: Job? = null
+    private var pendingCover: CompletableDeferred<Unit>? = null
+    private var handedOff = false
+    private val watching = mutableSetOf<String>()
+    private val exitDir = File(sdk.dataDir, "plugin-exits")
     val anchors = LaunchAnchors()
+
+    // Main-thread admission shared by all GameViewModels, including after navigation.
+    internal fun reserveSaves(): Boolean {
+        if (savesBusy || launchJob != null || watching.isNotEmpty() || sdk.sessions.state.value !is SessionState.Idle) {
+            return false
+        }
+        savesBusy = true
+        return true
+    }
+
+    internal fun releaseSaves() {
+        savesBusy = false
+    }
 
     fun clearOneShotPromotion(sessionId: String? = null) {
         if (sessionId == null || _lastOneShot.value?.sessionId == sessionId) {
@@ -517,9 +556,11 @@ class Launcher(
                 return
             }
         }
-        if (!preparing.compareAndSet(false, true)) return
+        if (savesBusy || launchJob != null || !preparing.compareAndSet(false, true)) return
+        handedOff = false
         val canFlood = sdk.runtime.current != null && sdk.sessions.state.value is SessionState.Idle
         val covered = CompletableDeferred<Unit>()
+        pendingCover = covered
         val active =
             if (canFlood) {
                 LaunchTransition(
@@ -542,151 +583,178 @@ class Launcher(
             LaunchPresentation(
                 floodColor = active?.floodColor?.toArgb(),
                 hostActivity = hostContext?.findActivity(),
-                awaitReadyToPresent = active?.let { { covered.await() } },
+                awaitReadyToPresent = active?.let {
+                    {
+                        withTimeoutOrNull(1_500L) { covered.await() }
+                        Unit
+                    }
+                },
                 launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
             )
-        scope.launch {
-            // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
-            //    depotcore still hold their CM connection before handing off to dockhost).
-            // Auxiliary runs (config tools, installers) touch no saves: no cloud sync either way.
-            val auxiliary = extras?.auxiliary == true
-            if (target is LaunchTarget.Play && canFlood && !auxiliary) {
-                val keepGoing = runPreLaunchCloudSync(target.game, active)
-                if (!keepGoing) {
-                    covered.cancel()
-                    if (active != null && _transition.value === active) _transition.value = null
-                    preparing.set(false)
-                    return@launch
+        val job = scope.launch(start = CoroutineStart.LAZY) launchAttempt@{
+            var prepared: PreparedPluginLaunch? = null
+            var work: PluginExitWork? = null
+            var started = false
+            try {
+                // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
+                //    depotcore still hold their CM connection before handing off to dockhost).
+                // Auxiliary runs (config tools, installers) touch no saves: no cloud sync either way.
+                val auxiliary = extras?.auxiliary == true
+                if (target is LaunchTarget.Play && canFlood && !auxiliary) {
+                    val keepGoing = runPreLaunchCloudSync(target.game, active)
+                    if (!keepGoing) return@launchAttempt
                 }
-            }
 
-            // 2. Plugin launch preparation (runtime helpers, launch targets, auth handoff).
-            val prepared =
-                if (target is LaunchTarget.Play && canFlood) {
-                    _preparingPlugin.value = true
-                    try {
-                        val wineLocale =
-                            runCatching { sdk.settings.resolve(target.game).value("wine.locale") }
-                                .getOrNull()
-                                ?.takeIf { it.isNotBlank() && it != "auto" }
-                                ?.replace('_', '-')
-                        plugins().prepareLaunch(target.game, localeOverride = wineLocale)
-                    } catch (e: CancellationException) {
-                        covered.cancel()
-                        if (active != null && _transition.value === active) _transition.value = null
-                        preparing.set(false)
-                        throw e
-                    } catch (e: Exception) {
-                        covered.cancel()
-                        if (active != null && _transition.value === active) _transition.value = null
-                        preparing.set(false)
+                // 2. Plugin launch preparation (runtime helpers, launch targets, auth handoff).
+                prepared =
+                    if (target is LaunchTarget.Play && canFlood) {
+                        _preparingPlugin.value = true
+                        try {
+                            val wineLocale =
+                                runCatching { sdk.settings.resolve(target.game).value("wine.locale") }
+                                    .getOrNull()
+                                    ?.takeIf { it.isNotBlank() && it != "auto" }
+                                    ?.replace('_', '-')
+                            plugins().prepareLaunch(target.game, localeOverride = wineLocale)
+                        } finally {
+                            _preparingPlugin.value = false
+                        }
+                    } else {
+                        null
+                    }
+                val preferVirtualGamepad =
+                    (target as? LaunchTarget.Play)?.let { play ->
+                        val record = plugins().managedGames.value[play.game.id]
+                        record != null &&
+                            record.controllerSupport == ControllerSupport.FULL &&
+                            !record.preferDirectTouch
+                    } ?: false
+                val launchExtras =
+                    when {
+                        prepared != null && extras != null -> prepared.extras.copy(
+                            executableOverride = extras.executableOverride ?: prepared.extras.executableOverride,
+                            workingDirOverride = extras.workingDirOverride ?: prepared.extras.workingDirOverride,
+                            args = if (extras.executableOverride !=
+                                null
+                            ) {
+                                extras.args
+                            } else {
+                                prepared.extras.args + extras.args
+                            },
+                            env = prepared.extras.env + extras.env,
+                            auxiliary = extras.auxiliary,
+                            preferVirtualGamepad =
+                            prepared.extras.preferVirtualGamepad || extras.preferVirtualGamepad || preferVirtualGamepad,
+                        )
+                        prepared != null -> prepared.extras.copy(
+                            preferVirtualGamepad = prepared.extras.preferVirtualGamepad || preferVirtualGamepad,
+                        )
+                        extras != null -> extras.copy(
+                            preferVirtualGamepad = extras.preferVirtualGamepad || preferVirtualGamepad,
+                        )
+                        preferVirtualGamepad -> LaunchExtras(preferVirtualGamepad = true)
+                        else -> null
+                    }
+                val playGame = (target as? LaunchTarget.Play)?.game
+                val result = sdk.sessions.launch(target, presentation, launchExtras ?: LaunchExtras.Empty) { id ->
+                    if (playGame != null) {
+                        val record = plugins().managedGames.value[playGame.id]
+                        if (record != null || prepared != null) {
+                            val pending = PluginExitWork(
+                                id,
+                                prepared?.sessionId.orEmpty(),
+                                prepared?.pluginId ?: requireNotNull(record).pluginId,
+                                prepared?.sourceGameId ?: requireNotNull(record).sourceGameId,
+                                playGame.id,
+                                playGame.prefixId,
+                                !auxiliary,
+                            )
+                            work = pending
+                            persist(pending)
+                        }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    handedOff = true
+                }
+                when (result) {
+                    is LaunchResult.Started -> {
+                        started = true
+                        val overrideExe = extras?.executableOverride
+                        if (playGame != null &&
+                            overrideExe != null &&
+                            !auxiliary &&
+                            !plugins().managedGames.value.containsKey(playGame.id)
+                        ) {
+                            _lastOneShot.value = OneShotPromotion(result.sessionId, playGame.id, overrideExe)
+                        } else if (playGame != null && _lastOneShot.value?.gameId == playGame.id) {
+                            _lastOneShot.value = null
+                        }
+                        result.warnings.forEach { messages.show(it, Message.Tone.Warn) }
+                        if (active != null) {
+                            // Hold solid flood until SessionActivity covers MainActivity (ON_STOP),
+                            // with a fallback timeout if the host stayed visible.
+                            transitionCleanupJob?.cancel()
+                            transitionCleanupJob =
+                                scope.launch {
+                                    delay(TRANSITION_HANDOFF_TIMEOUT_MS)
+                                    if (_transition.value === active) _transition.value = null
+                                }
+                        }
+                    }
+                    is LaunchResult.Busy -> {
                         messages.show(
-                            string(R.string.msg_launch_failed, arrayOf(e.message ?: e.javaClass.simpleName)),
+                            string(R.string.msg_session_busy, arrayOf(result.session.title)),
+                            Message.Tone.Warn,
+                        )
+                    }
+                    LaunchResult.RuntimeNotReady -> {
+                        messages.show(string(R.string.msg_runtime_not_ready, emptyArray()), Message.Tone.Warn)
+                    }
+                    is LaunchResult.Failed -> {
+                        messages.show(
+                            string(R.string.msg_launch_failed, arrayOf(result.message)),
                             Message.Tone.Error,
                         )
-                        return@launch
-                    } finally {
-                        _preparingPlugin.value = false
-                    }
-                } else {
-                    null
-                }
-            val preferVirtualGamepad =
-                (target as? LaunchTarget.Play)?.let { play ->
-                    val record = plugins().managedGames.value[play.game.id]
-                    record != null &&
-                        record.controllerSupport == ControllerSupport.FULL &&
-                        !record.preferDirectTouch
-                } ?: false
-            val launchExtras =
-                when {
-                    prepared != null && extras != null -> prepared.extras.copy(
-                        executableOverride = extras.executableOverride ?: prepared.extras.executableOverride,
-                        workingDirOverride = extras.workingDirOverride ?: prepared.extras.workingDirOverride,
-                        args = if (extras.executableOverride !=
-                            null
-                        ) {
-                            extras.args
-                        } else {
-                            prepared.extras.args + extras.args
-                        },
-                        env = prepared.extras.env + extras.env,
-                        auxiliary = extras.auxiliary,
-                        preferVirtualGamepad =
-                        prepared.extras.preferVirtualGamepad || extras.preferVirtualGamepad || preferVirtualGamepad,
-                    )
-                    prepared != null -> prepared.extras.copy(
-                        preferVirtualGamepad = prepared.extras.preferVirtualGamepad || preferVirtualGamepad,
-                    )
-                    extras != null -> extras.copy(
-                        preferVirtualGamepad = extras.preferVirtualGamepad || preferVirtualGamepad,
-                    )
-                    preferVirtualGamepad -> LaunchExtras(preferVirtualGamepad = true)
-                    else -> null
-                }
-            val result =
-                try {
-                    if (launchExtras != null) {
-                        sdk.sessions.launch(target, presentation, launchExtras)
-                    } else {
-                        sdk.sessions.launch(target, presentation)
-                    }
-                } catch (e: Throwable) {
-                    if (prepared != null) cleanupPrepared(prepared)
-                    throw e
-                } finally {
-                    preparing.set(false)
-                }
-            when (result) {
-                is LaunchResult.Started -> {
-                    val playGame = (target as? LaunchTarget.Play)?.game
-                    val overrideExe = extras?.executableOverride
-                    if (playGame != null &&
-                        overrideExe != null &&
-                        !auxiliary &&
-                        !plugins().managedGames.value.containsKey(playGame.id)
-                    ) {
-                        _lastOneShot.value = OneShotPromotion(result.sessionId, playGame.id, overrideExe)
-                    } else if (playGame != null && _lastOneShot.value?.gameId == playGame.id) {
-                        _lastOneShot.value = null
-                    }
-                    if (prepared != null ||
-                        (playGame != null && plugins().managedGames.value.containsKey(playGame.id))
-                    ) {
-                        watchSessionEnd(result.sessionId, playGame, prepared, syncSaves = !auxiliary)
-                    }
-                    result.warnings.forEach { messages.show(it, Message.Tone.Warn) }
-                    if (active != null) {
-                        // Hold solid flood until SessionActivity covers MainActivity (ON_STOP),
-                        // with a fallback timeout if the host stayed visible.
-                        transitionCleanupJob?.cancel()
-                        transitionCleanupJob =
-                            scope.launch {
-                                delay(TRANSITION_HANDOFF_TIMEOUT_MS)
-                                if (_transition.value === active) _transition.value = null
-                            }
                     }
                 }
-                is LaunchResult.Busy -> {
-                    if (prepared != null) cleanupPrepared(prepared)
-                    covered.cancel()
-                    if (active != null && _transition.value === active) _transition.value = null
-                    messages.show(string(R.string.msg_session_busy, arrayOf(result.session.title)), Message.Tone.Warn)
-                }
-                LaunchResult.RuntimeNotReady -> {
-                    if (prepared != null) cleanupPrepared(prepared)
-                    covered.cancel()
-                    if (active != null && _transition.value === active) _transition.value = null
-                    messages.show(string(R.string.msg_runtime_not_ready, emptyArray()), Message.Tone.Warn)
-                }
-                is LaunchResult.Failed -> {
-                    if (prepared != null) cleanupPrepared(prepared)
-                    covered.cancel()
-                    if (active != null && _transition.value === active) _transition.value = null
-                    messages.show(string(R.string.msg_launch_failed, arrayOf(result.message)), Message.Tone.Error)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.show(
+                    string(R.string.msg_launch_failed, arrayOf(e.message ?: e.javaClass.simpleName)),
+                    Message.Tone.Error,
+                )
+            } finally {
+                covered.cancel()
+                if (!started && _transition.value === active) clearTransition()
+                pendingCover = null
+                if (handedOff) {
+                    work?.let(::watchSessionEnd)
+                } else if (prepared != null || work != null) {
+                    scope.launch {
+                        prepared?.let { cleanupPrepared(it) }
+                        work?.let { discard(it) }
+                    }
                 }
             }
         }
+        launchJob = job
+        job.invokeOnCompletion {
+            if (launchJob === job) {
+                launchJob = null
+                preparing.set(false)
+            }
+        }
+        job.start()
+    }
+
+    /** Cancellation owns the preparation only. Wine owns the resources after dispatch. */
+    fun cancelLaunch() {
+        if (handedOff || !preparing.compareAndSet(true, false)) return
+        _cloudSync.value?.onSkip?.invoke()
+        launchJob?.cancel()
+        pendingCover?.cancel()
+        clearTransition()
     }
 
     private suspend fun runPreLaunchCloudSync(game: Game, active: LaunchTransition?): Boolean {
@@ -745,38 +813,70 @@ class Launcher(
         return true
     }
 
-    private fun watchSessionEnd(
-        sdkSessionId: String,
-        game: Game?,
-        prepared: PreparedPluginLaunch?,
-        syncSaves: Boolean = true,
-    ) {
-        scope.launch {
-            try {
-                // First wait briefly for the session to appear Live (or already have ended with this id).
-                val appeared =
-                    kotlinx.coroutines.withTimeoutOrNull(SESSION_APPEAR_TIMEOUT_MS) {
-                        sdk.sessions.state.first { state ->
-                            (state is SessionState.Live && state.session.id == sdkSessionId) ||
-                                (state is SessionState.Idle && state.last?.id == sdkSessionId)
-                        }
-                    }
-                if (appeared is SessionState.Live) {
-                    sdk.sessions.state.first { state ->
-                        when (state) {
-                            is SessionState.Idle -> true
-                            is SessionState.Live -> state.session.id != sdkSessionId
-                            is SessionState.Launching -> false
-                        }
-                    }
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    if (prepared != null) cleanupPrepared(prepared)
-                    if (game != null && syncSaves) runPostExitCloudSync(game)
-                }
+    private fun exitFile(work: PluginExitWork) = android.util.AtomicFile(File(exitDir, "${work.sessionId}.json"))
+
+    private suspend fun persist(work: PluginExitWork) = withContext(Dispatchers.IO) {
+        val file = exitFile(work)
+        val stream = file.startWrite()
+        try {
+            stream.write(Json.encodeToString(PluginExitWork.serializer(), work).encodeToByteArray())
+            file.finishWrite(stream)
+        } catch (e: Throwable) {
+            file.failWrite(stream)
+            throw e
+        }
+    }
+
+    private suspend fun discard(work: PluginExitWork) = withContext(Dispatchers.IO) { exitFile(work).delete() }
+
+    internal suspend fun recoverPluginLaunches() {
+        val pending = withContext(Dispatchers.IO) {
+            exitDir.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { file ->
+                runCatching {
+                    val bytes = android.util.AtomicFile(file).readFully()
+                    Json.decodeFromString(PluginExitWork.serializer(), bytes.decodeToString())
+                        .also { require(file.nameWithoutExtension == it.sessionId) }
+                }.onFailure { Log.w(TAG, "Unreadable plugin exit record", it) }.getOrNull()
             }
         }
+        pending.forEach(::watchSessionEnd)
+    }
+
+    private fun watchSessionEnd(work: PluginExitWork) {
+        if (!watching.add(work.sessionId)) return
+        scope.launch {
+            try {
+                val played = sdk.sessions.awaitSessionRelease(work.sessionId, work.gameId)
+                val confirmed = work.copy(ended = true, syncSaves = work.syncSaves && played)
+                if (confirmed != work) persist(confirmed)
+                finishPluginExit(confirmed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Plugin exit pending for ${work.sessionId}", e)
+            } finally {
+                watching.remove(work.sessionId)
+            }
+        }
+    }
+
+    private suspend fun finishPluginExit(work: PluginExitWork) {
+        val host = plugins()
+        if (work.pluginSessionId.isNotEmpty()) {
+            host.cleanupLaunch(work.pluginSessionId, work.pluginId, work.sourceGameId)
+            if (work.syncSaves) persist(work.copy(pluginSessionId = ""))
+        }
+        if (work.syncSaves) {
+            val game = sdk.library.games.first { it != null }?.firstOrNull { it.id == work.gameId }
+            val current = host.managedGames.value[work.gameId]
+            if (game != null && game.prefixId == work.prefixId &&
+                current?.pluginId == work.pluginId && current.sourceGameId == work.sourceGameId
+            ) {
+                sdk.sessions.state.first { it is SessionState.Idle }
+                if (sdk.sessions.awaitSessionRelease(work.sessionId, work.gameId)) runPostExitCloudSync(game)
+            }
+        }
+        discard(work)
     }
 
     private suspend fun runPostExitCloudSync(game: Game) {
@@ -837,6 +937,10 @@ class Launcher(
      * so keep it as the return flood the library comes back with.
      */
     fun onHostStopped() {
+        if (!handedOff) {
+            cancelLaunch()
+            return
+        }
         val active = _transition.value ?: return
         _returning.value = ReturnFlood(active.target.anchorKey, active.floodColor, active.accentMorph)
         clearTransition()
@@ -862,7 +966,6 @@ class Launcher(
 
     private companion object {
         const val TRANSITION_HANDOFF_TIMEOUT_MS = 2_500L
-        const val SESSION_APPEAR_TIMEOUT_MS = 5_000L
     }
 }
 
