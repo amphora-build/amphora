@@ -21,7 +21,7 @@
 
 | 频道 | SDK 模块 | 本地目录 | TTL / 退避 | 离线与防篡改策略 |
 |---|---|---|---|---|
-| **Runtime** | `RuntimeChannelSync` | `files/amphora/runtime-channel/p1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 读取与同步均校验 Ed25519 + SHA-256 + HTTPS URL；篡改即清除；不静默中断已安装运行环境 |
+| **Runtime** | `RuntimeChannelSync` | `files/amphora/runtime-channel/p1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 读取与同步均校验 Ed25519 + SHA-256 + HTTPS URL；篡改即清除；不静默中断已安装运行环境。（**当前状态**：端侧已完成验签落盘与日志提示，尚未接通热切换/升级 UI，实际安装仍认 APK 内置 `recipe.json`；接通消费链时须同步加单调序号防降级与 N-1 回退） |
 | **Fixes** | `GameFixSync` | `files/amphora/fixes/v1.{meta.json,json,checked}` | 成功/404: 6h；错误: 30m；503: 6h | 启动时立即可读本地已验签缓存，后台非阻塞拉取更新并响应式推送到 `SettingsRepository` |
 | **Shader** | `ShaderCacheSync` | `cache/amphora/games/<id>/fossilize/pool/cloud.{foz,sha256,...}` | 命中 6h；未命中 10m；503: 6h | 验签 + SHA-256 + `\x81FOSSILIZEDB` 魔数校验；计量网络限制 ≤ 4 MiB；不阻塞启动 |
 
