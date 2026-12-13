@@ -37,7 +37,7 @@ jobs:
           elif [[ "$DISPATCH" == true ]]; then
             echo "mode=dispatch" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::No content publication credentials configured"
+            echo "::error::No content publication credentials configured (set SIGNING_PRIVATE_KEY + MERGE_TOKEN, or AMPHORA_CACHE_DISPATCH_TOKEN)"
             exit 1
           fi
 
@@ -64,17 +64,18 @@ jobs:
         if: steps.route.outputs.mode == 'dispatch'
         env:
           GH_TOKEN: ${{ secrets.AMPHORA_CACHE_DISPATCH_TOKEN }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          payload=$(printf '{"event_type":"publish-fixes","client_payload":{"source_repo":"%s","source_ref":"%s"}}' \
-            "${{ github.repository }}" "${{ github.sha }}")
+          payload=$(printf '{"event_type":"publish-fixes","client_payload":{"source_repo":"%s","source_ref":"%s","force":%s}}' \
+            "${{ github.repository }}" "${{ github.sha }}" "$FORCE")
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
             https://api.github.com/repos/amphora-build/amphora-cache/dispatches \
             -d "$payload"
-          payload_rt=$(printf '{"event_type":"publish-runtime","client_payload":{"source_repo":"%s","source_ref":"%s","protocol":1}}' \
-            "${{ github.repository }}" "${{ github.sha }}")
+          payload_rt=$(printf '{"event_type":"publish-runtime","client_payload":{"source_repo":"%s","source_ref":"%s","protocol":1,"force":%s}}' \
+            "${{ github.repository }}" "${{ github.sha }}" "$FORCE")
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
