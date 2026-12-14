@@ -107,6 +107,7 @@ internal fun SessionOverlay(
     actions: OverlayActions,
     gameRect: Rect? = null,
     floodColor: Color? = null,
+    continuesHostProgress: Boolean = false,
     onFloodSettled: () -> Unit = {},
     onBootRevealed: () -> Unit = {},
 ) {
@@ -154,6 +155,7 @@ internal fun SessionOverlay(
                     actions = actions,
                     gameRect = gameRect,
                     floodColor = floodColor,
+                    continuesHostProgress = continuesHostProgress,
                     onFloodSettled = onFloodSettled,
                     onRevealed = {
                         revealed = true

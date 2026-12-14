@@ -7,6 +7,9 @@
     <string name="amphora_stage_launch">Starting Wine</string>
     <string name="amphora_stage_desktop">Preparing desktop</string>
     <string name="amphora_stage_game">Launching game</string>
+    <string name="amphora_boot_step_start">Starting the game</string>
+    <string name="amphora_boot_step_start_tool">Starting the program</string>
+    <string name="amphora_boot_step_first_frame">Waiting for the first frame</string>
     <string name="amphora_stage_ready">Ready</string>
     <string name="amphora_stage_running">Running</string>
     <string name="amphora_stage_ending">Ending</string>

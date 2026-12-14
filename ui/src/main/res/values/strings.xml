@@ -3,6 +3,13 @@
     <string name="amphora_ui_eta_under_minute">&lt; 1 min</string>
     <string name="amphora_ui_eta_minutes">~%1$d min</string>
     <string name="amphora_ui_eta_hours">~%1$s hr</string>
+    <string name="amphora_ui_launch_eta_seconds">~%1$d s</string>
+    <string name="amphora_ui_launch_eta_left">%1$s left</string>
+    <string name="amphora_ui_launch_eta_usual">Usually takes %1$s</string>
+    <string name="amphora_ui_launch_eta_first">First launch usually takes %1$s</string>
+    <string name="amphora_ui_launch_eta_almost">Almost there…</string>
+    <string name="amphora_ui_launch_eta_over">Taking a little longer than usual…</string>
+    <string name="amphora_ui_launch_eta_over_first">Taking a little longer than expected…</string>
     <string name="amphora_ui_ago_just_now">just now</string>
     <string name="amphora_ui_ago_minutes">%1$dm ago</string>
     <string name="amphora_ui_ago_hours">%1$dh ago</string>

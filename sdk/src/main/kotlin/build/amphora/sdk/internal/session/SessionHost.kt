@@ -27,6 +27,7 @@ import build.amphora.sdk.internal.window.TouchMode
 import build.amphora.sdk.internal.window.TrackpadCursorState
 import build.amphora.sdk.internal.window.WinVKey
 import build.amphora.sdk.internal.window.WindowTree
+import build.amphora.sdk.session.LaunchStep
 import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.settings.Resolution
 import java.io.File
@@ -152,11 +153,21 @@ internal data class SessionUi(
     val gameId: String? = null,
     val iconPath: String? = null,
     val exePath: String? = null,
+    /** The host's cover image for the game, preferred over the one found next to [exePath]. */
+    val coverArtPath: String? = null,
     val isGame: Boolean = true,
     val stage: Stage,
     val startedAt: Long,
     /** When the user tapped launch, so the boot timer runs on from the tap; [startedAt] when unknown. */
     val launchedAt: Long = startedAt,
+    /** The preparation steps the launch ran before this process started, shown as done. */
+    val prepSteps: List<LaunchStep> = emptyList(),
+    /** Expected time from [startedAt] to the game's first frame; 0 when unknown. */
+    val bootEstimateMs: Long = 0L,
+    /** [bootEstimateMs] came from this device's history rather than defaults. */
+    val estimateMeasured: Boolean = false,
+    /** The launch included one-time setup (Windows environment or the game's prefix). */
+    val firstLaunch: Boolean = false,
     val desktop: Resolution,
     val scale: ScaleMode,
     val hud: HudMode = HudMode.Off,
@@ -530,10 +541,17 @@ internal object SessionHost : WindowTree.Events {
                 gameId = spec.gameId,
                 iconPath = spec.iconPath,
                 exePath = spec.exePath,
+                coverArtPath = spec.coverArt,
                 isGame = spec.gameId != null,
                 stage = Stage.Driver,
                 startedAt = startedAt,
                 launchedAt = launchedAt?.takeIf { it in (startedAt - MAX_LAUNCH_LEAD_MS)..startedAt } ?: startedAt,
+                prepSteps = spec.boot.prepSteps.mapNotNull { name ->
+                    LaunchStep.entries.firstOrNull { it.name == name }
+                },
+                bootEstimateMs = spec.boot.bootMs,
+                estimateMeasured = spec.boot.measured,
+                firstLaunch = spec.boot.firstLaunch,
                 desktop = desktop,
                 scale = scale,
                 hud = hud,
@@ -843,6 +861,8 @@ internal object SessionHost : WindowTree.Events {
                 val thermal = perf?.thermalStatus ?: 0
                 val hasFirst3d = contentFrameSeen
                 scope.launch(Dispatchers.IO) { diag.onBootMilestone(thermal, hasFirst3d = hasFirst3d) }
+                // The boot time goes into the record now, not at the next heartbeat.
+                writeRecord()
             }
         }
     }
@@ -1556,6 +1576,7 @@ internal object SessionHost : WindowTree.Events {
                 presents = pacing.totalPresents,
                 pacing = pacingSummaryLine(),
                 diagnostics = diagnostics?.summaryLines().orEmpty(),
+                bootMs = diagnostics?.timeline?.bootDurationMs ?: 0L,
             )
         return scope.launch(writer) { records.write(record) }
     }

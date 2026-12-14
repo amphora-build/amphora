@@ -10,8 +10,9 @@ import java.io.File
  * Finalizes a session whose process is gone: appends the end marker and the
  * session's last pacing line to its log, sweeps leftover Wine processes after a
  * drain grace period, detects a deterministic [SessionProblem], credits play
- * time (unless the run was auxiliary), and starts the post-session shader-cache upload
- * ([ShaderCacheCoordinator.uploadAfterSession]). Returns the [EndedSession] for the
+ * time (unless the run was auxiliary), records how long the boot took for
+ * launch estimates ([LaunchHistory]), and starts the post-session shader-cache
+ * upload ([ShaderCacheCoordinator.uploadAfterSession]). Returns the [EndedSession] for the
  * caller to publish; deleting the session record and removing the recents task
  * stay with the controller.
  */
@@ -21,6 +22,7 @@ internal class SessionFinalizer(
     private val sweepProcesses: suspend (Long, ((String) -> Unit)?) -> Unit,
     private val detectProblem: (Int, File, ((String) -> Unit)?) -> SessionProblem?,
     private val shaders: ShaderCacheCoordinator,
+    private val history: LaunchHistory? = null,
 ) {
     suspend fun finalize(record: SessionRecord): EndedSession {
         val spec = record.spec
@@ -47,6 +49,10 @@ internal class SessionFinalizer(
                 executableOverride = spec.executableOverride,
                 auxiliary = spec.auxiliary,
             )
+        // Installers and config tools boot unlike the game: only play runs teach the estimate.
+        if (spec.gameId != null && !spec.auxiliary && record.bootMs > 0L) {
+            history?.record(LaunchHistory.Phase.Boot, record.bootMs, spec.gameId)
+        }
         if (spec.gameId != null && ended.reachedDesktop) {
             // Config tools and installers are not play: no play time, no last-played bump.
             if (!spec.auxiliary) library.recordPlay(spec.gameId, ended.startedAt, ended.seconds)

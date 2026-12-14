@@ -44,6 +44,7 @@ import build.amphora.sdk.engine.AddonState
 import build.amphora.sdk.engine.Component
 import build.amphora.sdk.engine.RedistPackage
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LaunchEstimate
 import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchPresentation
 import build.amphora.sdk.session.LaunchResult
@@ -53,6 +54,7 @@ import build.amphora.sdk.settings.SettingLevel
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -488,6 +490,13 @@ data class LaunchTransition(
     val accentMorph: Boolean = true,
     val startedAt: Long = System.currentTimeMillis(),
     val onCovered: () -> Unit,
+    /**
+     * Set by [LaunchRevealOverlay] once it shows the launch progress (laid out like the session's
+     * boot screen) on the flood; read at hand-over so the boot screen takes over in place.
+     */
+    val progressShown: AtomicBoolean = AtomicBoolean(false),
+    /** The library's cover for [target], written out by [LaunchRevealOverlay] for the session's boot screen. */
+    val coverArt: AtomicReference<File?> = AtomicReference(null),
 )
 
 /** Live cloud save sync state displayed on [LaunchRevealOverlay] when pre-launch sync takes > 350 ms. */
@@ -540,6 +549,10 @@ class Launcher(
     val preparingPlugin: StateFlow<Boolean> = _preparingPlugin.asStateFlow()
     private val _cloudSync = MutableStateFlow<CloudSyncOverlayState?>(null)
     val cloudSync: StateFlow<CloudSyncOverlayState?> = _cloudSync.asStateFlow()
+    private val _estimate = MutableStateFlow<LaunchEstimate?>(null)
+
+    /** The SDK's estimate for the launch in progress, made before cloud sync and plugin preparation. */
+    val estimate: StateFlow<LaunchEstimate?> = _estimate.asStateFlow()
     private val _pendingCloudConflict = MutableStateFlow<PendingCloudConflict?>(null)
     val pendingCloudConflict: StateFlow<PendingCloudConflict?> = _pendingCloudConflict.asStateFlow()
     private val _lastOneShot = MutableStateFlow<OneShotPromotion?>(null)
@@ -636,6 +649,7 @@ class Launcher(
         }
         if (savesBusy || launchJob != null || !preparing.compareAndSet(false, true)) return
         handedOff = false
+        _estimate.value = null
         val canFlood = sdk.runtime.current != null && sdk.sessions.state.value is SessionState.Idle
         val covered = CompletableDeferred<Unit>()
         pendingCover = covered
@@ -668,12 +682,15 @@ class Launcher(
                     }
                 },
                 launchStartedAt = active?.startedAt ?: System.currentTimeMillis(),
+                hostShowsProgress = { active?.progressShown?.get() == true },
+                coverArt = { active?.coverArt?.get() },
             )
         val job = scope.launch(start = CoroutineStart.LAZY) launchAttempt@{
             var prepared: PreparedPluginLaunch? = null
             var work: PluginExitWork? = null
             var started = false
             try {
+                if (canFlood) _estimate.value = sdk.sessions.estimate(target)
                 // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
                 //    depotcore still hold their CM connection before handing off to dockhost).
                 // Auxiliary runs (config tools, installers) touch no saves: no cloud sync either way.

@@ -1,5 +1,6 @@
 package build.amphora.shell
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -10,32 +11,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -43,16 +33,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
@@ -65,31 +56,31 @@ import androidx.lifecycle.compose.currentStateAsState
 import build.amphora.CloudSyncOverlayState
 import build.amphora.LaunchTransition
 import build.amphora.LocalAppGraph
-import build.amphora.R
 import build.amphora.ReturnFlood
 import build.amphora.findActivity
-import build.amphora.plugin.SyncPhase
+import build.amphora.library.GameArtwork
+import build.amphora.library.rememberGameArtwork
+import build.amphora.sdk.session.LaunchEstimate
 import build.amphora.sdk.session.LaunchStep
+import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.session.SessionState
-import build.amphora.ui.components.AmphoraButton
-import build.amphora.ui.components.AmphoraMark
-import build.amphora.ui.components.ButtonKind
-import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.ModalLayer
-import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.rememberAnimatorScale
 import build.amphora.ui.components.rememberFilmGrain
 import build.amphora.ui.components.scaledMs
-import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
+import java.io.File
+import java.io.IOException
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Scale applied to the host UI behind the expanding launch flood for subtle depth. */
 internal fun launchSinkScale(progress: Float): Float = 1f - SINK_DEPTH * progress.coerceIn(0f, 1f)
@@ -122,6 +113,7 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
     val returning by launcher.returning.collectAsState()
     val preparingPlugin by launcher.preparingPlugin.collectAsState()
     val cloudSync by launcher.cloudSync.collectAsState()
+    val hostEstimate by launcher.estimate.collectAsState()
     val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
@@ -157,7 +149,8 @@ fun LaunchRevealOverlay(onProgress: (Float) -> Unit) {
                 transition = current,
                 preparingPlugin = preparingPlugin,
                 cloudSync = cloudSync,
-                step = (session as? SessionState.Launching)?.step,
+                launching = session as? SessionState.Launching,
+                hostEstimate = hostEstimate,
                 onCancel = launcher::cancelLaunch,
                 onProgress = progressCallback,
             )
@@ -207,10 +200,12 @@ private fun LaunchFloodCanvas(
     transition: LaunchTransition,
     preparingPlugin: Boolean,
     cloudSync: CloudSyncOverlayState?,
-    step: LaunchStep?,
+    launching: SessionState.Launching?,
+    hostEstimate: LaunchEstimate?,
     onCancel: () -> Unit,
     onProgress: (Float) -> Unit,
 ) {
+    val step = launching?.step
     val colors = Amphora.colors
     val compact = Amphora.compact
     val motionScale = rememberAnimatorScale()
@@ -224,7 +219,6 @@ private fun LaunchFloodCanvas(
     var viewport by remember { mutableStateOf(Size.Zero) }
     var covered by remember(transition.startedAt) { mutableStateOf(false) }
     var showSlowHint by remember(transition.startedAt) { mutableStateOf(false) }
-    var elapsedSec by remember(transition.startedAt) { mutableIntStateOf(0) }
     val latestOnProgress by rememberUpdatedState(onProgress)
 
     fun edgeValue(i: Int): Float = edges[i].value.let { if (reached[i]) maxOf(it, 1f) else it }
@@ -270,8 +264,9 @@ private fun LaunchFloodCanvas(
     }
 
     // Surface preparation progress on the solid flood ONLY when genuinely slow pre-launch work
-    // (runtime download, Wine template/prefix creation, Mono, slow shader prep) holds us here
-    // past the fast-launch window, so normal launches stay one seamless handoff into BootScreen.
+    // (cloud saves, plugin runtime, Wine template/prefix creation, Mono, slow shader prep) holds us
+    // here past the fast-launch window, so normal launches stay one seamless handoff into BootScreen.
+    // Once shown it stays up through the hand-over: the session's boot screen takes over in place.
     val isSlowWork =
         cloudSync != null ||
             preparingPlugin ||
@@ -280,19 +275,23 @@ private fun LaunchFloodCanvas(
             step == LaunchStep.Mono ||
             step == LaunchStep.Shaders
     LaunchedEffect(covered, isSlowWork, cloudSync != null) {
-        if (covered && isSlowWork) {
+        if (covered && isSlowWork && !showSlowHint) {
             delay(if (cloudSync != null) 350 else 650)
             showSlowHint = true
-        } else {
-            showSlowHint = false
+            transition.progressShown.set(true)
         }
     }
-    LaunchedEffect(showSlowHint) {
-        if (!showSlowHint) return@LaunchedEffect
-        while (true) {
-            elapsedSec = ((System.currentTimeMillis() - transition.startedAt) / 1000L).toInt().coerceAtLeast(0)
-            delay(1000)
+    val artwork =
+        when (val target = transition.target) {
+            is LaunchTarget.Play -> rememberGameArtwork(target.game)
+            is LaunchTarget.Tool -> GameArtwork()
         }
+    // The boot screen shows the same cover (LaunchPresentation.coverArt): the flood lands on, and
+    // the progress hands over to, the art the player tapped.
+    val cacheDir = LocalContext.current.cacheDir
+    LaunchedEffect(transition.startedAt, artwork.cover) {
+        val cover = artwork.cover ?: return@LaunchedEffect
+        transition.coverArt.set(withContext(Dispatchers.IO) { writeLaunchCover(cover, cacheDir) })
     }
 
     Box(
@@ -315,114 +314,47 @@ private fun LaunchFloodCanvas(
         }
 
         AnimatedVisibility(
-            visible = showSlowHint && isSlowWork,
+            visible = showSlowHint,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(140)),
-            modifier = Modifier.align(Alignment.Center),
         ) {
-            val sync = cloudSync
-            val syncProg = sync?.progress
-            val titleText =
-                when {
-                    sync != null ->
-                        when (syncProg?.phase) {
-                            SyncPhase.DOWNLOADING -> stringResource(R.string.cloud_sync_phase_downloading)
-                            SyncPhase.UPLOADING -> stringResource(R.string.cloud_sync_phase_uploading)
-                            SyncPhase.COMMITTING -> stringResource(R.string.cloud_sync_phase_committing)
-                            else -> stringResource(R.string.cloud_sync_phase_checking)
-                        }
-                    preparingPlugin -> stringResource(R.string.session_plugin_runtime_title)
-                    else -> step?.let { stringResource(it.labelRes) } ?: return@AnimatedVisibility
-                }
-            val detailText =
-                when {
-                    sync != null ->
-                        if (syncProg != null && syncProg.totalBytes > 0L) {
-                            val totalFiles = syncProg.totalFiles.coerceAtLeast(1)
-                            pluralStringResource(
-                                R.plurals.cloud_sync_progress_detail,
-                                totalFiles,
-                                syncProg.doneFiles,
-                                totalFiles,
-                                Formats.bytes(syncProg.doneBytes),
-                                Formats.bytes(syncProg.totalBytes),
-                            )
-                        } else {
-                            syncProg?.currentFile ?: stringResource(R.string.cloud_sync_checking_hint)
-                        }
-                    preparingPlugin -> stringResource(R.string.session_plugin_runtime_hint)
-                    else ->
-                        when (step) {
-                            LaunchStep.Template -> stringResource(R.string.session_template_hint)
-                            LaunchStep.Prefix -> stringResource(R.string.session_prefix_hint)
-                            LaunchStep.Mono -> stringResource(R.string.session_mono_hint)
-                            LaunchStep.Shaders -> stringResource(R.string.session_shaders_hint)
-                            else -> null
-                        }
-                }
-            val barProgress =
-                syncProg?.takeIf { it.totalBytes > 0L }?.let {
-                    (it.doneBytes.toFloat() / it.totalBytes.toFloat()).coerceIn(0f, 1f)
-                }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 420.dp),
-            ) {
-                AmphoraMark(Modifier.width(34.dp), color = colors.accent)
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(12.dp))
-                ProgressTrack(
-                    progress = barProgress,
-                    ticks = false,
-                    height = 4.dp,
-                    modifier = Modifier.fillMaxWidth(if (compact) 0.72f else 0.6f).widthIn(max = 260.dp),
-                )
-                if (detailText != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = detailText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                if (sync == null && elapsedSec >= 2) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.session_elapsed_seconds, elapsedSec),
-                        style = Amphora.type.monoSmall,
-                        color = colors.textFaint,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                // Every slow step shown here runs before the session takes over, so it can still
-                // be called off (Back / gamepad B does the same).
-                Spacer(Modifier.height(if (sync != null) 14.dp else 10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (sync != null) {
-                        AmphoraButton(
-                            text = stringResource(R.string.btn_skip_sync),
-                            onClick = sync.onSkip,
-                            kind = ButtonKind.Ghost,
-                            size = ButtonSize.Compact,
-                        )
-                    }
-                    AmphoraButton(
-                        text = stringResource(R.string.btn_cancel),
-                        onClick = onCancel,
-                        kind = ButtonKind.Ghost,
-                        size = ButtonSize.Compact,
-                    )
-                }
-            }
+            LaunchProgressStage(
+                target = transition.target,
+                title = launching?.title ?: transition.target.displayTitle(),
+                artwork = artwork,
+                startedAt = transition.startedAt,
+                steps = launching?.steps.orEmpty(),
+                step = step,
+                estimate = launching?.estimate ?: hostEstimate,
+                preparingPlugin = preparingPlugin,
+                cloudSync = cloudSync,
+                onCancel = onCancel,
+            )
         }
+    }
+}
+
+/** Writes [cover] where the session can read it; null when it cannot be written. */
+private fun writeLaunchCover(cover: ImageBitmap, dir: File): File? {
+    val file = File(dir, LAUNCH_COVER_FILE)
+    val tmp = File(dir, "$LAUNCH_COVER_FILE.tmp")
+    return try {
+        tmp.outputStream().use { cover.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        if (tmp.renameTo(file)) file else null
+    } catch (_: IOException) {
+        null
+    }
+}
+
+private const val LAUNCH_COVER_FILE = "launch-cover.png"
+
+/** The title the session will show: tools by their localized name, as the SDK does. */
+@Composable
+private fun LaunchTarget.displayTitle(): String = when (this) {
+    is LaunchTarget.Play -> game.title
+    is LaunchTarget.Tool -> {
+        val name = stringResource(tool.titleRes)
+        game?.let { "$name · ${it.title}" } ?: name
     }
 }
 

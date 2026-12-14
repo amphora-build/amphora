@@ -4,9 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -25,12 +23,10 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +54,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,11 +81,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,18 +96,24 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import build.amphora.sdk.R
 import build.amphora.sdk.logs.LogStore
+import build.amphora.sdk.session.LaunchStep
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.Backdrop
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.CoverPalette
+import build.amphora.ui.components.EmberPaths
 import build.amphora.ui.components.GameCover
+import build.amphora.ui.components.LaunchEta
+import build.amphora.ui.components.ProgressStep
 import build.amphora.ui.components.SectionLabel
 import build.amphora.ui.components.StatusDot
+import build.amphora.ui.components.StepState
 import build.amphora.ui.components.Tone
 import build.amphora.ui.components.Wordmark
 import build.amphora.ui.components.defaultCoverPalette
+import build.amphora.ui.components.drawEmber
 import build.amphora.ui.components.extractCoverPalette
 import build.amphora.ui.components.loadLocalCoverBitmap
 import build.amphora.ui.components.rememberAnimatorScale
@@ -125,8 +122,6 @@ import build.amphora.ui.components.scaledMs
 import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.theme.Amphora
 import java.io.File
-import kotlin.math.PI
-import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -140,11 +135,12 @@ internal data class BootArtwork(
 
 @Composable
 internal fun rememberBootArtwork(ui: SessionUi): BootArtwork {
-    val artwork by produceState(BootArtwork(), ui.iconPath, ui.exePath) {
+    val artwork by produceState(BootArtwork(), ui.iconPath, ui.exePath, ui.coverArtPath) {
         value =
             withContext(Dispatchers.IO) {
                 val iconBitmap = ui.iconPath?.let { BitmapFactory.decodeFile(it) }
-                val coverBitmap = ui.exePath?.let(::loadLocalCoverBitmap)
+                val coverBitmap =
+                    ui.coverArtPath?.let { BitmapFactory.decodeFile(it) } ?: ui.exePath?.let(::loadLocalCoverBitmap)
                 val palette = (coverBitmap ?: iconBitmap)?.let(::extractCoverPalette)
                 BootArtwork(
                     icon = iconBitmap?.asImageBitmap(),
@@ -179,6 +175,7 @@ internal fun BootScreen(
     floodColor: Color?,
     onFloodSettled: () -> Unit,
     onRevealed: () -> Unit,
+    continuesHostProgress: Boolean = false,
 ) {
     val colors = Amphora.colors
     val motionScale = rememberAnimatorScale()
@@ -210,16 +207,20 @@ internal fun BootScreen(
     // The cover (or the mark, for tools) is the anchor: the flood lands on it, the ember
     // traces it while Wine starts, and the game opens out of it.
     var anchor by remember { mutableStateOf<Rect?>(null) }
-    val flooded = remember { floodColor != null }
+    // The host already showed this same layout over its flood: take over in place, with no
+    // gather and no entrance, so the hand-over does not read as a second loading screen.
+    val inPlace = remember { floodColor != null && continuesHostProgress }
+    val flooded = remember { floodColor != null && !inPlace }
     val gather = remember { Animatable(if (flooded) 0f else 1f) }
     var landed by remember { mutableStateOf(!flooded) }
-    val motion = remember { BootMotion(Animatable(0f), Animatable(1f)) }
+    val motion = remember { BootMotion(Animatable(if (inPlace) STAGGER_TOTAL_MS else 0f), Animatable(1f)) }
     val portal = remember { Animatable(0f) }
     var revealing by remember { mutableStateOf(false) }
     val latestSettled by rememberUpdatedState(onFloodSettled)
     val latestRevealed by rememberUpdatedState(onRevealed)
 
     LaunchedEffect(Unit) {
+        if (inPlace) latestSettled()
         if (!flooded) return@LaunchedEffect
         // One frame so the anchor reports its bounds, then gather immediately without stalling on orange.
         withFrameNanos { }
@@ -233,7 +234,7 @@ internal fun BootScreen(
         latestSettled()
     }
     LaunchedEffect(landed) {
-        if (!landed) return@LaunchedEffect
+        if (!landed || inPlace) return@LaunchedEffect
         if (motionScale > 0f) {
             motion.stagger.animateTo(STAGGER_TOTAL_MS, tween(STAGGER_TOTAL_MS.toInt(), easing = LinearEasing))
         } else {
@@ -251,13 +252,12 @@ internal fun BootScreen(
         latestRevealed()
     }
 
-    val steps = bootSteps(ui.isGame)
-    val reached = steps.indexOf(ui.stage).coerceAtLeast(0)
+    val steps = bootRows(ui)
     val emberTarget =
         when {
             failed || revealing -> 1f
             ready -> 0.95f
-            else -> reached.toFloat() / steps.size
+            else -> steps.count { it.state == StepState.Done }.toFloat() / steps.size
         }
     val ember by animateFloatAsState(emberTarget, tween(600, easing = FastOutSlowInEasing), label = "ember")
     val comet =
@@ -490,11 +490,43 @@ internal fun BootScreen(
     }
 }
 
-/** The steps a launch goes through, in order. */
-private fun bootSteps(isGame: Boolean): List<Stage> = if (isGame) {
-    listOf(Stage.Driver, Stage.Launch, Stage.Desktop, Stage.GameWindow)
-} else {
-    listOf(Stage.Driver, Stage.Launch, Stage.Desktop)
+/** One row of the boot screen's step list, and what the active one is doing right now. */
+private data class BootRow(val labelRes: Int, val state: StepState, val detailRes: Int? = null)
+
+/**
+ * The whole launch as one list, the same one the host shows while it prepares: the preparation
+ * steps that ran (done by now), then starting the game and waiting for its first frame, with the
+ * session's finer stage as the active row's detail.
+ */
+private fun bootRows(ui: SessionUi): List<BootRow> {
+    val failed = ui.stage == Stage.Failed
+    val prep = ui.prepSteps.filter { it != LaunchStep.Starting }.ifEmpty { listOf(LaunchStep.Planning) }
+    val starting = ui.stage == Stage.Driver || ui.stage == Stage.Launch
+    val waiting = ui.stage == Stage.Desktop || ui.stage == Stage.GameWindow
+    val start =
+        BootRow(
+            labelRes = if (ui.isGame) R.string.amphora_boot_step_start else R.string.amphora_boot_step_start_tool,
+            state =
+            when {
+                failed -> StepState.Unknown
+                starting -> StepState.Active
+                else -> StepState.Done
+            },
+            detailRes = if (starting) ui.stage.labelRes else null,
+        )
+    val frame =
+        BootRow(
+            labelRes = if (ui.isGame) R.string.amphora_boot_step_first_frame else R.string.amphora_stage_desktop,
+            state =
+            when {
+                failed -> StepState.Failed
+                starting -> StepState.Pending
+                waiting -> StepState.Active
+                else -> StepState.Done
+            },
+            detailRes = if (ui.isGame && ui.stage == Stage.Desktop) R.string.amphora_stage_desktop else null,
+        )
+    return prep.map { BootRow(it.labelRes, StepState.Done) } + start + frame
 }
 
 /** The launcher's wide capsule art ratio (its `HEADER_RATIO`), mirrored here since `:sdk` cannot see `:app`. */
@@ -545,75 +577,12 @@ internal fun anchorOrCenter(anchor: Rect?, size: Size): Rect =
 internal fun portalRect(anchor: Rect?, gameRect: Rect?, size: Size, p: Float): Rect =
     lerp(anchorOrCenter(anchor, size), gameRect ?: Rect(Offset.Zero, size), p)
 
-/**
- * The ember: a 1.5dp track around [rect] with [progress] of its perimeter lit,
- * starting at the top centre and running clockwise, and a soft comet sliding
- * over the unlit rest while a step has no measurable progress.
- */
-internal fun DrawScope.drawEmber(
-    rect: Rect,
-    corner: Float,
-    strokeWidth: Float,
-    color: Color,
-    progress: Float,
-    cometPhase: Float?,
-    alpha: Float,
-    paths: EmberPaths,
-) {
-    if (alpha <= 0f || rect.width <= 0f || rect.height <= 0f) return
-    val path = emberPath(rect, corner, paths.outline)
-    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-    drawPath(path, color, alpha = 0.22f * alpha, style = stroke)
-    val measure = paths.measure.apply { setPath(path, false) }
-    val length = measure.length
-    val lit = progress.coerceIn(0f, 1f)
-    val segment = paths.segment
-    if (lit > 0f) {
-        // getSegment appends: start from an empty path each time.
-        segment.rewind()
-        measure.getSegment(0f, length * lit, segment, true)
-        drawPath(segment, color, alpha = alpha, style = stroke)
-    }
-    if (cometPhase != null && lit < 1f) {
-        val span = minOf(0.1f, 1f - lit)
-        val start = lit + (1f - lit - span) * cometPhase
-        segment.rewind()
-        measure.getSegment(length * start, length * (start + span), segment, true)
-        drawPath(segment, color, alpha = alpha * sin(PI.toFloat() * cometPhase), style = stroke)
-    }
-}
-
-/**
- * The ember's reusable geometry. Drawing records paths by value, so one instance can be rewound
- * and refilled every frame: a 120 Hz boot animation allocates no paths.
- */
-internal class EmberPaths {
-    val outline = Path()
-    val segment = Path()
-    val measure = PathMeasure()
-}
-
-internal fun emberPath(r: Rect, corner: Float, into: Path = Path()): Path = into.apply {
-    rewind()
-    val c = corner.coerceIn(0f, minOf(r.width, r.height) / 2f)
-    moveTo(r.center.x, r.top)
-    lineTo(r.right - c, r.top)
-    arcTo(Rect(r.right - 2 * c, r.top, r.right, r.top + 2 * c), -90f, 90f, false)
-    lineTo(r.right, r.bottom - c)
-    arcTo(Rect(r.right - 2 * c, r.bottom - 2 * c, r.right, r.bottom), 0f, 90f, false)
-    lineTo(r.left + c, r.bottom)
-    arcTo(Rect(r.left, r.bottom - 2 * c, r.left + 2 * c, r.bottom), 90f, 90f, false)
-    lineTo(r.left, r.top + c)
-    arcTo(Rect(r.left, r.top, r.left + 2 * c, r.top + 2 * c), 180f, 90f, false)
-    close()
-}
-
 @Composable
 private fun BootStatus(
     ui: SessionUi,
     showLog: Boolean,
     onToggleLog: () -> Unit,
-    steps: List<Stage>,
+    steps: List<BootRow>,
     motion: BootMotion,
     modifier: Modifier,
     actions: OverlayActions,
@@ -661,24 +630,21 @@ private fun BootStatus(
             }
         }
         Spacer(Modifier.height(24.dp))
-        val reached =
-            when {
-                failed -> -1
-                ready -> steps.size
-                else -> steps.indexOf(ui.stage)
-            }
         Column(Modifier.bootItem(motion, 2)) {
-            steps.forEachIndexed { index, step ->
-                val stepState =
-                    when {
-                        failed -> if (index == steps.lastIndex) StepState.Failed else StepState.Unknown
-                        index < reached -> StepState.Done
-                        index == reached -> StepState.Active
-                        else -> StepState.Pending
-                    }
-                StepRow(
+            steps.forEach { step ->
+                ProgressStep(
                     label = stringResource(step.labelRes),
-                    state = stepState,
+                    state = step.state,
+                    detail = step.detailRes?.let { stringResource(it) },
+                )
+            }
+            if (!failed && !ready && ui.bootEstimateMs > 0L) {
+                Spacer(Modifier.height(10.dp))
+                LaunchEta(
+                    since = ui.startedAt,
+                    remainingMs = ui.bootEstimateMs,
+                    measured = ui.estimateMeasured,
+                    firstLaunch = ui.firstLaunch,
                 )
             }
         }
@@ -720,48 +686,6 @@ private fun BootStatus(
                 }
             }
         }
-    }
-}
-
-private enum class StepState { Pending, Active, Done, Failed, Unknown }
-
-@Composable
-private fun StepRow(label: String, state: StepState) {
-    val colors = Amphora.colors
-    val labelColor by animateColorAsState(
-        targetValue =
-        when (state) {
-            StepState.Active -> colors.text
-            StepState.Done -> colors.textMuted
-            StepState.Failed -> colors.danger
-            StepState.Pending, StepState.Unknown -> colors.textFaint
-        },
-        animationSpec = tween(200),
-        label = "stepLabelColor",
-    )
-    Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            AnimatedContent(
-                targetState = state,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.72f)) togetherWith fadeOut(tween(120))
-                },
-                label = "stepIcon",
-            ) { current ->
-                when (current) {
-                    StepState.Done -> Icon(OverlayIcons.Check, null, tint = colors.ok, modifier = Modifier.size(16.dp))
-                    StepState.Active -> StatusDot(Tone.Accent, pulse = true, size = 7.dp)
-                    StepState.Failed -> StatusDot(Tone.Danger, size = 7.dp)
-                    StepState.Pending, StepState.Unknown -> StatusDot(Tone.Neutral, size = 5.dp)
-                }
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = labelColor,
-        )
     }
 }
 

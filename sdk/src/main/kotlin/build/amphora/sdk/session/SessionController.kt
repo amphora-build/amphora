@@ -12,9 +12,12 @@ import build.amphora.sdk.engine.RuntimeManager
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
+import build.amphora.sdk.internal.container.PrepareStep
 import build.amphora.sdk.internal.io.readTextOrNull
 import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.internal.sdkString
+import build.amphora.sdk.internal.session.LaunchHistory
+import build.amphora.sdk.internal.session.LaunchTracker
 import build.amphora.sdk.internal.session.SessionActivity
 import build.amphora.sdk.internal.session.SessionFinalizer
 import build.amphora.sdk.internal.session.SessionLock
@@ -119,6 +122,7 @@ public class SessionController internal constructor(
     private val finalizeDrainMs: Long = FINALIZE_DRAIN_MS,
 ) {
     private val records = SessionRecords(paths.currentSession)
+    private val history = LaunchHistory(File(paths.sessions, "launch-history.json"))
     private val dispatch = File(paths.sessions, "dispatch")
     private val lastPlay = File(paths.sessions, "last-play")
     private val shaders =
@@ -150,6 +154,7 @@ public class SessionController internal constructor(
             sweepProcesses = sweepProcesses,
             detectProblem = detectProblem,
             shaders = shaders,
+            history = history,
         )
 
     // Lock order: lifecycleLock (serializes launch vs end), then lock (guards observe/records).
@@ -162,6 +167,10 @@ public class SessionController internal constructor(
 
     @Volatile
     private var pendingDispatchTitle: String = ""
+
+    /** The launch in progress, followed step by step for its [LaunchEstimate]. */
+    @Volatile
+    private var tracker: LaunchTracker? = null
 
     private val ticker =
         flow {
@@ -227,6 +236,19 @@ public class SessionController internal constructor(
         return LaunchPreview(plan.config, plan.spec.argv(), plan.spec.workingDir, plan.warnings)
     }
 
+    /**
+     * When a launch of [target] started now would be expected to show the game, from this
+     * device's launch history (see [LaunchEstimate]); null until the runtime is installed. Hosts
+     * can show it while their own pre-launch work runs, before [launch] reports its own
+     * [SessionState.Launching.estimate].
+     */
+    public suspend fun estimate(target: LaunchTarget): LaunchEstimate? {
+        if (runtime.current == null) return null
+        val predicted = predictedSteps(target)
+        val now = System.currentTimeMillis()
+        return withContext(io) { LaunchTracker(history, gameIdOf(target), predicted, now).estimate(now) }
+    }
+
     /** Plans, prepares and starts a session for [target]; [presentation] says how the host hands over. */
     public suspend fun launch(
         target: LaunchTarget,
@@ -286,23 +308,38 @@ public class SessionController internal constructor(
                 }
                 // Start the session process now, beside the preparer, so it is warm when the activity starts.
                 if (startSession == null) context?.let(SessionWarmup::bind)
+                val predicted = predictedSteps(target)
+                val (launchTracker, initialEstimate) =
+                    withContext(io) {
+                        val now = System.currentTimeMillis()
+                        LaunchTracker(history, gameIdOf(target), predicted, now).let { it to it.estimate(now) }
+                    }
+                tracker = launchTracker
+                launching.update { it?.copy(steps = launchTracker.steps, estimate = initialEstimate) }
                 val prepared = preparer.prepare(target, extras, ::step)
                 step(LaunchStep.Starting)
+                val startingAt = System.currentTimeMillis()
+                withContext(io) { launchTracker.recordPreparation() }
                 presentation.awaitReadyToPresent?.invoke()
-                val id = prepared.spec.id
+                val spec =
+                    prepared.spec.copy(boot = launchTracker.bootForecast(), coverArt = presentation.coverArt()?.path)
+                val id = spec.id
                 try {
                     pendingDispatchTitle = displayTitle
                     lock.withLock { withContext(io) { writeTextAtomically(dispatch, id) } }
                     beforeDispatch(id)
                     currentCoroutineContext().ensureActive()
-                    start(prepared.spec, presentation)
+                    start(spec, presentation)
                 } catch (e: Throwable) {
                     withContext(NonCancellable + io) { dispatch.delete() }
                     throw e
                 }
-                AmphoraLog.i("session ${prepared.spec.id}: ${prepared.spec.argv()}")
+                AmphoraLog.i("session ${spec.id}: ${spec.argv()}")
                 // Stay "launching" until the session process reports in, so the UI does not flash idle.
                 if (awaitRecord(id)) {
+                    live.value?.takeIf { it.id == id }?.let { session ->
+                        withContext(io) { history.record(LaunchHistory.Phase.Handoff, session.startedAt - startingAt) }
+                    }
                     LaunchResult.Started(id, prepared.warnings)
                 } else {
                     LaunchResult.Failed("Session $id did not confirm startup")
@@ -315,6 +352,7 @@ public class SessionController internal constructor(
             LaunchResult.Failed(e.message ?: e.javaClass.simpleName)
         } finally {
             if (startSession == null) context?.let(SessionWarmup::unbind)
+            tracker = null
             launching.value = null
         }
     }
@@ -408,8 +446,38 @@ public class SessionController internal constructor(
     }
 
     private fun step(step: LaunchStep) {
-        launching.update { it?.copy(step = step) }
+        val now = System.currentTimeMillis()
+        val current = tracker
+        if (current == null) {
+            launching.update { it?.copy(step = step) }
+            return
+        }
+        current.enter(step, now)
+        val estimate = current.estimate(now)
+        launching.update { it?.copy(step = step, steps = current.steps, estimate = estimate) }
     }
+
+    /** The slow preparation steps [target]'s prefix is expected to need, from a read-only peek. */
+    private suspend fun predictedSteps(target: LaunchTarget): List<LaunchStep> {
+        val installed = runtime.current ?: return emptyList()
+        val prefixGame = (target as? LaunchTarget.Play)?.game ?: (target as? LaunchTarget.Tool)?.game
+        return try {
+            prefixes.pendingSteps(prefixGame?.prefixId ?: Game.DEFAULT_PREFIX, installed).map {
+                when (it) {
+                    PrepareStep.Template -> LaunchStep.Template
+                    PrepareStep.Prefix -> LaunchStep.Prefix
+                    PrepareStep.Mono -> LaunchStep.Mono
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AmphoraLog.w("could not predict launch steps", e)
+            emptyList()
+        }
+    }
+
+    private fun gameIdOf(target: LaunchTarget): String? = (target as? LaunchTarget.Play)?.game?.id
 
     private fun start(spec: SessionSpec, presentation: LaunchPresentation) {
         startSession?.let {
@@ -427,6 +495,7 @@ public class SessionController internal constructor(
                 floodColor = floodColor,
                 launchStartedAt = presentation.launchStartedAt,
                 inHostTask = hostActivity != null,
+                continuesHostProgress = floodColor != null && presentation.hostShowsProgress(),
             )
         if (floodColor != null) {
             val options =

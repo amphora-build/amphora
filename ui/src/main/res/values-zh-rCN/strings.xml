@@ -3,6 +3,13 @@
     <string name="amphora_ui_eta_under_minute">不到 1 分钟</string>
     <string name="amphora_ui_eta_minutes">约 %1$d 分钟</string>
     <string name="amphora_ui_eta_hours">约 %1$s 小时</string>
+    <string name="amphora_ui_launch_eta_seconds">约 %1$d 秒</string>
+    <string name="amphora_ui_launch_eta_left">预计还需%1$s</string>
+    <string name="amphora_ui_launch_eta_usual">通常需要%1$s</string>
+    <string name="amphora_ui_launch_eta_first">首次启动通常需要%1$s</string>
+    <string name="amphora_ui_launch_eta_almost">马上就好…</string>
+    <string name="amphora_ui_launch_eta_over">比平时久一点，请稍候…</string>
+    <string name="amphora_ui_launch_eta_over_first">比预想的久一点，请稍候…</string>
     <string name="amphora_ui_ago_just_now">刚刚</string>
     <string name="amphora_ui_ago_minutes">%1$d 分钟前</string>
     <string name="amphora_ui_ago_hours">%1$d 小时前</string>

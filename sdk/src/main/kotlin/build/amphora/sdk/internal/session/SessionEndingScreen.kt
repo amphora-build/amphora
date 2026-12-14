@@ -45,7 +45,9 @@ import androidx.compose.ui.util.lerp
 import build.amphora.sdk.R
 import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.Backdrop
+import build.amphora.ui.components.EmberPaths
 import build.amphora.ui.components.defaultCoverPalette
+import build.amphora.ui.components.drawEmber
 import build.amphora.ui.components.rememberAnimatorScale
 import build.amphora.ui.components.rememberFilmGrain
 import build.amphora.ui.theme.Amphora

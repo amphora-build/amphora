@@ -268,6 +268,21 @@ public class PrefixStore internal constructor(
     }
 
     /**
+     * The slow steps [prepare] would take for prefix [id] with [runtime] right now (building the
+     * template, (re)building the prefix), for launch estimates. A read-only peek: a concurrent
+     * change can make it stale, and [prepare] reports what it really does.
+     */
+    internal suspend fun pendingSteps(id: String, runtime: InstalledRuntime): List<PrepareStep> = withContext(io) {
+        check(id)
+        val template = templates.current(runtime)
+        val dir = paths.prefix(id)
+        buildList {
+            if (template == null) add(PrepareStep.Template)
+            if (template == null || !current(dir, readRecord(dir), template)) add(PrepareStep.Prefix)
+        }
+    }
+
+    /**
      * Links (or unlinks) Wine Mono in every prefix on disk, e.g. right after it
      * was installed or removed, so no prefix keeps a link to nothing. Its
      * support package is registered at the prefix's next [prepare].

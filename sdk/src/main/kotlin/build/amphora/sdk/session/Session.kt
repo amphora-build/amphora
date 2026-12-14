@@ -55,6 +55,20 @@ public class LaunchPresentation(
     public val awaitReadyToPresent: (suspend () -> Unit)? = null,
     /** When the user asked for the launch (wall clock); the session's timer counts from it. */
     public val launchStartedAt: Long? = null,
+    /**
+     * Asked right before the session activity starts (with a [floodColor] only): true when the
+     * host is showing launch progress laid out like the session's boot screen (cover, title,
+     * step list), so the boot screen takes over in place instead of gathering the flood into
+     * the cover first.
+     */
+    public val hostShowsProgress: () -> Boolean = { false },
+    /**
+     * Asked right before the session activity starts: an image the boot and ending screens show
+     * as the game's cover, e.g. the host library's own art, so the flood lands on (and the game
+     * shrinks back into) the cover it left from. It must stay readable for the session's
+     * lifetime. Null (the default) uses the SDK's own lookup next to the executable.
+     */
+    public val coverArt: () -> File? = { null },
 ) {
     private val host: WeakReference<Activity>? = hostActivity?.let(::WeakReference)
 
@@ -109,13 +123,44 @@ public enum class LaunchStep(
     Starting("Starting session", R.string.amphora_launch_step_starting),
 }
 
+/**
+ * When a launch is expected to show the game: the remaining steps and the boot, each from the
+ * median of its last measurements on this device (and for this game, where that matters), with
+ * built-in defaults filling the gaps. Remade at every [LaunchStep] change; between changes hosts
+ * count down from it, and once it has passed they should say the launch is taking longer than
+ * usual rather than count below zero.
+ */
+public data class LaunchEstimate(
+    /** When the estimate was made (wall clock). */
+    val since: Long,
+    /** How long the rest of the launch, up to the game's first frame, was expected to take from [since]. */
+    val remainingMs: Long,
+    /** Every part came from this device's own history; false when defaults filled in. */
+    val measured: Boolean,
+    /** The launch includes one-time setup: the Windows environment or the game's prefix. */
+    val firstLaunch: Boolean,
+) {
+    /** When the game's first frame is expected (wall clock). */
+    val readyAt: Long get() = since + remainingMs
+}
+
 /** Where sessions are. There is at most one: Wine's driver binds one socket per device. */
 public sealed interface SessionState {
     /** No session. [last] is the most recent one that ended. */
     public data class Idle(val last: EndedSession?) : SessionState
 
-    /** Between "launch" and the session process reporting in; [step] says what is being done. */
-    public data class Launching(val title: String, val step: LaunchStep = LaunchStep.Planning) : SessionState
+    /**
+     * Between "launch" and the session process reporting in; [step] says what is being done,
+     * [steps] lists every step this launch goes through in order (done, current and still
+     * expected: one-time setup only when it is needed), and [estimate] says when the game
+     * should show up.
+     */
+    public data class Launching(
+        val title: String,
+        val step: LaunchStep = LaunchStep.Planning,
+        val steps: List<LaunchStep> = listOf(step),
+        val estimate: LaunchEstimate? = null,
+    ) : SessionState
 
     /** A session is running (or ending) in `:wine`; [session] describes it. */
     public data class Live(val session: LiveSession) : SessionState

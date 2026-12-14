@@ -58,6 +58,10 @@ internal data class SessionSpec(
     val createdAt: Long,
     /** Pre-launch preparation timings measured in the app process before starting `:wine`. */
     val prepTimings: PrepTimings = PrepTimings(),
+    /** What the boot screen continues with: the preparation steps that ran and the expected boot time. */
+    val boot: BootForecast = BootForecast(),
+    /** Host-provided cover image ([build.amphora.sdk.session.LaunchPresentation.coverArt]), if any. */
+    val coverArt: String? = null,
 ) {
     val desktop: Resolution get() = Resolution(desktopWidth, desktopHeight)
 
@@ -101,4 +105,6 @@ internal data class SessionRecord(
     val pacing: String? = null,
     /** Latest [SessionDiagnostics] summary lines; the app process logs them once the session has ended. */
     val diagnostics: List<String> = emptyList(),
+    /** From the session process starting to the game's first frame, once it got there; 0 before. */
+    val bootMs: Long = 0L,
 )

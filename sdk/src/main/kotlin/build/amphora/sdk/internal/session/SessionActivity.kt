@@ -112,6 +112,9 @@ internal class SessionActivity : ComponentActivity() {
     private var safeInsetBottom = 0
     private var activeFloodColor by mutableStateOf<Int?>(null)
 
+    /** The host showed its launch progress up to the hand-over: the boot screen takes over in place. */
+    private var continuesHostProgress = false
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleWrap.wrap(newBase))
     }
@@ -133,6 +136,7 @@ internal class SessionActivity : ComponentActivity() {
         val initialFlood = intent.getIntExtra(EXTRA_FLOOD_COLOR, 0).takeIf { it != 0 && !SessionHost.active }
         if (initialFlood != null) {
             activeFloodColor = initialFlood
+            continuesHostProgress = intent.getBooleanExtra(EXTRA_CONTINUES_PROGRESS, false)
             window.setBackgroundDrawable(initialFlood.toDrawable())
         }
         applyWindowTransitions(flooded = initialFlood != null)
@@ -410,6 +414,7 @@ internal class SessionActivity : ComponentActivity() {
                                 actions = actions,
                                 gameRect = gameRect(transform, it.desktop.width, it.desktop.height),
                                 floodColor = flood,
+                                continuesHostProgress = continuesHostProgress,
                                 onFloodSettled = {
                                     activeFloodColor = null
                                     window.setBackgroundDrawable(Color.BLACK.toDrawable())
@@ -1131,6 +1136,7 @@ internal class SessionActivity : ComponentActivity() {
         private const val EXTRA_SPEC = "build.amphora.sdk.session.SPEC"
         private const val EXTRA_FLOOD_COLOR = "build.amphora.sdk.session.FLOOD_COLOR"
         private const val EXTRA_LAUNCH_STARTED_AT = "build.amphora.sdk.session.LAUNCH_STARTED_AT"
+        private const val EXTRA_CONTINUES_PROGRESS = "build.amphora.sdk.session.CONTINUES_PROGRESS"
 
         /** Fallback only: the reveal reports its own end through bootRevealed(). */
         private const val BOOT_REVEAL_HIDE_MS = 1_200L
@@ -1164,10 +1170,12 @@ internal class SessionActivity : ComponentActivity() {
             floodColor: Int? = null,
             launchStartedAt: Long? = null,
             inHostTask: Boolean = false,
+            continuesHostProgress: Boolean = false,
         ): Intent = Intent(context, SessionActivity::class.java)
             .putExtra(EXTRA_SPEC, specJson)
             .apply {
                 if (floodColor != null) putExtra(EXTRA_FLOOD_COLOR, floodColor)
+                if (continuesHostProgress) putExtra(EXTRA_CONTINUES_PROGRESS, true)
                 if (launchStartedAt != null) putExtra(EXTRA_LAUNCH_STARTED_AT, launchStartedAt)
                 if (!inHostTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
