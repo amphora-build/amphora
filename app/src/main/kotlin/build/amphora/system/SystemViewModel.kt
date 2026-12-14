@@ -180,7 +180,7 @@ class SystemViewModel(private val graph: AppGraph) : ViewModel() {
             try {
                 when (val res = sdk.runtime.applyUpdate()) {
                     is RuntimeSwitchResult.Switched -> {
-                        _ui.update { it.copy(verify = null) }
+                        _ui.update { it.copy(verify = null, prefixes = loadPrefixes()) }
                         graph.messages.show(
                             graph.string(R.string.msg_runtime_update_started, res.recipeId),
                             Message.Tone.Ok,

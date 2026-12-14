@@ -108,69 +108,83 @@ internal object SignedChannelStore {
             if (nextAllowed > nowMs) return "ttl_skip" to null
         }
 
-        return runCatching {
-            val metaResp = httpGet("$cleanBase/${spec.remotePrefix}/${spec.metaFileName}", MAX_META_BYTES)
-            when (metaResp.code) {
-                404 -> {
-                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + SUCCESS_TTL_MS)
-                    return "not_found" to null
-                }
-                503 -> {
-                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + DISABLED_503_BACKOFF_MS)
-                    return "disabled" to null
-                }
-                !in 200..299 -> {
-                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
-                    return "http_${metaResp.code}" to null
-                }
-            }
-            val metaText = metaResp.bytes.toString(Charsets.UTF_8)
-            val meta = spec.decodeMeta(metaText)
-            val reject = spec.verifyMeta(meta, trustedPublicKeys)
-            if (reject != null) {
-                AmphoraLog.w("${spec.logTag}: rejected remote meta ($reject)")
-                writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
-                return "rejected_$reject" to null
-            }
-
-            val cachedMeta =
-                runCatching {
-                    val f = File(dir, spec.metaFileName)
-                    if (f.isFile && File(dir, spec.bodyFileName).isFile) {
-                        spec.decodeMeta(f.readText())
-                    } else {
-                        null
+        return runCatching<Pair<String, R?>> {
+            var attempt = 0
+            while (true) {
+                val metaResp = httpGet("$cleanBase/${spec.remotePrefix}/${spec.metaFileName}", MAX_META_BYTES)
+                when (metaResp.code) {
+                    404 -> {
+                        writeNextCheckAt(dir, spec.checkedFileName, nowMs + SUCCESS_TTL_MS)
+                        return@runCatching "not_found" to null
                     }
-                }.getOrNull()
-            if (cachedMeta != null && spec.metaSha256(cachedMeta).equals(spec.metaSha256(meta), ignoreCase = true)) {
+                    503 -> {
+                        writeNextCheckAt(dir, spec.checkedFileName, nowMs + DISABLED_503_BACKOFF_MS)
+                        return@runCatching "disabled" to null
+                    }
+                    !in 200..299 -> {
+                        writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
+                        return@runCatching "http_${metaResp.code}" to null
+                    }
+                }
+                val metaText = metaResp.bytes.toString(Charsets.UTF_8)
+                val meta = spec.decodeMeta(metaText)
+                val reject = spec.verifyMeta(meta, trustedPublicKeys)
+                if (reject != null) {
+                    AmphoraLog.w("${spec.logTag}: rejected remote meta ($reject)")
+                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
+                    return@runCatching "rejected_$reject" to null
+                }
+
+                val expectedSha = spec.metaSha256(meta).lowercase()
+                val cachedMeta =
+                    runCatching {
+                        val f = File(dir, spec.metaFileName)
+                        if (f.isFile && File(dir, spec.bodyFileName).isFile) {
+                            spec.decodeMeta(f.readText())
+                        } else {
+                            null
+                        }
+                    }.getOrNull()
+                if (cachedMeta != null && spec.metaSha256(cachedMeta).equals(expectedSha, ignoreCase = true)) {
+                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + SUCCESS_TTL_MS)
+                    return@runCatching "up_to_date" to null
+                }
+
+                val bodyResp =
+                    httpGet("$cleanBase/${spec.remotePrefix}/${spec.bodyFileName}?sha=$expectedSha", spec.maxBodyBytes)
+                if (bodyResp.code == 409 && attempt == 0) {
+                    attempt++
+                    continue
+                }
+                if (bodyResp.code !in 200..299) {
+                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
+                    return@runCatching "${spec.bodyErrorPrefix}_http_${bodyResp.code}" to null
+                }
+                val bytes = bodyResp.bytes
+                if (bytes.size.toLong() != spec.metaSize(meta) || sha256Hex(bytes) != expectedSha) {
+                    if (attempt == 0) {
+                        attempt++
+                        continue
+                    }
+                    AmphoraLog.w("${spec.logTag}: rejected remote ${spec.bodyErrorPrefix} (digest_mismatch)")
+                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
+                    return@runCatching "rejected_digest_mismatch" to null
+                }
+                val (parsed, invalid) = spec.parseAndValidateBody(bytes)
+                if (invalid != null || parsed == null) {
+                    AmphoraLog.w("${spec.logTag}: rejected remote ${spec.bodyErrorPrefix} (${invalid ?: "invalid"})")
+                    writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
+                    return@runCatching "rejected_${invalid ?: "invalid"}" to null
+                }
+
+                dir.mkdirs()
+                writeAtomically(File(dir, spec.bodyFileName), bytes)
+                writeTextAtomically(File(dir, spec.metaFileName), metaText)
                 writeNextCheckAt(dir, spec.checkedFileName, nowMs + SUCCESS_TTL_MS)
-                return "up_to_date" to null
+                AmphoraLog.i("${spec.logTag}: ${spec.logUpdated(meta, parsed)}")
+                return@runCatching "updated" to parsed
             }
-
-            val bodyResp = httpGet("$cleanBase/${spec.remotePrefix}/${spec.bodyFileName}", spec.maxBodyBytes)
-            if (bodyResp.code !in 200..299) {
-                writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
-                return "${spec.bodyErrorPrefix}_http_${bodyResp.code}" to null
-            }
-            val bytes = bodyResp.bytes
-            if (bytes.size.toLong() != spec.metaSize(meta) || sha256Hex(bytes) != spec.metaSha256(meta).lowercase()) {
-                AmphoraLog.w("${spec.logTag}: rejected remote ${spec.bodyErrorPrefix} (digest_mismatch)")
-                writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
-                return "rejected_digest_mismatch" to null
-            }
-            val (parsed, invalid) = spec.parseAndValidateBody(bytes)
-            if (invalid != null || parsed == null) {
-                AmphoraLog.w("${spec.logTag}: rejected remote ${spec.bodyErrorPrefix} (${invalid ?: "invalid"})")
-                writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS)
-                return "rejected_${invalid ?: "invalid"}" to null
-            }
-
-            dir.mkdirs()
-            writeAtomically(File(dir, spec.bodyFileName), bytes)
-            writeTextAtomically(File(dir, spec.metaFileName), metaText)
-            writeNextCheckAt(dir, spec.checkedFileName, nowMs + SUCCESS_TTL_MS)
-            AmphoraLog.i("${spec.logTag}: ${spec.logUpdated(meta, parsed)}")
-            "updated" to parsed
+            error("unreachable")
         }.getOrElse { err ->
             AmphoraLog.w("${spec.logTag}: sync failed", err)
             runCatching { writeNextCheckAt(dir, spec.checkedFileName, nowMs + ERROR_BACKOFF_MS) }

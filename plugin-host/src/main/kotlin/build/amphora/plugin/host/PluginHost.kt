@@ -500,19 +500,49 @@ public class PluginHost internal constructor(
     public suspend fun uninstallManagedGame(gameId: String): String? {
         ensureLoaded()
         val record = _managedGames.value[gameId] ?: return null
-        library.remove(gameId)?.let { return it }
         _installs.value.filter { !it.isTerminal && it.gameDir.path == record.gameDir }
             .forEach { controlInstall(it.installId, InstallAction.CANCEL) }
-        try {
-            withContext(io) { deleteTree(File(record.gameDir)) }
-        } catch (e: IOException) {
-            Log.e(TAG, "could not delete ${record.gameDir}", e)
-            return e.message ?: e.javaClass.simpleName
+        val gameDir = File(record.gameDir)
+        val trashedDir: File? =
+            try {
+                withContext(io) {
+                    if (!gameDir.exists()) {
+                        null
+                    } else {
+                        val parent = gameDir.parentFile ?: defaultGamesRoot
+                        val trash = File(parent, ".uninstall-${safeDirName(gameId)}-${System.nanoTime()}")
+                        if (gameDir.renameTo(trash)) {
+                            trash
+                        } else {
+                            deleteTree(gameDir)
+                            null
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                Log.e(TAG, "could not stage uninstall of ${record.gameDir}", e)
+                return e.message ?: e.javaClass.simpleName
+            }
+        library.remove(gameId)?.let { err ->
+            if (trashedDir != null) {
+                withContext(io) {
+                    if (!trashedDir.renameTo(gameDir)) {
+                        Log.w(TAG, "could not restore ${trashedDir.path} to ${gameDir.path} after remove refusal")
+                    }
+                }
+            }
+            return err
         }
         mutex.withLock {
             val games = _managedGames.value - gameId
             withContext(io) { store.writeGames(games) }
             _managedGames.value = games
+        }
+        if (trashedDir != null) {
+            withContext(io) {
+                runCatching { deleteTree(trashedDir) }
+                    .onFailure { Log.w(TAG, "could not delete trashed game dir ${trashedDir.path}", it) }
+            }
         }
         _installs.update { list -> list.filterNot { it.installId == record.installId && it.isTerminal } }
         attempt { connect(record.pluginId)?.call { it.controlInstall(record.installId, InstallAction.FORGET) } }
@@ -1169,6 +1199,7 @@ public class PluginHost internal constructor(
             if (loaded) return
             val (entries, installs, games) =
                 withContext(io) {
+                    sweepTrashedGameDirs()
                     // An app-process restart does not imply the independent Wine process exited.
                     Triple(store.readRegistry(), store.readInstalls(), store.readGames())
                 }
@@ -1177,6 +1208,20 @@ public class PluginHost internal constructor(
             _managedGames.value = games
             _installs.value = installs.map { it.toActive() }
             loaded = true
+        }
+    }
+
+    private fun sweepTrashedGameDirs() {
+        val pluginDirs = defaultGamesRoot.listFiles() ?: return
+        for (dir in pluginDirs) {
+            if (!dir.isDirectory) continue
+            if (dir.name.startsWith(".uninstall-")) {
+                runCatching { deleteTree(dir) }
+                continue
+            }
+            dir.listFiles()?.filter { it.name.startsWith(".uninstall-") }?.forEach { trash ->
+                runCatching { deleteTree(trash) }
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:67bfad162f27ec99ff9a177a0ba397a8f65810bb549814f1497f854632678b17
+sha256:e7338e6a582ca67e8baccb965ba718e303ccf8b36fcec7a173897f3b1aa55fab
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -102,6 +102,7 @@ public final class build.amphora.sdk.container.PrefixStore {
   public final java.lang.Object delete(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object info(java.lang.String, kotlin.coroutines.Continuation<? super build.amphora.sdk.container.PrefixInfo>);
   public final java.lang.Object list(kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.container.PrefixInfo>>);
+  public final java.lang.Object repairUserdata(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object reset(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object template(kotlin.coroutines.Continuation<? super build.amphora.sdk.container.TemplateInfo>);
   public static final build.amphora.sdk.container.PrefixStore$Companion Companion;

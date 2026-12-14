@@ -232,6 +232,157 @@ class RuntimeManagerTest {
             assertEquals(RuntimeSource.Bundled, manager.source.value)
             assertFalse(manager.canRollback.value)
             assertEquals("2026.12-m3.30", manager.availableUpdate.value?.recipeId)
+            assertFalse(
+                "rollback must reclaim superseded channel runtime directory",
+                File(paths.runtimes, nextName).exists(),
+            )
+        }
+
+    @Test
+    fun `transactional OTA failure on 29 to 30 to 31 keeps 30 active, Ready, and intact on disk`() = runTest {
+        val rt29Archive = buildArchive(File(paths.sideload!!, "$NAME.tar.xz"), NAME)
+        val rt30Name = "amphora-wine-11.0-r30"
+        val rt30Archive = buildArchive(File(paths.sideload!!, "$rt30Name.tar.xz"), rt30Name)
+        val rt30Artifact =
+            RuntimeArtifact(
+                name = rt30Name,
+                url =
+                "https://github.com/amphora-build/amphora-engine/releases/download/" +
+                    "$rt30Name/$rt30Name.tar.xz",
+                sha256 = sha256(rt30Archive),
+                size = rt30Archive.length(),
+                files = PAYLOAD.size,
+                bytes = PAYLOAD.values.sumOf { it.encodeToByteArray().size.toLong() },
+            )
+        val manifest30 =
+            RuntimeChannelSync.RemoteRuntimeManifest(
+                format = 1,
+                protocol = 1,
+                id = "2026.12-m3.30",
+                channelSeq = 30,
+                updatedAt = "2026-12-13T14:00:00Z",
+                runtime = rt30Artifact,
+                components = setOf(Component.Wine),
+            )
+        serveSignedManifest(manifest30)
+
+        val bundled = recipe(rt29Archive, id = "2026.12-m3.29", channelSeq = 29, shaderCacheUrl = baseUrl)
+        val manager =
+            manager(
+                bundled,
+                backgroundScope,
+                trustedPublicKeys = mapOf(TEST_KEY_ID to TEST_PUBLIC_KEY),
+            )
+        manager.state.first { it !is RuntimeState.Checking }
+        manager.install()
+        manager.state.first { it is RuntimeState.Ready }
+
+        assertTrue(manager.checkForUpdates(force = true) is UpdateCheckResult.Available)
+        assertTrue(manager.applyUpdate() is RuntimeSwitchResult.Switched)
+        assertEquals("2026.12-m3.30", manager.recipe.value.id)
+        assertTrue(File(paths.runtimes, NAME).isDirectory)
+        assertTrue(File(paths.runtimes, rt30Name).isDirectory)
+
+        // Now publish 31 whose archive fails integrity verification (bad sha256 on sideloaded archive).
+        val rt31Name = "amphora-wine-11.0-r31"
+        val rt31Archive = buildArchive(File(paths.sideload!!, "$rt31Name.tar.xz"), rt31Name)
+        val manifest31 =
+            RuntimeChannelSync.RemoteRuntimeManifest(
+                format = 1,
+                protocol = 1,
+                id = "2026.12-m3.31",
+                channelSeq = 31,
+                updatedAt = "2026-12-14T10:00:00Z",
+                runtime =
+                RuntimeArtifact(
+                    name = rt31Name,
+                    url =
+                    "https://github.com/amphora-build/amphora-engine/releases/download/" +
+                        "$rt31Name/$rt31Name.tar.xz",
+                    sha256 = "f".repeat(64),
+                    size = rt31Archive.length(),
+                    files = PAYLOAD.size,
+                    bytes = PAYLOAD.values.sumOf { it.encodeToByteArray().size.toLong() },
+                ),
+                components = setOf(Component.Wine),
+            )
+        serveSignedManifest(manifest31)
+
+        assertTrue(manager.checkForUpdates(force = true) is UpdateCheckResult.Available)
+        val failed = manager.applyUpdate()
+        assertTrue("expected Failed on corrupt 31, got $failed", failed is RuntimeSwitchResult.Failed)
+        // Must remain on healthy 30, Ready, with 29 + 30 intact and 31 still retryable.
+        assertEquals("2026.12-m3.30", manager.recipe.value.id)
+        assertEquals(RuntimeSource.Channel, manager.source.value)
+        assertTrue(manager.canRollback.value)
+        val state = manager.state.value as RuntimeState.Ready
+        assertEquals(rt30Name, state.runtime.manifest.name)
+        assertEquals("2026.12-m3.31", manager.availableUpdate.value?.recipeId)
+        assertTrue(File(paths.runtimes, NAME).isDirectory)
+        assertTrue(File(paths.runtimes, rt30Name).isDirectory)
+        assertFalse(File(paths.runtimes, rt31Name).exists())
+    }
+
+    @Test
+    fun `apk catch-up refresh cleans orphaned OTA dir and uninstall clears templates and refreshes availableUpdate`() =
+        runTest {
+            val bundledArchive = buildArchive(File(paths.sideload!!, "$NAME.tar.xz"), NAME)
+            val nextName = "amphora-wine-11.0-next2"
+            val nextArchive = buildArchive(File(paths.sideload!!, "$nextName.tar.xz"), nextName)
+            val manifest =
+                RuntimeChannelSync.RemoteRuntimeManifest(
+                    format = 1,
+                    protocol = 1,
+                    id = "2026.12-m3.30",
+                    channelSeq = 30,
+                    updatedAt = "2026-12-14T10:00:00Z",
+                    runtime =
+                    RuntimeArtifact(
+                        name = nextName,
+                        url =
+                        "https://github.com/amphora-build/amphora-engine/releases/download/" +
+                            "$nextName/$nextName.tar.xz",
+                        sha256 = sha256(nextArchive),
+                        size = nextArchive.length(),
+                        files = PAYLOAD.size,
+                        bytes = PAYLOAD.values.sumOf { it.encodeToByteArray().size.toLong() },
+                    ),
+                    components = setOf(Component.Wine),
+                )
+            serveSignedManifest(manifest)
+
+            val bundled = recipe(bundledArchive, id = "2026.12-m3.29", channelSeq = 29, shaderCacheUrl = baseUrl)
+            val manager =
+                manager(
+                    bundled,
+                    backgroundScope,
+                    trustedPublicKeys = mapOf(TEST_KEY_ID to TEST_PUBLIC_KEY),
+                )
+            manager.state.first { it !is RuntimeState.Checking }
+            manager.install()
+            manager.state.first { it is RuntimeState.Ready }
+
+            // Simulate an orphaned OTA runtime dir left after an APK catch-up; a fresh manager's startup refresh
+            // must reclaim it once the bundled runtime is found Ready.
+            val orphanOta = File(paths.runtimes, "amphora-wine-11.0-orphan-ota").apply { mkdirs() }
+            File(orphanOta, "marker").writeText("old")
+            val restarted =
+                manager(
+                    bundled,
+                    backgroundScope,
+                    trustedPublicKeys = mapOf(TEST_KEY_ID to TEST_PUBLIC_KEY),
+                )
+            assertTrue(restarted.state.first { it !is RuntimeState.Checking } is RuntimeState.Ready)
+            assertFalse("APK catch-up refresh must remove orphaned OTA dir", orphanOta.exists())
+
+            // Apply update, create a dummy template dir, then uninstall: templates cleared + availableUpdate recomputed.
+            assertTrue(restarted.checkForUpdates(force = true) is UpdateCheckResult.Available)
+            assertTrue(restarted.applyUpdate() is RuntimeSwitchResult.Switched)
+            val tpl = File(paths.templates, "2026.12-m3.30").apply { mkdirs() }
+            File(tpl, "dummy").writeText("t")
+            restarted.uninstall()
+            assertFalse("uninstall must delete templates", paths.templates.exists())
+            assertEquals("2026.12-m3.30", restarted.availableUpdate.value?.recipeId)
         }
 
     @Test
@@ -350,6 +501,8 @@ class RuntimeManagerTest {
             )
         val metaBytes =
             AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeMeta.serializer(), meta).toByteArray()
+        runCatching { server.removeContext("/v1/runtime/p1.meta.json") }
+        runCatching { server.removeContext("/v1/runtime/p1.json") }
         server.createContext("/v1/runtime/p1.meta.json") { ex ->
             ex.sendResponseHeaders(200, metaBytes.size.toLong())
             ex.responseBody.use { it.write(metaBytes) }

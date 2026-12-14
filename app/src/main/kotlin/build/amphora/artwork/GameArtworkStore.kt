@@ -594,6 +594,34 @@ internal class GameArtworkStore(
         null
     }
 
+    /** Cancels in-flight work and removes cached + persisted artwork for a deleted game. */
+    suspend fun deleteGame(gameId: String) {
+        inflight.remove(gameId)?.cancel()
+        loads.keys.filter { it.startsWith("$gameId:") }.forEach { loads.remove(it)?.cancel() }
+        transientBackoffUntil.remove(gameId)
+        cardCache.remove(gameId)
+        stageCache.remove(gameId)
+        localProbes.remove(gameId)
+        _revisions.update { it - gameId }
+        withContext(Dispatchers.IO) {
+            runCatching { gameDir(gameId).deleteRecursively() }
+                .onFailure { Log.w(TAG, "could not delete artwork dir for $gameId", it) }
+        }
+    }
+
+    /** Removes persisted `game-artwork/<dir>/` folders whose game is no longer in [liveGameIds]. */
+    suspend fun pruneOrphans(liveGameIds: Set<String>) {
+        val liveDirNames = liveGameIds.mapTo(HashSet(liveGameIds.size)) { gameDir(it).name }
+        withContext(Dispatchers.IO) {
+            val children = rootDir.listFiles() ?: return@withContext
+            for (child in children) {
+                if (!child.isDirectory || child.name in liveDirNames) continue
+                runCatching { child.deleteRecursively() }
+                    .onFailure { Log.w(TAG, "could not prune orphan artwork dir ${child.name}", it) }
+            }
+        }
+    }
+
     private fun invalidate(gameId: String) {
         cardCache.remove(gameId)
         stageCache.remove(gameId)

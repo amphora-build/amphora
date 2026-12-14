@@ -382,6 +382,8 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                             )
                         }
                     }
+                sdk.prefixes.repairUserdata(current.prefixId)
+                sdk.settings.resetGame(current)
                 var appliedSettings = 0
                 for ((key, value) in result.settings) {
                     if (sdk.settings.setGame(current, key, value) == null) appliedSettings++

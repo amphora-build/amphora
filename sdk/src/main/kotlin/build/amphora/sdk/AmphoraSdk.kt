@@ -74,7 +74,10 @@ public class AmphoraSdk private constructor(context: Context) {
             context = app,
             activeRecipe = activeRecipe,
             initialSource = if (initialRecipeResolution.second) RuntimeSource.Channel else RuntimeSource.Bundled,
-            onRecipeChanged = { mono.refresh() },
+            onRecipeChanged = {
+                mono.refresh()
+                prefixes.syncMono()
+            },
         )
 
     /** The settings catalog, the user's global and per-game layers, and resolution (13 §2). */
@@ -177,14 +180,16 @@ public class AmphoraSdk private constructor(context: Context) {
             withContext(io) {
                 probedGpu
                 emptyTrash(paths.trash)
-                val cachedFixes = GameFixSync.loadCached(paths.fixes)
+                val fixesStamp = GameFixSync.bundledStamp(bundledRecipe)
+                val cachedFixes = GameFixSync.loadCached(paths.fixes, bundledStamp = fixesStamp)
                 if (cachedFixes.isNotEmpty()) {
                     settings.updateExtraFixes(cachedFixes)
                 }
             }
             sessions.housekeeping()
             withContext(io) {
-                val outcome = GameFixSync.sync(bundledRecipe.shaderCacheUrl, paths.fixes)
+                val fixesStamp = GameFixSync.bundledStamp(bundledRecipe)
+                val outcome = GameFixSync.sync(bundledRecipe.shaderCacheUrl, paths.fixes, bundledStamp = fixesStamp)
                 if (outcome.fixes != null) settings.updateExtraFixes(outcome.fixes)
             }
             runtime.syncChannelInBackground()

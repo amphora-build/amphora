@@ -207,6 +207,22 @@ public class PrefixStore internal constructor(
     }
 
     /**
+     * Restores missing Wine `C:\users` template directories and symlinks in [id]'s userdata
+     * without overwriting any existing save files (e.g. after restoring a save backup archive).
+     */
+    public suspend fun repairUserdata(id: String) {
+        check(id)
+        lock.withLock {
+            withContext(io) {
+                if (templates.current() == null) return@withContext
+                val userdata = paths.userdata(id)
+                if (!userdata.exists()) userdata.mkdirs()
+                builder.repairUserdata(templates.tree, userdata)
+            }
+        }
+    }
+
+    /**
      * Makes prefix [id] ready for a session with [runtime] and returns its
      * directory: builds the template if this runtime has none yet, (re)builds
      * the prefix unless it is current, and syncs storage drives (`D:` primary
@@ -299,6 +315,7 @@ public class PrefixStore internal constructor(
         val path = link.toPath()
         val linked = Files.isSymbolicLink(path)
         if (target == null) {
+            runCatching { File(prefix, MONO_FILE).delete() }
             if (!linked) return
             Files.delete(path)
             link.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()

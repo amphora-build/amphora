@@ -1,12 +1,17 @@
 package build.amphora.sdk.internal.settings
 
 import build.amphora.sdk.engine.GameFix
+import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.internal.AmphoraJson
+import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.engine.SignedChannelStore
+import build.amphora.sdk.internal.io.readTextOrNull
+import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.internal.session.ShaderCacheSync
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * Syncs Ed25519-signed maintained per-game fixes from `amphora-cache` (`<baseUrl>/v1/fixes/`).
@@ -27,6 +32,7 @@ internal object GameFixSync {
     private const val META_FILE = "v1.meta.json"
     private const val BUNDLE_FILE = "v1.json"
     private const val CHECKED_FILE = "v1.checked"
+    private const val BUNDLED_STAMP_FILE = "v1.bundled-stamp"
     private const val MAX_BUNDLE_BYTES = 1024 * 1024 // 1 MiB
     internal const val SUCCESS_TTL_MS: Long = SignedChannelStore.SUCCESS_TTL_MS
     internal const val ERROR_BACKOFF_MS: Long = SignedChannelStore.ERROR_BACKOFF_MS
@@ -110,14 +116,42 @@ internal object GameFixSync {
             logUpdated = { meta, fixes -> "updated ${fixes.size} per-game fix(es) (${meta.updatedAt})" },
         )
 
+    /** Deterministic fingerprint of the APK's bundled per-game fixes layer (recipe id + seq + fixes digest). */
+    internal fun bundledStamp(recipe: Recipe): String {
+        val bytes =
+            AmphoraJson.encodeToString(ListSerializer(GameFix.serializer()), recipe.fixes)
+                .toByteArray(Charsets.UTF_8)
+        return "${recipe.id}:${recipe.channelSeq}:${SignedChannelStore.sha256Hex(bytes)}"
+    }
+
     /**
      * Loads previously synced fixes from [fixesDir] only if both the stored Ed25519 signature and
-     * raw SHA-256 still verify. Corrupt or tampered files are purged.
+     * raw SHA-256 still verify, and (when [bundledStamp] is supplied) the cached bundle was synced
+     * for the same bundled APK fixes layer so an APK upgrade is never downgraded by a stale cache.
      */
     fun loadCached(
         fixesDir: File,
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
-    ): List<GameFix> = SignedChannelStore.loadCached(fixesDir, channelSpec, trustedPublicKeys).orEmpty()
+        bundledStamp: String? = null,
+    ): List<GameFix> {
+        if (bundledStamp != null) {
+            val stampFile = File(fixesDir, BUNDLED_STAMP_FILE)
+            val metaFile = File(fixesDir, META_FILE)
+            val bodyFile = File(fixesDir, BUNDLE_FILE)
+            if (metaFile.isFile || bodyFile.isFile) {
+                val stored = stampFile.readTextOrNull()?.trim()
+                if (stored != bundledStamp) {
+                    AmphoraLog.i("fixes-sync: bundled fixes changed; purging stale cached OTA fixes")
+                    metaFile.delete()
+                    bodyFile.delete()
+                    File(fixesDir, CHECKED_FILE).delete()
+                    stampFile.delete()
+                    return emptyList()
+                }
+            }
+        }
+        return SignedChannelStore.loadCached(fixesDir, channelSpec, trustedPublicKeys).orEmpty()
+    }
 
     /**
      * Checks `<baseUrl>/v1/fixes/v1.meta.json` and, if newer and verified, downloads and persists
@@ -128,8 +162,15 @@ internal object GameFixSync {
         fixesDir: File,
         nowMs: Long = System.currentTimeMillis(),
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
+        bundledStamp: String? = null,
     ): SyncOutcome {
         val (status, fixes) = SignedChannelStore.sync(baseUrl, fixesDir, channelSpec, nowMs, trustedPublicKeys)
+        if (bundledStamp != null && (status == "updated" || status == "up_to_date")) {
+            runCatching {
+                fixesDir.mkdirs()
+                writeTextAtomically(File(fixesDir, BUNDLED_STAMP_FILE), bundledStamp)
+            }
+        }
         return SyncOutcome(status, fixes)
     }
 }

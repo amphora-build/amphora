@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import build.amphora.artwork.GameArtworkStore
 import build.amphora.discovery.DiscoveryCoordinator
+import build.amphora.game.GameBackup
 import build.amphora.plugin.ControllerSupport
 import build.amphora.plugin.InstallState
 import build.amphora.plugin.PluginContract
@@ -240,6 +241,23 @@ class AppGraph(val app: Application) {
                 }
             }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        scope.launch {
+            withContext(Dispatchers.IO) { GameBackup.sweepStaging(File(sdk.dataDir, "userdata")) }
+            var previousIds: Set<String>? = null
+            sdk.library.games.collect { list ->
+                if (list == null) return@collect
+                val liveIds = list.mapTo(HashSet(list.size)) { it.id }
+                val prev = previousIds
+                previousIds = liveIds
+                if (prev == null) {
+                    artworkStore.pruneOrphans(liveIds)
+                } else {
+                    for (removed in prev - liveIds) {
+                        artworkStore.deleteGame(removed)
+                    }
+                }
+            }
+        }
         scope.launch { announceEndedInstalls() }
         scope.launch {
             refreshPlugins(reconnectAll = true)

@@ -249,4 +249,39 @@ class GameBackupTest {
         assertEquals("untouched", File(userdata, "keep.sav").readText())
         assertFalse(File(userdata, "new.sav").exists())
     }
+
+    @Test
+    fun exportSkipsCloudConflictDirAndSweepRemovesStaleStagingEntries() {
+        val userdataRoot = temp.newFolder("userdata-root")
+        val userdata = File(userdataRoot, "p1").apply { mkdirs() }
+        File(userdata, "save.dat").writeText("good")
+        val conflictDir = File(userdata, ".amphora-cloud-conflict").apply { mkdirs() }
+        File(conflictDir, "conflict.dat").writeText("skip-me")
+
+        val game =
+            Game(
+                id = "g1",
+                title = "Sample",
+                exePath = "/games/sample.exe",
+                exeSha256 = "00".repeat(32),
+                exeSize = 1L,
+                arch = build.amphora.sdk.library.PeArch.X64,
+                addedAt = 0L,
+            )
+        val out = ByteArrayOutputStream()
+        val exported = GameBackup.exportToZip(game, userdata, emptyMap(), out)
+        assertEquals(1, exported.files)
+
+        val staleRestore = File(userdataRoot, ".p1.restore-123").apply {
+            mkdirs()
+            File(this, "partial").writeText("x")
+        }
+        val stalePrev = File(userdataRoot, ".p1.prev-123").apply { mkdirs() }
+        val staleArchive = File(userdataRoot, ".p1.archive-123.zip").apply { writeText("z") }
+        GameBackup.sweepStaging(userdataRoot)
+        assertFalse(staleRestore.exists())
+        assertFalse(stalePrev.exists())
+        assertFalse(staleArchive.exists())
+        assertTrue(File(userdata, "save.dat").isFile)
+    }
 }

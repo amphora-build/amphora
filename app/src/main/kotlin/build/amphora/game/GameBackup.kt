@@ -294,6 +294,20 @@ object GameBackup {
         if (hadTarget) removeTree(previous)
     }
 
+    /** Deletes leftover staging/temp directories or archives left behind by interrupted restores. */
+    fun sweepStaging(userdataRoot: File) {
+        val children = userdataRoot.listFiles() ?: return
+        for (child in children) {
+            val name = child.name
+            if (!name.startsWith(".")) continue
+            val isStale =
+                name.contains(".restore-") ||
+                    name.contains(".prev-") ||
+                    (name.contains(".archive-") && name.endsWith(".zip"))
+            if (isStale) runCatching { removeTree(child) }
+        }
+    }
+
     // Wine user directories may contain links out of the backup scope.
     private fun removeTree(file: File) {
         if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory) {
@@ -308,6 +322,7 @@ object GameBackup {
             val childPath = child.toPath()
             if (Files.isSymbolicLink(childPath)) continue
             if (child.isDirectory) {
+                if (child.name == ".amphora-cloud-conflict" || child.name.startsWith(".amphora-")) continue
                 collectRegularFiles(child, rootPath, out)
             } else if (child.isFile) {
                 val rel = rootPath.relativize(childPath).toString().replace(File.separatorChar, '/')

@@ -41,6 +41,7 @@ internal object ShaderCacheSync {
     private const val CLOUD_CHECKED = "cloud.checked"
     private const val CLOUD_KEY_ID = "cloud.keyid"
     private const val CLOUD_UPDATED_AT = "cloud.updated_at"
+    private const val CLOUD_SCOPE = "cloud.scope"
     private const val UPLOADED_LOG = "record.uploaded"
     private const val CIRCUIT_FILE = "shader_cloud_circuit.txt"
 
@@ -270,10 +271,23 @@ internal object ShaderCacheSync {
         val checkedFile = File(poolDir, CLOUD_CHECKED)
         val keyIdFile = File(poolDir, CLOUD_KEY_ID)
         val updatedAtFile = File(poolDir, CLOUD_UPDATED_AT)
+        val scopeFile = File(poolDir, CLOUD_SCOPE)
         val cancelled = { isCancelled() || Thread.currentThread().isInterrupted }
 
         val isWrapper = VulkanDriverRouter.isWrapperHal(sessionEnv["WINE_ANDROID_VULKAN_HAL"])
         val bucket = shaderBucket(runtime.manifest, isWrapper)
+        val scope = "$bucket:$gameKey"
+        val storedScope = readTrimmed(scopeFile)
+        if (storedScope != null && storedScope != scope) {
+            AmphoraLog.i("shader-cache-sync: scope changed ($storedScope -> $scope); purging stale pool & records")
+            listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_KEY_ID, CLOUD_UPDATED_AT, CLOUD_SCOPE).forEach {
+                runCatching { File(poolDir, it).delete() }
+            }
+            val recordDir = FossilizeReplayer.recordDir(cacheDir)
+            recordDir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".foz") || f.name == UPLOADED_LOG)) runCatching { f.delete() }
+            }
+        }
         val lastChecked = readLong(checkedFile)
         if (lastChecked != null) {
             val ttl =
@@ -295,6 +309,7 @@ internal object ShaderCacheSync {
             val elapsed = { System.currentTimeMillis() - t0 }
             if (code == 404) {
                 resetCircuit(circuitFile)
+                writeTextQuietly(scopeFile, scope)
                 writeTextQuietly(checkedFile, nowMs.toString())
                 AmphoraLog.i("shader-cache-sync: $bucket/${gameKey.take(12)} status=miss ${elapsed()}ms")
                 return@runCatching SyncOutcome("miss", bucket = bucket, durationMs = elapsed())
@@ -332,6 +347,7 @@ internal object ShaderCacheSync {
                 if (remoteUpdatedAt != null && readTrimmed(updatedAtFile) == null) {
                     writeTextQuietly(updatedAtFile, meta.updatedAt)
                 }
+                writeTextQuietly(scopeFile, scope)
                 writeTextQuietly(checkedFile, nowMs.toString())
                 pruneSupersededRecords(
                     cacheDir,
@@ -394,6 +410,7 @@ internal object ShaderCacheSync {
             writeTextQuietly(shaFile, expectedSha)
             writeTextQuietly(keyIdFile, meta.keyId.orEmpty())
             if (remoteUpdatedAt != null) writeTextQuietly(updatedAtFile, meta.updatedAt)
+            writeTextQuietly(scopeFile, scope)
             writeTextQuietly(checkedFile, nowMs.toString())
             pruneSupersededRecords(cacheDir, expectedSha, remoteUpdatedAt)
             val ms = elapsed()
@@ -429,7 +446,7 @@ internal object ShaderCacheSync {
         val cloudFile = File(poolDir, CLOUD_FOZ)
         if (!cloudFile.exists() || readTrimmed(File(poolDir, CLOUD_KEY_ID)) in trustedPublicKeys) return
         AmphoraLog.w("shader-cache-sync: removing unverified ${cloudFile.path}")
-        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_KEY_ID, CLOUD_UPDATED_AT).forEach {
+        listOf(CLOUD_FOZ, CLOUD_SHA, CLOUD_CHECKED, CLOUD_KEY_ID, CLOUD_UPDATED_AT, CLOUD_SCOPE).forEach {
             runCatching { File(poolDir, it).delete() }
         }
     }

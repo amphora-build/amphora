@@ -274,11 +274,60 @@ class RuntimeChannelSyncTest {
 
             // Re-commit and tamper active file -> fails verification and falls back to bundled
             RuntimeChannelSync.commitCachedAsActive(dir, trustedPublicKeys = trustedKeys)
-            File(dir, "p1.active.json").appendText(" ")
+            assertFalse(
+                "single-file atomic active envelope must not leave legacy p1.active.meta.json",
+                File(dir, "p1.active.meta.json").exists(),
+            )
+            val activeFile = File(dir, "p1.active.json")
+            activeFile.writeText(activeFile.readText().replace("amphora-wine-test", "amphora-wine-evil"))
             val (fallback, afterTamper) =
                 RuntimeChannelSync.resolveStartupRecipe(bundledOld, dir, trustedPublicKeys = trustedKeys)
             assertFalse(afterTamper)
             assertEquals(bundledOld, fallback)
+        }
+    }
+
+    @Test
+    fun `retries once on transient 409 body race with sha cache-buster query`() {
+        val manifest = sampleManifest(id = "2026.12-m3.31", channelSeq = 31)
+        val bytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeManifest.serializer(), manifest).toByteArray()
+        val metaBytes =
+            AmphoraJson.encodeToString(RuntimeChannelSync.RemoteRuntimeMeta.serializer(), signedMeta(manifest, bytes))
+                .toByteArray()
+        val bodyHits = AtomicInteger(0)
+        val queries = mutableListOf<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/runtime/p1.meta.json") { ex ->
+            ex.sendResponseHeaders(200, metaBytes.size.toLong())
+            ex.responseBody.use { it.write(metaBytes) }
+        }
+        server.createContext("/v1/runtime/p1.json") { ex ->
+            queries += ex.requestURI.rawQuery
+            if (bodyHits.getAndIncrement() == 0) {
+                ex.sendResponseHeaders(409, -1)
+                ex.close()
+            } else {
+                ex.sendResponseHeaders(200, bytes.size.toLong())
+                ex.responseBody.use { it.write(bytes) }
+            }
+        }
+        server.start()
+        try {
+            val dir = File(tmp.root, "retry-409")
+            val out =
+                RuntimeChannelSync.sync(
+                    "http://127.0.0.1:${server.address.port}",
+                    dir,
+                    nowMs = 1_000L,
+                    trustedPublicKeys = trustedKeys,
+                )
+            assertEquals("updated", out.status)
+            assertEquals(manifest, out.manifest)
+            assertEquals(2, bodyHits.get())
+            assertTrue("expected sha= query param", queries.all { it?.startsWith("sha=") == true })
+        } finally {
+            server.stop(0)
         }
     }
 

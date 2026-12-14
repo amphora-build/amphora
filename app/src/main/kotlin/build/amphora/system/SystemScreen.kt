@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -254,6 +255,9 @@ fun SystemScreen(
             )
         Danger.UpdateRuntime -> {
             val update = availableUpdate
+            LaunchedEffect(update) {
+                if (update == null) confirm = null
+            }
             if (update != null) {
                 ConfirmDialog(
                     title = stringResource(R.string.system_runtime_update_confirm_title, update.recipeId),
@@ -266,8 +270,6 @@ fun SystemScreen(
                     onConfirm = model::applyRuntimeUpdate,
                     onDismiss = { confirm = null },
                 )
-            } else {
-                confirm = null
             }
         }
         Danger.RollbackRuntime ->

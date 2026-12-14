@@ -245,6 +245,31 @@ class GameFixSyncTest {
         assertEquals(ValueSource.Game, repo.resolve(game).items.first { it.spec.id == "fex.tso" }.source)
     }
 
+    @Test
+    fun `invalidates stale cached OTA fixes when APK bundled fixes change`() {
+        val fix = GameFix(FixMatch(steamAppId = 250900), mapOf("fex.tso" to "off"), "ota", "Y700")
+        val bundle = GameFixSync.RemoteFixBundle(format = 1, updatedAt = "2026-12-13T10:00:00Z", fixes = listOf(fix))
+        val bundleBytes =
+            AmphoraJson.encodeToString(GameFixSync.RemoteFixBundle.serializer(), bundle).toByteArray()
+        val meta = signedMeta(bundleBytes, "2026-12-13T10:00:00Z")
+        val metaBytes = AmphoraJson.encodeToString(GameFixSync.RemoteFixMeta.serializer(), meta).toByteArray()
+        withServer(metaHandler = { 200 to metaBytes }, bundleHandler = { 200 to bundleBytes }) { baseUrl ->
+            val dir = File(tmp.root, "bundled-stamp")
+            val oldStamp = "2026.12-m3.29:29:oldhash"
+            val newStamp = "2026.12-m3.30:30:newhash"
+            assertEquals(
+                "updated",
+                GameFixSync.sync(baseUrl, dir, nowMs = 1_000L, trustedPublicKeys = trustedKeys, bundledStamp = oldStamp)
+                    .status,
+            )
+            assertEquals(1, GameFixSync.loadCached(dir, trustedKeys, bundledStamp = oldStamp).size)
+            // After an APK upgrade changes bundled fixes, stale cache is purged instead of downgrading APK fixes.
+            assertTrue(GameFixSync.loadCached(dir, trustedKeys, bundledStamp = newStamp).isEmpty())
+            assertTrue(!File(dir, "v1.json").exists())
+            assertTrue(!File(dir, "v1.checked").exists())
+        }
+    }
+
     private fun withServer(
         metaHandler: () -> Pair<Int, ByteArray>,
         bundleHandler: () -> Pair<Int, ByteArray>,

@@ -6,7 +6,6 @@ import build.amphora.sdk.engine.Recipe
 import build.amphora.sdk.engine.RuntimeArtifact
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
-import build.amphora.sdk.internal.io.writeAtomically
 import build.amphora.sdk.internal.io.writeTextAtomically
 import build.amphora.sdk.internal.session.ShaderCacheSync
 import java.io.File
@@ -175,35 +174,82 @@ internal object RuntimeChannelSync {
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
     ): RemoteRuntimeManifest? = SignedChannelStore.loadCached(channelDir, channelSpec(protocol), trustedPublicKeys)
 
+    @Serializable
+    private data class ActiveEnvelope(val format: Int = 1, val metaJson: String, val bodyJson: String)
+
     /**
-     * Loads the user-accepted active channel override (`p<protocol>.active.{json,meta.json}`),
+     * Loads the user-accepted active channel override (`p<protocol>.active.json` single-file
+     * atomic envelope, with backward-compatible fallback to legacy two-file `p<protocol>.active.{meta.json,json}`),
      * re-verifying its Ed25519 signature and SHA-256 digest on every read.
      */
     fun loadActive(
         channelDir: File,
         protocol: Int = PROTOCOL_VERSION,
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
-    ): RemoteRuntimeManifest? =
-        SignedChannelStore.loadCached(channelDir, channelSpec(protocol, active = true), trustedPublicKeys)
+    ): RemoteRuntimeManifest? {
+        val activeSpec = channelSpec(protocol, active = true)
+        val activeFile = File(channelDir, activeSpec.bodyFileName)
+        val legacyMetaFile = File(channelDir, activeSpec.metaFileName)
+        if (!activeFile.isFile) return null
+        if (legacyMetaFile.isFile) {
+            return SignedChannelStore.loadCached(channelDir, activeSpec, trustedPublicKeys)
+        }
+        return runCatching {
+            val raw = activeFile.readText()
+            val envelope = AmphoraJson.decodeFromString(ActiveEnvelope.serializer(), raw)
+            val meta = AmphoraJson.decodeFromString(RemoteRuntimeMeta.serializer(), envelope.metaJson)
+            val reject = verifyMeta(meta, protocol, trustedPublicKeys)
+            if (reject != null) {
+                AmphoraLog.w("runtime-channel-active: purging active envelope ($reject)")
+                clearActive(channelDir, protocol)
+                return null
+            }
+            val bodyBytes = envelope.bodyJson.toByteArray(Charsets.UTF_8)
+            if (bodyBytes.size.toLong() != meta.size ||
+                SignedChannelStore.sha256Hex(bodyBytes) != meta.sha256.lowercase()
+            ) {
+                AmphoraLog.w("runtime-channel-active: purging active envelope (digest_mismatch)")
+                clearActive(channelDir, protocol)
+                return null
+            }
+            val manifest = AmphoraJson.decodeFromString(RemoteRuntimeManifest.serializer(), envelope.bodyJson)
+            val invalid = validateManifest(manifest, protocol)
+            if (invalid != null) {
+                AmphoraLog.w("runtime-channel-active: purging active envelope ($invalid)")
+                clearActive(channelDir, protocol)
+                return null
+            }
+            manifest
+        }.getOrElse { err ->
+            AmphoraLog.w("runtime-channel-active: failed to load active envelope; purging", err)
+            clearActive(channelDir, protocol)
+            null
+        }
+    }
 
     /**
-     * Re-verifies the cached synced manifest in [channelDir] and atomically promotes it to the
-     * active override (`body` first, `meta` second). Returns the promoted manifest or null if the
-     * cached manifest is missing or fails verification.
+     * Re-verifies the cached synced manifest in [channelDir] and promotes it to the active
+     * override via a single atomic file rename (`p<protocol>.active.json` holding both verified
+     * `metaJson` and `bodyJson`), eliminating two-file tear states on mid-commit crash.
      */
     fun commitCachedAsActive(
         channelDir: File,
         protocol: Int = PROTOCOL_VERSION,
         trustedPublicKeys: Map<String, ByteArray> = ShaderCacheSync.TRUSTED_PUBLIC_KEYS,
     ): RemoteRuntimeManifest? {
-        val manifest = loadCached(channelDir, protocol, trustedPublicKeys) ?: return null
+        loadCached(channelDir, protocol, trustedPublicKeys) ?: return null
         val cachedSpec = channelSpec(protocol, active = false)
         val activeSpec = channelSpec(protocol, active = true)
-        val bodyBytes = File(channelDir, cachedSpec.bodyFileName).readBytes()
+        val bodyText = File(channelDir, cachedSpec.bodyFileName).readText()
         val metaText = File(channelDir, cachedSpec.metaFileName).readText()
+        val envelope =
+            AmphoraJson.encodeToString(
+                ActiveEnvelope.serializer(),
+                ActiveEnvelope(metaJson = metaText, bodyJson = bodyText),
+            )
         channelDir.mkdirs()
-        writeAtomically(File(channelDir, activeSpec.bodyFileName), bodyBytes)
-        writeTextAtomically(File(channelDir, activeSpec.metaFileName), metaText)
+        writeTextAtomically(File(channelDir, activeSpec.bodyFileName), envelope)
+        runCatching { File(channelDir, activeSpec.metaFileName).delete() }
         return loadActive(channelDir, protocol, trustedPublicKeys)
     }
 

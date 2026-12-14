@@ -535,6 +535,11 @@ internal class PrefixBuilder(
         )
     }
 
+    /** Restores missing `C:\users` template directories/symlinks into [userdata] without overwriting saves. */
+    fun repairUserdata(template: File, userdata: File) {
+        mergeTree(File(template, USERS).toPath(), userdata.toPath())
+    }
+
     /** Copies what [from] has and [into] lacks; nothing in [into] is overwritten. */
     private fun mergeTree(from: Path, into: Path) {
         if (!Files.isDirectory(from, LinkOption.NOFOLLOW_LINKS)) {

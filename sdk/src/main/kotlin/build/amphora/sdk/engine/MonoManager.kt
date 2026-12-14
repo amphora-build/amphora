@@ -101,7 +101,8 @@ public class MonoManager internal constructor(
     private val initialArtifact: AddonArtifact? = artifact
 
     /** What the active recipe pins; null when it offers no Wine Mono. */
-    public val artifact: AddonArtifact? get() = artifactProvider?.invoke() ?: initialArtifact
+    public val artifact: AddonArtifact?
+        get() = if (artifactProvider != null) artifactProvider.invoke() else initialArtifact
 
     private val _state =
         MutableStateFlow<AddonState>(if (artifact == null) AddonState.Unavailable else AddonState.Checking)
@@ -147,7 +148,6 @@ public class MonoManager internal constructor(
 
     /** Deletes Wine Mono and any partial download, and unlinks it from every prefix. */
     public suspend fun remove() {
-        val artifact = artifact ?: return
         lock.withLock {
             check(!sessionBusy()) {
                 context.sdkString(
@@ -155,14 +155,18 @@ public class MonoManager internal constructor(
                     "Cannot remove Wine Mono while a session is running",
                 )
             }
+            val current = artifact
             withContext(io) {
                 moveToTrashAndDelete(paths.monoAddons, paths.trash)
-                runCatching { deleteTree(paths.addonDownloads) }
+                runCatching { deleteTree(monoDownloadDir()) }
+                // Clean legacy root-level Mono partials left by older builds without touching other addons.
+                paths.addonDownloads.listFiles()?.filter { it.isFile && it.name.startsWith("wine-mono-") }
+                    ?.forEach { it.delete() }
             }
-            _state.value = AddonState.NotInstalled(artifact)
+            _state.value = current?.let { AddonState.NotInstalled(it) } ?: AddonState.Unavailable
             onChanged()
+            AmphoraLog.i("wine-mono ${current?.version ?: "(unpinned)"} removed")
         }
-        AmphoraLog.i("wine-mono ${artifact.version} removed")
     }
 
     /** The installed Wine Mono (what `C:\windows\mono\mono-2.0` links to), or null. Reads the disk. */
@@ -190,8 +194,15 @@ public class MonoManager internal constructor(
 
     private fun done(artifact: AddonArtifact) = AddonResult.Installed(artifact.version, artifact.bytes)
 
+    private fun monoDownloadDir(): File = File(paths.addonDownloads, "mono")
+
+    private fun pruneEmptyDownloadDir() {
+        val dir = monoDownloadDir()
+        if (dir.isDirectory && dir.list()?.isEmpty() == true) dir.delete()
+    }
+
     private fun partial(artifact: AddonArtifact): File =
-        File(paths.addonDownloads, artifact.url.substringAfterLast('/') + ".part")
+        File(monoDownloadDir(), artifact.url.substringAfterLast('/') + ".part")
 
     private suspend fun runInstall(artifact: AddonArtifact): AddonResult {
         val part = partial(artifact)
@@ -219,6 +230,7 @@ public class MonoManager internal constructor(
             val actual = sha256(part)
             if (!actual.equals(artifact.sha256, ignoreCase = true)) {
                 part.delete()
+                pruneEmptyDownloadDir()
                 return AddonResult.Failed(RuntimeError.Integrity(artifact.sha256, actual))
             }
 
@@ -245,6 +257,7 @@ public class MonoManager internal constructor(
             // Read-only like the runtime: prefixes link into it. After the move, as in RuntimeInstaller.
             target.walkBottomUp().filter { it.isDirectory }.forEach { it.setWritable(false, false) }
             part.delete()
+            pruneEmptyDownloadDir()
             AmphoraLog.i("wine-mono ${artifact.version} installed into $target")
             done(artifact)
         } catch (e: CancellationException) {
@@ -270,6 +283,7 @@ public class MonoManager internal constructor(
         is RuntimeMismatchException, is TarFormatException -> {
             // The checksum matched, so the archive is the pinned one; nothing a retry of it could fix.
             part.delete()
+            pruneEmptyDownloadDir()
             RuntimeError.Corrupt(
                 e.message ?: context.sdkString(
                     R.string.amphora_err_mono_archive,
@@ -291,7 +305,9 @@ public class MonoManager internal constructor(
             runCatching { deleteTree(dir) }.onFailure { AmphoraLog.w("cannot remove $dir", it) }
         }
         val keep = partial(artifact).name
-        paths.addonDownloads.listFiles()?.filter { it.name != keep }?.forEach { it.delete() }
+        monoDownloadDir().listFiles()?.filter { it.name != keep }?.forEach { it.delete() }
+        paths.addonDownloads.listFiles()?.filter { it.isFile && it.name.startsWith("wine-mono-") }
+            ?.forEach { it.delete() }
     }
 
     internal companion object {

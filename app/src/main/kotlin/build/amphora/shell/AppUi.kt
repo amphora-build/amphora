@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -756,7 +757,9 @@ private fun ReturnToGameBar() {
     val session by graph.sdk.sessions.state.collectAsStateWithLifecycle()
     val live = (session as? SessionState.Live)?.session
     // Keeps the title while the bar animates out after the session ended.
-    val shown = remember { mutableStateOf(live) }.apply { if (live != null) value = live }.value
+    var lastLive by remember { mutableStateOf(live) }
+    SideEffect { if (live != null) lastLive = live }
+    val shown = live ?: lastLive
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.medium
     AnimatedVisibility(
