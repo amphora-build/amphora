@@ -86,6 +86,8 @@ internal object WineDriver {
 
     @Volatile private var vramStatsProbe: Boolean? = null
 
+    @Volatile private var renderApiProbe: Boolean? = null
+
     @Volatile private var vkeyEventsProbe: Boolean? = null
 
     private val emptyTimestamps = LongArray(0)
@@ -167,6 +169,8 @@ internal object WineDriver {
     private external fun wine_clipboard_changed(text: String?)
 
     private external fun wine_get_vram_stats(outBytes: LongArray): Boolean
+
+    private external fun wine_get_render_api(outApiLayerVersion: IntArray): Boolean
 
     private external fun wine_vkey_event(hwnd: Int, vkey: Int, down: Boolean): Boolean
 
@@ -269,6 +273,23 @@ internal object WineDriver {
             currentMiB = buf[0].coerceAtLeast(0L) / (1024L * 1024L),
             peakMiB = buf[1].coerceAtLeast(0L) / (1024L * 1024L),
         )
+    }
+
+    /**
+     * What drew the frame presented last (API and translation layer, see [RenderInfo]), or null
+     * when nothing has presented yet or the loaded `wineandroid.so` predates the query.
+     */
+    internal fun renderInfo(): RenderInfo? {
+        if (!loaded || renderApiProbe == false) return null
+        val buf = IntArray(3)
+        val known =
+            try {
+                wine_get_render_api(buf).also { renderApiProbe = true }
+            } catch (_: UnsatisfiedLinkError) {
+                renderApiProbe = false
+                return null
+            }
+        return if (known) RenderInfo.of(buf[0], buf[1], buf[2]) else null
     }
 
     /** True when the loaded `wineandroid.so` exposes direct Windows `VK_*` key injection. */

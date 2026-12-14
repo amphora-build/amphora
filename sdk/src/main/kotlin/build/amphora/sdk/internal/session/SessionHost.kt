@@ -481,6 +481,7 @@ internal object SessionHost : WindowTree.Events {
                 log = log::line,
                 timeline = timeline,
                 readVramMiB = WineDriver::vramStatsMiB,
+                readRenderInfo = WineDriver::renderInfo,
             )
         diagnostics = diag
         diagnosticsJob?.cancel()
@@ -1543,7 +1544,7 @@ internal object SessionHost : WindowTree.Events {
         if (exiting || sessionLock?.isHeld != true) return null
         val spec = spec ?: return null
         val records = records ?: return null
-        diagnostics?.refreshVram()
+        diagnostics?.refreshGpu()
         val record =
             SessionRecord(
                 spec,

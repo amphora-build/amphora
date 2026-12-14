@@ -6,6 +6,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
+import build.amphora.sdk.internal.driver.RenderInfo
 import build.amphora.sdk.internal.driver.WineDriver
 import java.io.File
 import java.io.IOException
@@ -211,6 +212,7 @@ internal class SessionDiagnostics(
     private val selfPid: Int = safeMyPid(),
     private val clkTck: Long = safeClkTck(),
     private val readVramMiB: () -> WineDriver.VramStatsMiB? = { null },
+    private val readRenderInfo: () -> RenderInfo? = { null },
 ) {
     private var lastLoggedPrimePercent: Int = -1
     private var lowestCap: CpuCapSnapshot? = null
@@ -228,6 +230,7 @@ internal class SessionDiagnostics(
     private var hasPssSample: Boolean = false
     private var peakWineSwapPssMiB: Long = 0L
     private var peakGpuVramMiB: Long = 0L
+    private var lastRender: RenderInfo? = null
     private var peakReadBytes: Long = 0L
     private var peakWriteBytes: Long = 0L
     private var lastPrimaryName: String? = null
@@ -250,15 +253,18 @@ internal class SessionDiagnostics(
     /** Immutable end-of-session summary lines mirrored into [SessionRecord.diagnostics]. */
     fun summaryLines(): List<String> = cachedSummary
 
-    /** Fast JNI-only VRAM peak refresh (safe to invoke before writing a session record). */
+    /** Fast JNI-only VRAM peak and render API refresh (safe to invoke before writing a session record). */
     @Synchronized
-    fun refreshVram() {
-        val vram = readVramMiB() ?: return
-        val nextPeak = maxOf(peakGpuVramMiB, vram.currentMiB, vram.peakMiB)
-        if (nextPeak != peakGpuVramMiB) {
-            peakGpuVramMiB = nextPeak
-            rebuildSummary()
+    fun refreshGpu() {
+        var changed = sampleRender()
+        readVramMiB()?.let { vram ->
+            val nextPeak = maxOf(peakGpuVramMiB, vram.currentMiB, vram.peakMiB)
+            if (nextPeak != peakGpuVramMiB) {
+                peakGpuVramMiB = nextPeak
+                changed = true
+            }
         }
+        if (changed) rebuildSummary()
     }
 
     /** Initial baseline sample when `:wine` starts (call on IO dispatcher). */
@@ -340,12 +346,24 @@ internal class SessionDiagnostics(
         readVramMiB()?.let { vram ->
             peakGpuVramMiB = maxOf(peakGpuVramMiB, vram.currentMiB, vram.peakMiB)
         }
+        sampleRender()
         rebuildSummary()
+    }
+
+    /** Logs the graphics API and translation layer of the swapchain that presented last, when it changes. */
+    private fun sampleRender(): Boolean {
+        val render = readRenderInfo() ?: return false
+        if (render == lastRender) return false
+        lastRender = render
+        log(render.toLogLine())
+        return true
     }
 
     /** Logs [BootTimeline] once running (and updates once if the first 3D frame arrives later). */
     @Synchronized
     fun onBootMilestone(thermalStatus: Int, hasFirst3d: Boolean) {
+        // The first 3D frame names what drew it; later changes come with the periodic samples.
+        if (hasFirst3d) sampleRender()
         if (!bootTimelineLogged) {
             bootTimelineLogged = true
             bootTimelineLoggedWith3d = hasFirst3d
@@ -410,6 +428,7 @@ internal class SessionDiagnostics(
         if (!bootTimelineLogged) {
             lines += timeline.toLogLine()
         }
+        lastRender?.let { lines += it.toLogLine() }
         // Only assert oemCapped=true when observed on a steady mid-session sample (or when no
         // periodic sample ran yet but the initial cap was already cool and severely capped).
         val sustainedOem =

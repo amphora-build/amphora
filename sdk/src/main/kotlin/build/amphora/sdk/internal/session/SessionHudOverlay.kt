@@ -63,9 +63,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import build.amphora.sdk.R
+import build.amphora.sdk.internal.driver.RenderInfo
 import build.amphora.sdk.internal.driver.WineDriver
 import build.amphora.sdk.internal.window.PresentMetrics
 import build.amphora.sdk.internal.window.ScaleMode
@@ -146,6 +148,7 @@ private data class HudSample(
     val battery: BatteryTelemetry = BatteryTelemetry(),
     val rssMiB: Long? = null,
     val vramMiB: Long? = null,
+    val render: RenderInfo? = null,
     val clock: String = "",
 )
 
@@ -159,6 +162,7 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
     val context = LocalContext.current
     val detail = ui.hud == HudMode.Detail
     val needBattery = ui.hud != HudMode.Mini
+    val needRender = ui.hud != HudMode.Mini
     val pollMs = if (detail) HUD_DETAIL_POLL_MS else HUD_BAR_POLL_MS
     val history = remember { mutableStateListOf<Float>() }
     val sample by produceState(HudSample(), ui.hud) {
@@ -167,6 +171,7 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
         var cachedBattery = BatteryTelemetry()
         var cachedRss: Long? = null
         var cachedVram: Long? = null
+        var cachedRender: RenderInfo? = null
         while (isActive) {
             val metrics = presentMetrics()
             if (metrics.active && metrics.fps >= 0.5f) {
@@ -191,6 +196,8 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
                     } else {
                         null
                     }
+                // A swapchain made later (a launcher handing over to the game) takes over the label.
+                cachedRender = if (needRender) WineDriver.renderInfo() else null
             }
             val clock = if (detail) DateFormat.getTimeFormat(context).format(Date()) else ""
             value = HudSample(
@@ -199,6 +206,7 @@ internal fun PerformanceHudFloat(ui: SessionUi, presentMetrics: () -> PresentMet
                 battery = cachedBattery,
                 rssMiB = cachedRss,
                 vramMiB = cachedVram,
+                render = cachedRender,
                 clock = clock,
             )
             delay(pollMs)
@@ -284,6 +292,7 @@ private fun BarHudPill(sample: HudSample, thermalStatus: Int, opacity: HudOpacit
     val hasFps = sample.metrics.active && sample.metrics.fps >= 0.5f
     val shadow = hudTextShadow(opacity)
     val segments = buildList {
+        sample.render?.label(withVersion = false)?.let { add(it to colors.textMuted) }
         thermalAlertBadge(thermalStatus, colors)?.let(::add)
         sample.battery.tempC?.let { temp ->
             add(String.format(Locale.US, "%.0f°C", temp) to tempColor(temp))
@@ -374,8 +383,9 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
             add("$pct%" to batteryColor(pct, sample.battery.onAc))
         }
     }
+    val renderLabel = sample.render?.label(withVersion = true)
     val hasMetaRow = sample.rssMiB != null || sample.vramMiB != null || sample.clock.isNotEmpty()
-    if (!showFpsSection && deviceParts.isEmpty() && !hasMetaRow) return
+    if (!showFpsSection && deviceParts.isEmpty() && !hasMetaRow && renderLabel == null) return
 
     Column(
         modifier = modifier
@@ -437,6 +447,15 @@ private fun GraphHudCard(sample: HudSample, thermalStatus: Int, opacity: HudOpac
                 modifier = Modifier.fillMaxWidth().height(44.dp),
             )
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline.scaleAlpha(opacity.borderAlpha)))
+        }
+        if (renderLabel != null) {
+            Text(
+                text = renderLabel,
+                style = Amphora.type.monoSmall.copy(fontSize = 10.sp, shadow = shadow),
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (deviceParts.isNotEmpty()) {
             Row(

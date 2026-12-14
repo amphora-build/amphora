@@ -1,6 +1,7 @@
 package build.amphora.sdk.internal.session
 
 import android.os.PowerManager
+import build.amphora.sdk.internal.driver.RenderInfo
 import build.amphora.sdk.internal.driver.WineDriver
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -223,6 +224,7 @@ class SessionDiagnosticsTest {
                 selfPid = 10,
                 clkTck = 100L,
                 readVramMiB = { WineDriver.VramStatsMiB(currentMiB = 1024L, peakMiB = 4280L) },
+                readRenderInfo = { RenderInfo(RenderInfo.Api.D3D11, RenderInfo.Layer.Dxvk, DXVK_3_2_0) },
             )
 
         diag.sampleStart(PowerManager.THERMAL_STATUS_NONE)
@@ -252,6 +254,9 @@ class SessionDiagnosticsTest {
             },
         )
         assertTrue(summary.any { it.startsWith("hot-threads: Game.exe(pid=301,thr=12)") })
+        // Logged once when first seen, not on every sample; kept in the summary.
+        assertEquals(1, logged.count { it == "render: api=DX11 layer=DXVK version=3.2.0" })
+        assertTrue("render: api=DX11 layer=DXVK version=3.2.0" in summary)
         // boot-timeline already logged live, so summary should not duplicate it.
         assertFalse(summary.any { it.startsWith("boot-timeline:") })
     }
@@ -313,5 +318,10 @@ class SessionDiagnosticsTest {
         val dir = File(proc, "$pid/task/$tid").apply { mkdirs() }
         // Fields after "(comm) ": state + 10 fields (indices 0..10), then utime (11), stime (12).
         File(dir, "stat").writeText("$tid ($comm) S 1 1 1 0 -1 0 0 0 0 0 $utime $stime 0 0 20 0\n")
+    }
+
+    private companion object {
+        /** `VK_MAKE_API_VERSION(0, 3, 2, 0)`, what the pinned DXVK reports. */
+        const val DXVK_3_2_0 = (3 shl 22) or (2 shl 12)
     }
 }

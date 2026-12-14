@@ -173,6 +173,7 @@ class WineDriverKeepRulesTest {
             NativeEntry("wine_pointer_event", "(IIII)Z", ints(4), BOOLEAN),
             NativeEntry("wine_clipboard_changed", "(Ljava/lang/String;)V", listOf(STRING), VOID),
             NativeEntry("wine_get_vram_stats", "([J)Z", listOf(LONG_ARRAY), BOOLEAN),
+            NativeEntry("wine_get_render_api", "([I)Z", listOf(INT_ARRAY), BOOLEAN),
             NativeEntry("wine_vkey_event", "(IIZ)Z", listOf(INT, INT, BOOLEAN), BOOLEAN),
         )
 

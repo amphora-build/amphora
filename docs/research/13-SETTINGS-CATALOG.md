@@ -61,7 +61,7 @@ data class SettingSpec<T>(
 | 帧率 | 跟随屏幕 / 跟随游戏 / 不限 / 30、45、60、90、120 | 跟随屏幕（系统 `GAME_MODE_BATTERY` 下 Layer-1 默认软化至 60） | SurfaceFlinger 只锁存整帧，开不开垂直同步都不撕裂；跟随屏幕不会渲染看不到的帧，省电、少发热、节奏稳。"不限"只用于跑分，多出的帧会被丢掉；Android 13+ 系统切换至省电游戏模式时仅在未显式覆写（`ValueSource.Default`）时自动收敛到 60 档与 2 编译线程，严格遵守 D15 不覆盖用户设置 | 全 / 游 | `WINE_ANDROID_FRAME_RATE`（`screen` / `game` / `unlimited` / 数字）、`WINE_ANDROID_DISPLAY_HZ`（向游戏报告真实或目标刷新率）、`DXVK_FRAME_RATE` 与 `VKD3D_FRAME_RATE`（数字时同步下发 DXVK 与 vkd3d-proton 限帧器）；宿主按层 `setFrameRate`：数字时投这个数，否则投屏幕最高刷新率（且保持 ≥59 Hz 避开 LTPO 误降频） |
 | 游戏看到的分辨率 | 1280×720 / 1600×900 / 1920×1080 / 1920×1200 / 按屏幕比例 / 自定义 | 1280×720 | 旧仓库的默认，7xx 到 8xx 性能跨度大，720p 是稳妥的起点；放大由 HWC 做，不花 GPU；性能有余的机器按游戏调高（含 16:10 平板常用 1920×1200）。M3 用实测帧率复核 | 全 / 游 | Wine 显示模式列表（`wineandroid.drv` 与虚拟桌面暴露标准分辨率列表与实时刷新率） |
 | 缩放 | 等比（留黑边）/ 拉伸 / 整数倍 | 等比 | 不变形；缩放走层几何，HWC 完成 | 全 / 游 | 宿主层几何 |
-| 性能浮层 | 关 / 迷你 / 帧率 / 详细 | 关 | 默认不遮挡画面。"迷你"/"帧率"由宿主按真实上屏帧计数（12 §3.1 的事务统计），所有 API 都有；"详细"再加帧时间曲线、内存与温度，D3D9–11 另开 DXVK HUD；仅当系统热状态进入 `MODERATE` / `SEVERE+` 时在条/图浮层额外显示 `WARM` / `THROTTLE` 预警 | 全 / 游 | 宿主浮层（`SessionHudOverlay` + `SessionPerformance`）；`DXVK_HUD` |
+| 性能浮层 | 关 / 迷你 / 帧率 / 详细 | 关 | 默认不遮挡画面。"迷你"/"帧率"由宿主按真实上屏帧计数（12 §3.1 的事务统计），所有 API 都有；"帧率"/"详细"另标最后上屏交换链的图形 API 与转译层（`DX11 · DXVK`、`DX12 · VKD3D-Proton`、`OpenGL · Zink`、`DDraw · WineD3D`、`Vulkan`；"详细"带版本号；由 `wineandroid.drv` 读 `VkApplicationInfo` 判定，同 MangoHud）；"详细"再加帧时间曲线、内存与温度，D3D9–11 另开 DXVK HUD；仅当系统热状态进入 `MODERATE` / `SEVERE+` 时在条/图浮层额外显示 `WARM` / `THROTTLE` 预警 | 全 / 游 | 宿主浮层（`SessionHudOverlay` + `SessionPerformance`）；`DXVK_HUD` |
 | Windows 缩放（DPI） | 100% / 125% / 150%（高级） | 100%（96 DPI） | 游戏基本不看 DPI；非 96 时不少老程序界面错位。放大交给宿主缩放 | 全 / 游 | 注册表 `LogPixels` |
 
 ### 3.2 Direct3D（DXVK / vkd3d-proton）
