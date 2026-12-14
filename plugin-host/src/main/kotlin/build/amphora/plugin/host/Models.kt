@@ -141,6 +141,11 @@ public data class ManagedGameRecord(
     val lastCloudSyncStatus: Int = -1,
     /** True when local changes are waiting to be uploaded on the next online sync. */
     val cloudPendingUpload: Boolean = false,
+    /**
+     * The store's title the library entry was last named after, so a later store title (another
+     * locale, a fixed listing) renames it only while the player has not renamed it themselves.
+     */
+    val storeTitle: String? = null,
 ) {
     /** Currently active launch option, or null when the install predates multi-target storage. */
     public val selectedLaunchTarget: StoredLaunchTarget?

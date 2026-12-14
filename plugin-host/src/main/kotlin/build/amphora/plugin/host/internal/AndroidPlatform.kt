@@ -175,6 +175,8 @@ internal class SdkLibraryPort(private val library: GameLibrary) : LibraryPort {
     override suspend fun refresh(id: String): String? = library.refresh(id)
 
     override suspend fun rename(id: String, title: String): String? = library.rename(id, title)
+
+    override fun title(id: String): String? = library.find(id)?.title
 }
 
 /** `StorageManager.getAllocatableBytes` for the volume holding a directory, else its usable space. */

@@ -286,6 +286,7 @@ class AppGraph(val app: Application) {
         scope.launch {
             refreshPlugins(reconnectAll = true)
             launcher.recoverPluginLaunches()
+            syncStoreTitles(onlyWhenStale = true)
             for (first in packageChanges) {
                 delay(PACKAGE_REFRESH_DEBOUNCE_MS)
                 val replaced = LinkedHashSet<String>()
@@ -295,6 +296,35 @@ class AppGraph(val app: Application) {
                     if (next.replacedKnownPlugin) replaced += next.packageName
                 }
                 refreshPlugins(reconnectAll = false, replacedPackages = replaced)
+                if (replaced.isNotEmpty()) syncStoreTitles()
+            }
+        }
+    }
+
+    /**
+     * Library names follow each store's (localized) listing, off the plugin-refresh path: on a
+     * plugin update, and at start once a day or when the system language changed.
+     */
+    private fun syncStoreTitles(onlyWhenStale: Boolean = false) {
+        val prefs = app.getSharedPreferences(STORE_TITLES_PREFS, Context.MODE_PRIVATE)
+        val locale = java.util.Locale.getDefault().toLanguageTag()
+        val now = System.currentTimeMillis()
+        if (onlyWhenStale && prefs.getString(KEY_TITLES_LOCALE, null) == locale &&
+            now - prefs.getLong(KEY_TITLES_SYNCED_AT, 0L) < STORE_TITLES_TTL_MS
+        ) {
+            return
+        }
+        scope.launch {
+            try {
+                plugins.syncStoreTitles()
+                prefs.edit {
+                    putString(KEY_TITLES_LOCALE, locale)
+                    putLong(KEY_TITLES_SYNCED_AT, now)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "store title sync failed", e)
             }
         }
     }
@@ -345,6 +375,10 @@ class AppGraph(val app: Application) {
 
 private const val TAG = "AmphoraApp"
 private const val PACKAGE_REFRESH_DEBOUNCE_MS = 350L
+private const val STORE_TITLES_PREFS = "store-titles"
+private const val KEY_TITLES_LOCALE = "locale"
+private const val KEY_TITLES_SYNCED_AT = "synced_at"
+private const val STORE_TITLES_TTL_MS = 24L * 60 * 60 * 1000
 
 val LocalAppGraph = staticCompositionLocalOf<AppGraph> { error("no AppGraph") }
 

@@ -52,6 +52,9 @@ internal interface LibraryPort {
     suspend fun refresh(id: String): String?
 
     suspend fun rename(id: String, title: String): String?
+
+    /** The entry's current title, or null when it is not in the library. */
+    fun title(id: String): String?
 }
 
 /** Process-level hooks with production defaults; tests replace the Binder- and framework-backed ones. */

@@ -146,6 +146,7 @@ internal class FakeLibrary : LibraryPort {
             addedAt = 0,
             rootPath = rootDir.path,
         )
+        titles[game.id] = game.title
         return AddResult.Added(game)
     }
 
@@ -156,10 +157,15 @@ internal class FakeLibrary : LibraryPort {
 
     override suspend fun refresh(id: String): String? = null
 
+    val titles = ConcurrentHashMap<String, String>()
+
     override suspend fun rename(id: String, title: String): String? {
         renamed[id] = title
+        titles[id] = title
         return null
     }
+
+    override fun title(id: String): String? = titles[id]
 }
 
 /** An in-process plugin: records calls, keeps the host's brokers/callbacks, replays terminal states. */

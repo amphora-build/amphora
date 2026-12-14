@@ -65,6 +65,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -576,8 +577,12 @@ public class PluginHost internal constructor(
         val note = sanitizeCompatNote(sourceGame.compatNote)
         val controller = sanitizeControllerSupport(sourceGame.controllerSupport)
         val directTouch = sourceGame.preferDirectTouch
+        val storeTitle = sourceGame.title?.trim()?.ifEmpty { null }
         mutex.withLock {
             val existing = _managedGames.value[gameId] ?: return
+            val current = library.title(gameId)
+            val renamed = storeTitle != null && current != null && current != storeTitle &&
+                existing.namedAfterStore(current) && library.rename(gameId, storeTitle) == null
             val next =
                 existing.copy(
                     compatTier = if (tier != CompatTier.UNKNOWN) tier else existing.compatTier,
@@ -585,11 +590,36 @@ public class PluginHost internal constructor(
                     controllerSupport =
                     if (controller != ControllerSupport.UNKNOWN) controller else existing.controllerSupport,
                     preferDirectTouch = directTouch || existing.preferDirectTouch,
+                    storeTitle = if (renamed || current == storeTitle) storeTitle else existing.storeTitle,
                 )
             if (next == existing) return
             val updated = _managedGames.value + (gameId to next)
             withContext(io) { store.writeGames(updated) }
             _managedGames.value = updated
+        }
+    }
+
+    /**
+     * Re-reads every managed game's listing from its plugin, in the host locale, so library names
+     * follow the store (a localized title, a listing that has a name where the install had none).
+     * Games the player renamed keep their name. Unreachable plugins are skipped.
+     */
+    public suspend fun syncStoreTitles() {
+        ensureLoaded()
+        for ((pluginId, games) in _managedGames.value.entries.groupBy { it.value.pluginId }) {
+            val session = runCatching { connect(pluginId) }.getOrNull() ?: continue
+            for ((gameId, record) in games) {
+                val remote =
+                    try {
+                        session.getGame(record.sourceGameId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "store title for $gameId unavailable", e)
+                        null
+                    } ?: continue
+                updateGameMetadata(gameId, remote)
+            }
         }
     }
 
@@ -1415,7 +1445,21 @@ public class PluginHost internal constructor(
         val gameId: String,
         val launchTargets: List<StoredLaunchTarget>,
         val newlyAdded: Boolean,
+        /** The store title the new library entry was named after; null when it kept its name. */
+        val title: String? = null,
     )
+
+    /**
+     * Whether the library entry still carries a name the host gave it, not the player's: the
+     * recorded store title, or (for installs from before it was recorded) a launch option label,
+     * the source id or the exe's name.
+     */
+    private fun ManagedGameRecord.namedAfterStore(title: String): Boolean = storeTitle?.let { it == title }
+        ?: (
+            title == sourceGameId ||
+                launchTargets.any { it.label.trim() == title } ||
+                launchTargets.any { File(it.exeRelPath).nameWithoutExtension.equals(title, ignoreCase = true) }
+            )
 
     /** `STATUS_DONE`: revoke broker immediately, validate result, add to library and commit if still pending. */
     private suspend fun complete(record: InstallRecord, task: InstallTask, result: InstallResult?) {
@@ -1452,6 +1496,7 @@ public class PluginHost internal constructor(
             lastCloudSyncMs = previous?.lastCloudSyncMs ?: 0L,
             lastCloudSyncStatus = previous?.lastCloudSyncStatus ?: -1,
             cloudPendingUpload = previous?.cloudPendingUpload ?: false,
+            storeTitle = registered.title ?: previous?.storeTitle,
         )
         val committed =
             mutex.withLock {
@@ -1582,11 +1627,12 @@ public class PluginHost internal constructor(
                 is AddResult.AlreadyAdded -> added.game.id.also { library.refresh(it) } to false
                 is AddResult.Rejected -> reject(added.reason)
             }
-        val displayTitle = record.title?.ifBlank { null } ?: primary.label?.trim()?.ifEmpty { null }
+        val storeTitle = record.title?.trim()?.ifEmpty { null }
+        val displayTitle = storeTitle ?: primary.label?.trim()?.ifEmpty { null }
         if (displayTitle != null) {
             library.rename(gameId, displayTitle)
         }
-        return RegisteredInstall(gameId, storedTargets, newlyAdded)
+        return RegisteredInstall(gameId, storedTargets, newlyAdded, title = storeTitle)
     }
 
     private suspend fun finish(record: InstallRecord, task: InstallTask?, status: Int, error: PluginError?) {

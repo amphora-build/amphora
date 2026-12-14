@@ -727,22 +727,35 @@ internal fun StageTitle(
 ) {
     val logo = artwork.logo
     if (logo != null) {
-        Image(
-            bitmap = logo,
-            contentDescription = title,
-            contentScale = ContentScale.Fit,
-            alignment = Alignment.CenterStart,
-            modifier = modifier
-                .padding(vertical = 4.dp)
-                .heightIn(
-                    max = when {
-                        dense -> 48.dp
-                        wide -> 96.dp
-                        else -> 64.dp
-                    },
+        Column(modifier) {
+            Image(
+                bitmap = logo,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .padding(vertical = 4.dp)
+                    .heightIn(
+                        max = when {
+                            dense -> 48.dp
+                            wide -> 96.dp
+                            else -> 64.dp
+                        },
+                    )
+                    .widthIn(max = if (wide) 380.dp else 260.dp),
+            )
+            // A logo prints the store's Latin name; a localized (CJK) title would otherwise
+            // appear nowhere on the stage, so it rides under the mark.
+            if (title.any(Char::isCjk)) {
+                Text(
+                    title,
+                    style = if (dense) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    color = Amphora.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                .widthIn(max = if (wide) 380.dp else 260.dp),
-        )
+            }
+        }
         return
     }
     Text(
@@ -813,4 +826,12 @@ internal fun ShowcaseStage(
             content()
         }
     }
+}
+
+/** Han, kana and Hangul: scripts a store logo's Latin wordmark never spells. */
+private fun Char.isCjk(): Boolean = when (Character.UnicodeScript.of(code)) {
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+    Character.UnicodeScript.HANGUL,
+    -> true
+    else -> false
 }

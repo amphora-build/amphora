@@ -494,6 +494,37 @@ class PluginHostOrchestrationTest {
     }
 
     @Test
+    fun `updateGameMetadata follows the store title until the player renames the game`() = runBlocking<Unit> {
+        val library = FakeLibrary()
+        val plugin = FakePlugin()
+        val f = enabledFixture(plugin, library)
+        val active = f.host.install(PLUGIN_ID, "game-1", "windows", title = "Dyson Sphere Program")
+        plugin.finish(active.installId)
+        val gameId = f.awaitStatus(active.installId, InstallState.STATUS_DONE).gameId!!
+        assertEquals("Dyson Sphere Program", f.host.managedGames.value[gameId]!!.storeTitle)
+
+        f.host.updateGameMetadata(
+            gameId,
+            SourceGame().apply {
+                sourceGameId = "game-1"
+                title = "戴森球计划"
+            },
+        )
+        assertEquals("戴森球计划", library.title(gameId))
+        assertEquals("戴森球计划", f.store.readGames()[gameId]!!.storeTitle)
+
+        library.rename(gameId, "My DSP")
+        f.host.updateGameMetadata(
+            gameId,
+            SourceGame().apply {
+                sourceGameId = "game-1"
+                title = "Dyson Sphere Program"
+            },
+        )
+        assertEquals("My DSP", library.title(gameId))
+    }
+
+    @Test
     fun `searchGames requires Capability SEARCH and clamps pageSize`() = runBlocking<Unit> {
         val plugin = FakePlugin()
         val f = enabledFixture(plugin)
