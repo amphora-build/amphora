@@ -4,6 +4,26 @@
 
 ## 当前状态（2026-12-14）
 
+- **Wave 5 — Y700 扩展游戏矩阵、Vapor 6 款端到端与 `depotcore` PE 头架构修复、GCP FTL Galaxy S24（Adreno 750）纯净 `m3.29` 验收（2026-12-14）**：
+  - **Y700 `HA262AAH` 本地扩展矩阵（8 款，官方纯净 `2026.12-m3.29`）**：
+    - `Cave Story`（`Doukutsu.exe`，32 位 DDraw→Zink）：**50.0 fps**（`low1=29.1`、`432 presents`、`0 err`）
+    - `FFXV Benchmark`（`ffxv.exe`，Luminous 64 DX11）：拉取 7.5 MB 云着色器（2.9 s）+ Fossilize 预热 1,532 管线（6.5 s）→ **29.7 fps**（`jitter=0.51 ms`、`303 presents`、`0 err`）
+    - `Veloren`（`veloren-voxygen.exe`，Rust 原生 Vulkan）：`totalToRunning=1656 ms`，**59.7 fps**（`0 stutter`、`193 presents`、`0 err`）
+    - `Dyson Sphere Program`（`DSPGAME.exe`，Unity 64 DX11）：Fossilize 2,916 管线（404 ms），`totalToRunning=8125 ms`，`2 presents`（加载界面，`0 err`）；`Factorio Demo` `totalToRunning=1995 ms`、`15 presents`（`0 err`）；`euphoriaHD`（32 位 GDI 2D VN）与 `Odin UE Sample`（启动器页）`0 err`、`0 presents`；`YARG`（Unity 6 DX11）同样复现 `presents=0`（见下方 FTL 根因定位）。
+  - **Y700 `org.vapor.steam`（Vapor）6 款端到端安装 + `ColdClientLoader` 验证（6/6 实测出 3D，`0 err`）**：
+    | 游戏（Steam AppID） | 引擎 / 架构 | 启动与帧率实测 | `:err:` | 结论 / 发现 |
+    |---|---|---|---|---|
+    | Binding of Isaac: Rebirth (`250900`) | 32-bit OpenGL | `totalToRunning=1662 ms`，**60.2 fps**（`low1=53.6`、`610 presents`） | 0 | **可玩**：经 `steamclient_loader_x86.exe` 恢复正常出画（验证此前裸启 `0 presents` 系绕过插件） |
+    | HoloCure (`2420510`) | GameMaker 64 | `totalToRunning=6651 ms`，**59.5 fps**（`jitter=0.24 ms`、`798 presents`） | 0 | **可玩** |
+    | The Murder of Sonic (`2324650`) | Unity 64 / DX11 | `totalToRunning=2361 ms`，**116.9 fps**（`p50=8.34 ms`、`1,992 presents`） | 0 | **可玩** |
+    | BABBDI (`2240530`) | UE4 64 / DX11 | **118.8 fps**（`low1=51.4`、`p50=8.34 ms`、`2,593 presents`） | 0 | **可玩** |
+    | Doki Doki Literature Club! (`698780`) | Ren'Py 32-bit (`i386`) | 修复后经 `steamclient_loader_x86.exe`：`totalToRunning=4827 ms`，**73.1 fps**（`1,790 presents`） | 0 | **可玩（真 Bug 已根治）**：首跑因无 PICS `osArch`/`steam_api*.dll` 回退默认 `x64` loader 注入 32 位进程崩在 `0xffe16600`；`depotcore` `e0d5932`（CI `4929716` 绿）新增 PE 头 `Machine` 确定性读取后自动切 `x86` loader 一次全通 |
+    | Helltaker (`1289310`) | Unity 2019.2 / DX11 | 回车确认配置弹窗后：`totalToRunning=2140 ms`，**75.9 fps**（`p50=8.95 ms`、`512 presents`） | 0 | **可玩**：无人值守首跑停在原生 Win32 `Helltaker Configuration` 分辨率选择框（`Play!` / `Quit`），非渲染或兼容故障 |
+  - **GCP Firebase Test Lab（FTL）云端真机验证 — Galaxy S24（`e1q` / SM8650 / Adreno 750 / API 34，纯净 CI `2026.12-m3.29`，零运行时旁加载）**：
+    - `MultiGameMatrixTest`（`20261214-211446-single-multigame`，**PASS 1/1，253.8 s**）：Cave Story **50.1 fps**（`361 presents`）、OpenRA **119.6 fps**（`920 presents`、`low1=63.9`）、Wine Mono `10.4.1` + 旧前缀重建注册表保留 **PASS**（`preservedSlot=true, preservedDiff=true, mscorlib=true`）、连开非宿主 `MainActivity` **PASS**。
+    - `CloudMatrixTest --heaven`（`20261214-211456-single`，**PASS 2/2，228.3 s**）：设备探针 + `hello64/32` + `vk-{arm64,x64,x86,x64-window}`（Turnip Adreno 750 Vulkan 1.4.363）+ **Unigine Heaven 4.0 DX11 `57.6 fps`**（`1,976 presents`、`low1=19.7`、`p50=16.19 ms`、`0 stalls500ms`）7/7 全绿。
+    - `UnityAndOsuMatrixTest`（`20261214-211801-single-unity`，**1/2 PASS、1/2 FAIL，209.2 s**）：经典 `osu!`（32 位 `.NET 4.x` + Wine Mono `10.4.1`）**PASS**（`windowToFirst3d=120 ms`、`totalToRunning=4421 ms`、`problem=null`，较 `m3.22` 崩溃已恢复）；`YARG v0.15.0`（Unity 6 DX11）被 Wave 1 收紧后的 `presents > 0` 门禁实锤拦下（5 s 于 `[BassAudioManager.cs:.ctor:104] Initializing BASS...` 退出、`presents=0`，对照 `m3.22` 旧批 `20261205-081510-yarg-osu-dnsfix` 发现该退出早已存在但旧宽松测试误判绿，且 Y700 同现，记入待查项）。
+    - 同步升级 `tools/device/ftl-matrix.sh`（导出 `CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_MAX_COMPONENTS=1` 修复 >8 MiB `gcloud storage cp` 挂死、新增 `--suite`/`--class`/`--additional-apk`/`--other-file`/`--stage-runtime`/`--no-runtime-sideload` 与报告汇总，并在 GCS 预置已校验 `m3.29` `.tar.xz` 省去后续 60–110 s 下载耗时）。
 - **Wave 4 — 上游 Wine 测试接入、Batch 4 P2 全收口、`RunActivity` 竞态修复与 Y700 商业基线（2026-12-14）**：
   - **上游 Wine 测试与探针增强**：
     - 新增 `tools/winetests/build.sh`（基于 `llvm-mingw` + `proton-wine` 源码树免编译树直编独立测试，不向 `amphora-steam` vendor 上游源码）：Y700 实测 `ntdll_unwind64.exe`（`dlls/ntdll/tests/unwind.c`）**487,544 项 ARM64EC/x86_64 展开测试 `0 failures`（`rc=0`，批内 1.5 s）**，已接入 `smoke.sh`（`ntdll-unwind64` 入 `full`，45 项）；`ci-test-assets-v4` 已于 CI `49284346408` 发布（sha256 `81549c8e…`），`cloud-smoke.sh` 升至 **44 项零外网矩阵**（31 → 44 项，覆盖 `smoke.sh full` 全部软件可测项，含 `audio`/`tls --offline`/`dns --offline`/`input`/`ntdll-unwind64`/`crash64{,-ec,-d3d11}`/`crash32`；`keyedmutex64` 依赖 Turnip/KGSL 跨设备外部内存共享，保留在 Y700 实机 `smoke.sh`）。实测其余候选上游测试：`ntdll_virtual64` 撞 Wine 跨进程 `NtMapViewOfSection` `STATUS_SHARING_VIOLATION` 触发测试本身无符号下溢（不入自动门禁）；`kernel32_sync64` 运行超 60 s 并暴露 4 处 fsync/mutex 差异（`sync.c:300,330,393,397`，记入后续 Wine 观察项）。
