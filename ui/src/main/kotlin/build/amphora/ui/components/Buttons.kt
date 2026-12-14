@@ -137,6 +137,7 @@ public fun AmphoraButton(
             .clip(shape)
             .background(bg)
             .border(borderWidth, focusBorderColor, shape)
+            .focusReturnTarget()
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = content),
@@ -220,6 +221,7 @@ public fun IconAction(
         modifier =
         modifier
             .size(48.dp)
+            .focusReturnTarget()
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(bounded = false, radius = 22.dp),

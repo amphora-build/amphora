@@ -286,7 +286,7 @@ public fun AmphoraSwitch(
                 cb(next)
             }
         },
-        modifier = modifier.focusRing(interaction, RoundedCornerShape(50), outset = 2.dp),
+        modifier = modifier.focusRing(interaction, RoundedCornerShape(50), outset = 2.dp).focusReturnTarget(),
         enabled = enabled,
         colors =
         SwitchDefaults.colors(

@@ -250,6 +250,7 @@ public fun Modifier.focusableClick(
     val view = LocalView.current
     this
         .focusRing(interaction, shape)
+        .focusReturnTarget()
         .combinedClickable(
             interactionSource = interaction,
             indication = ripple(),
@@ -304,5 +305,6 @@ public fun Modifier.keyActivatable(
         // Like `clickable`: a focus stop for keys and the D-pad only, so a touch-opened sheet never
         // lands focus (and its ring) on this row.
         .focusProperties { canFocus = inputMode.inputMode != InputMode.Touch }
+        .focusReturnTarget()
         .focusable(enabled, interaction)
 }

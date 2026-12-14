@@ -63,6 +63,7 @@ public fun Modifier.pressScale(
             scaleY = scale
         }
         .focusRing(interaction, focusShape ?: MaterialTheme.shapes.large, outset = 3.dp)
+        .focusReturnTarget()
         .combinedClickable(
             interactionSource = interaction,
             indication = null,

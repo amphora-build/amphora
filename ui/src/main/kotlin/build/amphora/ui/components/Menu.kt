@@ -57,8 +57,10 @@ public fun AmphoraMenu(
         containerColor = colors.surfaceRaised,
         border = BorderStroke(1.dp, colors.hairlineStrong),
         shadowElevation = 12.dp,
-        content = content,
-    )
+    ) {
+        val column = this
+        ModalContent { column.content() }
+    }
 }
 
 /**

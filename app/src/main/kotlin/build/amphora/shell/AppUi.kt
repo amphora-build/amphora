@@ -1,6 +1,7 @@
 package build.amphora.shell
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -103,10 +104,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -154,6 +157,7 @@ import build.amphora.ui.components.AmphoraMark
 import build.amphora.ui.components.Backdrop
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.FocusReturnScope
 import build.amphora.ui.components.LocalModalLayers
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.Tone
@@ -445,6 +449,16 @@ private fun NavHostController.openTab(tab: Tab) {
     }
 }
 
+/**
+ * A destination whose focus comes back when it is shown again: Back from a screen it pushed lands
+ * the controller on the card / row it left from, not on the rail or the back button.
+ */
+private inline fun <reified T : Any> NavGraphBuilder.screen(
+    noinline content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) {
+    composable<T> { entry -> FocusReturnScope { content(entry) } }
+}
+
 @Composable
 private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
     val sideways by rememberUpdatedState(sidewaysTabs)
@@ -487,7 +501,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
         popExitTransition = { fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { it / 28 } },
     ) {
         navigation<LibraryGraph>(startDestination = LibraryRoute) {
-            composable<LibraryRoute> {
+            screen<LibraryRoute> {
                 LibraryScreen(
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                     onAddGame = { nav.navigate(AddGameRoute) },
@@ -497,7 +511,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                     onOpenHidden = { nav.navigate(HiddenRoute()) },
                 )
             }
-            composable<GameRoute> { entry ->
+            screen<GameRoute> { entry ->
                 val id = entry.toRoute<GameRoute>().id
                 GameScreen(
                     id = id,
@@ -507,7 +521,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                     onOpenRecommendedSettings = { nav.navigate(GameSettingsRoute(id, recommendedOnly = true)) },
                 )
             }
-            composable<GameSettingsRoute> { entry ->
+            screen<GameSettingsRoute> { entry ->
                 val route = entry.toRoute<GameSettingsRoute>()
                 SettingsScreen(
                     gameId = route.id,
@@ -515,7 +529,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                     initialRecommendedOnly = route.recommendedOnly,
                 )
             }
-            composable<AddGameRoute> {
+            screen<AddGameRoute> {
                 ImportScreen(
                     onBack = nav::popBackStack,
                     onOpenGame = { id -> nav.navigate(GameRoute(id)) },
@@ -523,7 +537,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                     onOpenHidden = { tab -> nav.navigate(HiddenRoute(tab, auto = false)) },
                 )
             }
-            composable<BrowseRoute> { entry ->
+            screen<BrowseRoute> { entry ->
                 val route = entry.toRoute<BrowseRoute>()
                 val graph = LocalAppGraph.current
                 AddGameScreen(
@@ -549,14 +563,14 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
             }
         }
         navigation<StoreGraph>(startDestination = PluginsRoute) {
-            composable<PluginsRoute> {
+            screen<PluginsRoute> {
                 PluginsScreen(
                     onBack = null,
                     onOpenCatalog = { pluginId -> nav.navigate(PluginCatalogRoute(pluginId)) },
                     onOpenGame = { nav.navigate(GameRoute(it)) },
                 )
             }
-            composable<PluginCatalogRoute> { entry ->
+            screen<PluginCatalogRoute> { entry ->
                 CatalogScreen(
                     pluginId = entry.toRoute<PluginCatalogRoute>().pluginId,
                     onBack = nav::popBackStack,
@@ -565,7 +579,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
             }
         }
         navigation<SettingsGraph>(startDestination = SystemRoute) {
-            composable<SystemRoute> {
+            screen<SystemRoute> {
                 SystemScreen(
                     onOpenGameDefaults = { nav.navigate(SettingsRoute) },
                     onOpenLogs = { nav.navigate(LogsRoute) },
@@ -573,15 +587,15 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                     onOpenLicenses = { nav.navigate(LicensesRoute) },
                 )
             }
-            composable<SettingsRoute> { SettingsScreen(gameId = null, onBack = nav::popBackStack) }
-            composable<LicensesRoute> {
+            screen<SettingsRoute> { SettingsScreen(gameId = null, onBack = nav::popBackStack) }
+            screen<LicensesRoute> {
                 LicensesScreen(onBack = nav::popBackStack)
             }
-            composable<LogsRoute> {
+            screen<LogsRoute> {
                 LogsScreen(onBack = nav::popBackStack, onOpen = { nav.navigate(LogRoute(it)) })
             }
         }
-        composable<HiddenRoute> { entry ->
+        screen<HiddenRoute> { entry ->
             val route = entry.toRoute<HiddenRoute>()
             HiddenGamesScreen(
                 initialTab = route.tab,
@@ -590,7 +604,7 @@ private fun AppNavHost(nav: NavHostController, sidewaysTabs: Boolean) {
                 onOpenGame = { nav.navigate(GameRoute(it)) },
             )
         }
-        composable<LogRoute> { entry ->
+        screen<LogRoute> { entry ->
             LogScreen(id = entry.toRoute<LogRoute>().id, onBack = nav::popBackStack)
         }
     }

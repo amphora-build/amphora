@@ -36,7 +36,7 @@
 | **横幅与折叠** | `Callout`、`DisclosurePanel`、`InlineDisclosure` | 运行中会话、权限、设备不支持、启动失败等提示统一 `Callout`（语气描边 + 图标/状态灯 + 平板单行动作）；页面级次要详情统一 `DisclosurePanel`（`iconTint` 标危险区）；已在面板内的哈希 / 版本 / 路径用 `InlineDisclosure`（“详情 ⌄”），避免嵌套边框。路径、命令放 `CodeWell(wrap = true)`，不混在正文里断行 |
 | **对话框与菜单** | `AmphoraDialog`、`AmphoraMenu` / `AmphoraMenuItem` / `AmphoraMenuLabel` / `AmphoraMenuDivider`、`ModalLayer`（`LocalModalLayers`） | 对话框正文超高自动滚动、动作按钮在窄屏自动换行（主操作放最后）；锚定弹出菜单禁止直接用 M3 `DropdownMenu`；选项标记（推荐 / 默认）放 `AmphoraMenuItem(trailing = …)`。页头次要操作（重命名、快捷方式、复制、重新加载）收进 `…` 溢出菜单，主操作独占强调色。`AmphoraDialog`、`AmphoraSideSheet` 与 `AmphoraMenu` 均自动通过 `ModalLayer` 注册到 `LocalModalLayers`，打开任意模态层时窗口级手柄快捷键与底部键位提示自动让路 |
 | **触觉与动效** | `AmphoraHaptics`、`Modifier.pressScale(...)`、`rememberAnimatorScale()`、`scaledMs()` | 卡片点击统一用 `Modifier.pressScale`，禁止散写 `collectIsPressedAsState` + `graphicsLayer` |
-| **焦点（手柄 / 键盘）** | `Modifier.focusRing(...)`、`Modifier.focusableClick(shape)`、`Modifier.keyActivatable(shape)`；`pressScale` / `Panel(onClick)` / `ListRow(onClick)` / `Chip` / `Segmented` 已内置 | 所有自定义可点击区域用 `focusableClick(shape)` 代替裸 `clickable`，保证 D-pad 焦点有陶橙描边；焦点环只在非触控输入模式绘制，`keyActivatable` 与 `SearchField` 外框在触控模式不可聚焦（与 `clickable` 一致），触控打开的页面/抽屉绝不出现游离焦点环；需要「手柄整行单焦点（A 主操作 / X 菜单）但触屏只点行尾按钮防误触」的行统一用 `keyActivatable(shape)` + 内部控件 `canFocus = false`。页内 `Segmented` 页签通过 `PageTabsShortcut` 显式接管 `LB/RB`；提示条有操作时 `View`（`BUTTON_SELECT`）直接触发撤销 |
+| **焦点（手柄 / 键盘）** | `Modifier.focusRing(...)`、`Modifier.focusableClick(shape)`、`Modifier.keyActivatable(shape)`；`pressScale` / `Panel(onClick)` / `ListRow(onClick)` / `Chip` / `Segmented` 已内置 | 所有自定义可点击区域用 `focusableClick(shape)` 代替裸 `clickable`，保证 D-pad 焦点有陶橙描边；焦点环只在非触控输入模式绘制，`keyActivatable` 与 `SearchField` 外框在触控模式不可聚焦（与 `clickable` 一致），触控打开的页面/抽屉绝不出现游离焦点环；需要「手柄整行单焦点（A 主操作 / X 菜单）但触屏只点行尾按钮防误触」的行统一用 `keyActivatable(shape)` + 内部控件 `canFocus = false`。页内 `Segmented` 页签通过 `PageTabsShortcut` 显式接管 `LB/RB`；提示条有操作时 `View`（`BUTTON_SELECT`）直接触发撤销。**焦点归还（`FocusReturn.kt`）**：上述 `:ui` 焦点停靠点都自动登记；`ModalLayer`（抽屉 / 对话框 / 菜单）关闭时把焦点还给打开它的那个停靠点（菜单项打开抽屉时归还给菜单的打开者），`NavHost` 每个目的地包一层 `FocusReturnScope`（`AppUi` 的 `screen<T>`），按返回键回到该页时按 composite key 把焦点还给离开前的卡片 / 行并滚入视野；只在按键/手柄模式生效，首次进入、触控模式或焦点已在别处（`LB/RB` 后的侧栏）时不抢焦点。`:app` 禁止自行 `requestFocus` 补救返回焦点 |
 
 ---
 
@@ -55,7 +55,7 @@
    - `BasicTextField` 必须在最外层配合 `decorationBox` 铺满整个可点击区域，**禁止把输入框嵌套在 `LazyColumn` 内部的 `BoxWithConstraints` 中**（会触发 `adjustResize` 子组合打断第三方输入法展开）。
    - 根部 `AppUi` 仅向 `ScreenInsets` 透传 `systemBars ∪ displayCutout`（不含 `ime`，避免软键盘动画逐帧重组整棵界面树）；含文本输入的抽屉/编辑器由 `AmphoraSideSheet` 局部 `imePadding()` 避让键盘。
    - 收起软键盘（返回键 / 输入法折叠键）、按键盘完成键、**用户手势拖动列表**（只监听 `DragInteraction.Start`，不监听 `isScrollInProgress` 以免误杀 `BringIntoView` 焦点）、或点击空白画布时，自动 `focusManager.clearFocus()`，**禁止失焦后光标残留闪烁**。
-   - `SearchField` 采用主机级两段式焦点并保留 `value: String`（保护中文拼音 IME 组合态）：十字键停在 `48dp` 外框（内含 `36dp` 胶囊，与 `IconAction`、Compact 按钮、下载胶囊同为头部统一控件高度）高亮且不弹键盘，触控点按、手柄 `A` 或 `SearchFieldController.activate()`（如手柄 `Y`）切入编辑态聚焦文本并可靠拉起软键盘；清除 `×` 占尾端 `44dp` 全高热区且支持焦点环。
+   - `SearchField` 采用主机级两段式焦点并保留 `value: String`（保护中文拼音 IME 组合态）：十字键停在 `48dp` 外框（内含 `36dp` 胶囊，与 `IconAction`、Compact 按钮、下载胶囊同为头部统一控件高度）高亮且不弹键盘，触控点按、手柄 `A` 或 `SearchFieldController.activate()`（如手柄 `Y`）切入编辑态聚焦文本并可靠拉起软键盘；编辑态下手柄 `B` / `Start` 收起键盘、保留关键词并回到外框，十字键上 / 下退出编辑并继续移动焦点（手柄永不困在输入框）；清除 `×` 占尾端 `44dp` 全高热区且支持焦点环。
    - 第三方插件伴生 `Activity`（如账号设置弹窗）若无法直接依赖 `:ui`，也须严格复用上述同一套暗色 Token、全屏隐藏状态栏与密码掩码规范。
 
 ### 手柄快捷键（shell 层）

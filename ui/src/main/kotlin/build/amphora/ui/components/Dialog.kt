@@ -66,55 +66,57 @@ public fun AmphoraDialog(
                 onDispose { root.filterTouchesWhenObscured = previous }
             }
         }
-        Panel(
-            modifier = Modifier
-                .padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 24.dp)
-                .widthIn(max = maxWidth)
-                .fillMaxWidth(),
-            color = colors.surface,
-            border = colors.hairlineStrong,
-            contentPadding =
-            if (compact) {
-                PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)
-            } else {
-                PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 18.dp)
-            },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) {
-                    val tint = colors.of(tone)
-                    IconTile(icon, tint = tint, background = tint.copy(alpha = 0.10f))
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    if (overline != null && !overline.equals(title, ignoreCase = true)) {
-                        Text(
-                            overline.overlineCase(),
-                            style = Amphora.type.overline,
-                            color = if (tone == Tone.Neutral) colors.textFaint else colors.of(tone),
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(3.dp))
+        ModalContent {
+            Panel(
+                modifier = Modifier
+                    .padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 24.dp)
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth(),
+                color = colors.surface,
+                border = colors.hairlineStrong,
+                contentPadding =
+                if (compact) {
+                    PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)
+                } else {
+                    PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 18.dp)
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (icon != null) {
+                        val tint = colors.of(tone)
+                        IconTile(icon, tint = tint, background = tint.copy(alpha = 0.10f))
+                        Spacer(Modifier.width(14.dp))
                     }
-                    Text(title, style = MaterialTheme.typography.titleLarge, color = colors.text)
+                    Column(Modifier.weight(1f)) {
+                        if (overline != null && !overline.equals(title, ignoreCase = true)) {
+                            Text(
+                                overline.overlineCase(),
+                                style = Amphora.type.overline,
+                                color = if (tone == Tone.Neutral) colors.textFaint else colors.of(tone),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                        }
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = colors.text)
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScrollEdgeFade(scroll)
+                        .verticalScroll(scroll),
+                    content = content,
+                )
+                Spacer(Modifier.height(20.dp))
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = actions,
+                )
             }
-            Spacer(Modifier.height(12.dp))
-            val scroll = rememberScrollState()
-            Column(
-                Modifier
-                    .weight(1f, fill = false)
-                    .verticalScrollEdgeFade(scroll)
-                    .verticalScroll(scroll),
-                content = content,
-            )
-            Spacer(Modifier.height(20.dp))
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = actions,
-            )
         }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -90,6 +91,8 @@ public fun AmphoraSideSheet(
     }
 
     val sheetFocus = remember { FocusRequester() }
+    // Read at exit time: a closing sheet lets focus go back to the row that opened it (ModalLayer).
+    val trapFocus by rememberUpdatedState(visible)
     var focusInside by remember { mutableStateOf(false) }
     var settled by remember { mutableStateOf(false) }
     // Touch never parks focus (or a ring) in the sheet; keys and the D-pad always find it inside.
@@ -123,70 +126,72 @@ public fun AmphoraSideSheet(
         )
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = slideInHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f),
-                initialOffsetX = { it / 4 },
-            ) + fadeIn(tween(150)),
-            exit = slideOutHorizontally(
-                animationSpec = tween(140),
-                targetOffsetX = { it / 4 },
-            ) + fadeOut(tween(130)),
-        ) {
-            val dragState = rememberDraggableState { delta ->
-                val next = (dragOffset.value + delta).coerceAtLeast(0f)
-                val nowCrossed = next >= dismissDistancePx
-                if (nowCrossed && !crossedThreshold) {
-                    crossedThreshold = true
-                    AmphoraHaptics.tick(view)
-                } else if (!nowCrossed && crossedThreshold) {
-                    crossedThreshold = false
+    ModalContent {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f),
+                    initialOffsetX = { it / 4 },
+                ) + fadeIn(tween(150)),
+                exit = slideOutHorizontally(
+                    animationSpec = tween(140),
+                    targetOffsetX = { it / 4 },
+                ) + fadeOut(tween(130)),
+            ) {
+                val dragState = rememberDraggableState { delta ->
+                    val next = (dragOffset.value + delta).coerceAtLeast(0f)
+                    val nowCrossed = next >= dismissDistancePx
+                    if (nowCrossed && !crossedThreshold) {
+                        crossedThreshold = true
+                        AmphoraHaptics.tick(view)
+                    } else if (!nowCrossed && crossedThreshold) {
+                        crossedThreshold = false
+                    }
+                    scope.launch { dragOffset.snapTo(next) }
                 }
-                scope.launch { dragOffset.snapTo(next) }
-            }
 
-            Panel(
-                modifier = Modifier
-                    // Bars, cutout and keyboard on every side, for the docked and the full-width phone
-                    // sheet alike: the last row never sits under the gesture bar, and an input lifts
-                    // above the keyboard (safeDrawing already includes the IME).
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(
-                        horizontal = if (width != null) 16.dp else 12.dp,
-                        vertical = if (width != null) 16.dp else 10.dp,
-                    )
-                    .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
-                    .fillMaxHeight()
-                    .graphicsLayer { translationX = dragOffset.value }
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Horizontal,
-                        onDragStopped = { velocity ->
-                            if (dragOffset.value >= dismissDistancePx || velocity >= flingVelocityPx) {
-                                onDismiss()
-                            } else {
-                                crossedThreshold = false
-                                scope.launch {
-                                    dragOffset.animateTo(
-                                        0f,
-                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 580f),
-                                    )
+                Panel(
+                    modifier = Modifier
+                        // Bars, cutout and keyboard on every side, for the docked and the full-width phone
+                        // sheet alike: the last row never sits under the gesture bar, and an input lifts
+                        // above the keyboard (safeDrawing already includes the IME).
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(
+                            horizontal = if (width != null) 16.dp else 12.dp,
+                            vertical = if (width != null) 16.dp else 10.dp,
+                        )
+                        .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = dragOffset.value }
+                        .draggable(
+                            state = dragState,
+                            orientation = Orientation.Horizontal,
+                            onDragStopped = { velocity ->
+                                if (dragOffset.value >= dismissDistancePx || velocity >= flingVelocityPx) {
+                                    onDismiss()
+                                } else {
+                                    crossedThreshold = false
+                                    scope.launch {
+                                        dragOffset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 580f),
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
-                    .focusRequester(sheetFocus)
-                    .onFocusChanged { focusInside = it.hasFocus }
-                    .focusProperties { onExit = { cancelFocusChange() } }
-                    .focusGroup()
-                    // Swallows taps on the sheet body without becoming a focus stop itself.
-                    .focusProperties { canFocus = false }
-                    .clickable(remember { MutableInteractionSource() }, indication = null) {},
-                contentPadding = contentPadding,
-                content = content,
-            )
+                            },
+                        )
+                        .focusRequester(sheetFocus)
+                        .onFocusChanged { focusInside = it.hasFocus }
+                        .focusProperties { onExit = { if (trapFocus) cancelFocusChange() } }
+                        .focusGroup()
+                        // Swallows taps on the sheet body without becoming a focus stop itself.
+                        .focusProperties { canFocus = false }
+                        .clickable(remember { MutableInteractionSource() }, indication = null) {},
+                    contentPadding = contentPadding,
+                    content = content,
+                )
+            }
         }
     }
 }

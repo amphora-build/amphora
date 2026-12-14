@@ -1,5 +1,7 @@
 package build.amphora.ui.components
 
+import android.view.InputDevice
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -55,9 +58,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -249,6 +254,24 @@ public fun SearchField(
         if (fromKeys) runCatching { barFocus.requestFocus() } else focusManager.clearFocus()
     }
 
+    // A controller cannot type into the IME, so it must never be trapped in the text: B or Start
+    // ends the edit (the query stays) back on the bar, D-pad up / down also moves on from it.
+    fun leaveFromController(event: KeyEvent): Boolean {
+        if (!editing || !event.fromController()) return false
+        val direction = when (event.key) {
+            Key.ButtonB, Key.ButtonStart -> null
+            Key.DirectionUp -> FocusDirection.Up
+            Key.DirectionDown -> FocusDirection.Down
+            else -> return false
+        }
+        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+            fromKeys = true
+            end()
+            if (direction != null) focusManager.moveFocus(direction)
+        }
+        return true
+    }
+
     LaunchedEffect(editRequests) {
         if (editRequests == 0) return@LaunchedEffect
         withFrameNanos {}
@@ -341,6 +364,7 @@ public fun SearchField(
                     // The bar is a D-pad stop only: touch goes straight into the text, so a touch-opened
                     // screen or sheet never parks focus (and its accent edge) on the bar.
                     .focusProperties { canFocus = inputMode.inputMode != InputMode.Touch }
+                    .focusReturnTarget()
                     .focusable(enabled, barInteraction)
                     .padding(start = 10.dp, end = if (showClear) 0.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -377,6 +401,7 @@ public fun SearchField(
                         interactionSource = textInteraction,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onPreviewKeyEvent(::leaveFromController)
                             .focusRequester(textFocus)
                             // Keys reach the text only in edit mode; a tap (touch mode) goes straight in.
                             .focusProperties { canFocus = editing || inputMode.inputMode == InputMode.Touch }
@@ -400,6 +425,7 @@ public fun SearchField(
                             .focusRing(clearInteraction, CircleShape)
                             .clip(CircleShape)
                             .semantics { clearContentDescription?.let { contentDescription = it } }
+                            .focusReturnTarget()
                             .clickable(
                                 interactionSource = clearInteraction,
                                 indication = null,
@@ -441,4 +467,14 @@ private fun CloseGlyph(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(pad, pad), Offset(size.width - pad, size.height - pad), stroke, StrokeCap.Round)
         drawLine(color, Offset(size.width - pad, pad), Offset(pad, size.height - pad), stroke, StrokeCap.Round)
     }
+}
+
+/** True for keys from a gamepad, joystick or D-pad device (never a keyboard's arrows or the IME). */
+private fun KeyEvent.fromController(): Boolean {
+    val native = nativeKeyEvent
+    val source = native.source
+    return AndroidKeyEvent.isGamepadButton(native.keyCode) ||
+        source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+        source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
+        source and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
 }

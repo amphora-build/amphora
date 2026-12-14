@@ -8,6 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 
 /**
  * How many modal surfaces (side sheets, dialogs, menus) are open over a window's page. A host that
@@ -46,12 +49,37 @@ public val LocalModalLayers: ProvidableCompositionLocal<ModalLayers> = staticCom
  * Marks a modal surface as open in [LocalModalLayers] while this call is composed and [active].
  * Every modal component of `:ui` ([AmphoraSideSheet], [AmphoraDialog], [AmphoraMenu]) calls it, so
  * screens never count layers by hand.
+ *
+ * It also hands focus back: the focus stop that opened the surface (the last one focused beside
+ * this call) takes focus again when the surface closes, so a controller lands on the row it left
+ * instead of the window's top-left. Only in key / controller mode, and not when another surface
+ * replaced this one (a menu item that opens a sheet: the sheet returns to the menu's opener).
  */
 @Composable
 public fun ModalLayer(active: Boolean = true) {
     val layers = LocalModalLayers.current
+    val memory = LocalFocusMemory.current
+    val parentDepth = LocalModalDepth.current
+    val inputMode = LocalInputModeManager.current
+    val view = LocalView.current
     DisposableEffect(layers, active) {
-        if (active) layers.push()
-        onDispose { if (active) layers.pop() }
+        if (!active) return@DisposableEffect onDispose {}
+        layers.push()
+        val opener = memory.opener(parentDepth)
+        onDispose {
+            layers.pop()
+            if (opener == null) return@onDispose
+            val depthAfter = layers.depth
+            // After this frame's changes land: the surface's own rows let go, a replacing layer opens.
+            view.post {
+                val returns = shouldReturnFocus(
+                    touchMode = inputMode.inputMode == InputMode.Touch,
+                    layerOpenedSince = layers.depth > depthAfter,
+                    focusedDepth = memory.focused?.depth,
+                    layerDepth = parentDepth + 1,
+                )
+                if (returns) opener.requester.requestFocus()
+            }
+        }
     }
 }
