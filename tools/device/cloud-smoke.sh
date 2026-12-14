@@ -39,16 +39,23 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Default cloud test set: 33-test zero-internet regression matrix (x86 translation,
-# winver switching, D13 COW, CJK fonts, H6 maps cleanliness, D16 fsync stress, ARM64EC P0,
-# 64/32-bit audio & Media Foundation + wmvcore decoding, 3-arch Vulkan offscreen,
-# VK_KHR_present_wait{,2}, and AIO vk/gl/dx7-dx12 x 64/32-bit).
+# Default cloud test set: 45-test zero-internet regression matrix with 100% parity
+# against `smoke.sh full` (x86 translation, winver switching, D13 COW, CJK fonts,
+# H6 maps cleanliness, D16 fsync stress, ARM64EC P0, 64/32-bit audio/media/TLS/DNS/input,
+# DX11 dual-device KeyedMutex, upstream Wine ntdll unwind, SEH crash/ARM64EC unwind guard,
+# 3-arch Vulkan offscreen, VK_KHR_present_wait{,2}, and AIO vk/gl/dx7-dx12 x 64/32-bit).
 if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = "full" ]; then
   TESTS=(
     hello64 hello32 winver
     cow font maps fsyncstress p0test
     audio64 audio32
     media64 media32
+    tls64 tls32
+    dns64 dns32
+    input64 input32
+    keyedmutex64
+    ntdll-unwind64
+    crash64 crash32 crash64-ec crash64-d3d11
     vk-arm64 vk-x64 vk-x86
     presentwait64 presentwait32
     aio64-vk aio32-vk
@@ -61,7 +68,7 @@ if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = 
     aio64-dx12 aio32-dx12
   )
 elif [ "${TESTS[0]}" = "quick" ]; then
-  TESTS=(hello64 hello32 vk-arm64 vk-x64 vk-x86 aio64-dx11 aio32-dx9)
+  TESTS=(hello64 hello32 vk-arm64 vk-x64 vk-x86 keyedmutex64 crash64-ec aio64-dx11 aio32-dx9)
 fi
 
 # Remote mode: stage APK + tools/device + recipe.json to the OCI host and run there.
@@ -99,8 +106,8 @@ CI_LOCK="/data/redroid/ci-work/ci.lock"
 LVP_RELEASE_URL="https://github.com/amphora-build/amphora-engine/releases/download/ci-lavapipe-mesa-26.3.1-r2"
 LVP_SHA256_LIB="2f459a54b293a2275abd5e5948d51c275d0e7a0c25e38f6dda0df04b401d758d"
 LVP_SHA256_HAL="524b782923946e6b6630db5340d352cd87fc33b9e62d09d41776cced602fb928"
-ASSETS_TAR_URL="https://github.com/amphora-build/amphora/releases/download/ci-test-assets-v3/ci-test-assets-v3.tar.gz"
-ASSETS_TAR_SHA256="a9dee82d70b109ec4a63d08131eccd730690a38f89048f58283caa3e7499667f"
+ASSETS_TAR_URL="https://github.com/amphora-build/amphora/releases/download/ci-test-assets-v4/ci-test-assets-v4.tar.gz"
+ASSETS_TAR_SHA256="81549c8ee1b0e3ddcd910138d9fa46008693adb15b8f8f9461b5f5152bea5877"
 AIO_RELEASE_URL="https://cnb.cool/atowerlight/aio-graphics-test/-/releases/download/amphora"
 AIO_SHA256_64="236c5539869f942a218ba6f8486b0d395eb562dee8be612702c0f868cbf09623"
 AIO_SHA256_32="107dfbe80837e20b01118dde2da12fce63fd91ee30424ad2c5e63b836a48e1f0"
@@ -141,15 +148,17 @@ ensure_file() {
 ensure_file "$LVP_RELEASE_URL/libvulkan_lvp.so" "$LVP_SHA256_LIB" "$CI_LVP_DIR/libvulkan_lvp.so"
 ensure_file "$LVP_RELEASE_URL/vulkan.lvp.so" "$LVP_SHA256_HAL" "$CI_LVP_DIR/vulkan.lvp.so"
 
-# Test binaries: x86/vk/media/audio/cow/font/bench from ci-test-assets-v3, AIO from the Amphora CNB fork.
+# Test binaries: probes & upstream ntdll_unwind64 from ci-test-assets-v4, AIO from the Amphora CNB fork.
 if [ "$(cat "$CI_ASSETS_DIR/.ci-test-assets.sha256" 2>/dev/null || true)" != "$ASSETS_TAR_SHA256" ] \
    || [ ! -f "$CI_ASSETS_DIR/x86/hello64.exe" ] \
    || [ ! -f "$CI_ASSETS_DIR/vk/presentwait64.exe" ] \
    || [ ! -f "$CI_ASSETS_DIR/media/mediatest64.exe" ] \
-   || [ ! -f "$CI_ASSETS_DIR/cow/cowtest64.exe" ]; then
-  ensure_file "$ASSETS_TAR_URL" "$ASSETS_TAR_SHA256" "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz"
-  tar -xzf "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz" -C "$CI_ASSETS_DIR"
-  rm -f "$CI_ASSETS_DIR/ci-test-assets-v3.tar.gz"
+   || [ ! -f "$CI_ASSETS_DIR/cow/cowtest64.exe" ] \
+   || [ ! -f "$CI_ASSETS_DIR/keyedmutex/keyedmutex64.exe" ] \
+   || [ ! -f "$CI_ASSETS_DIR/winetests/ntdll_unwind64.exe" ]; then
+  ensure_file "$ASSETS_TAR_URL" "$ASSETS_TAR_SHA256" "$CI_ASSETS_DIR/ci-test-assets-v4.tar.gz"
+  tar -xzf "$CI_ASSETS_DIR/ci-test-assets-v4.tar.gz" -C "$CI_ASSETS_DIR"
+  rm -f "$CI_ASSETS_DIR/ci-test-assets-v4.tar.gz"
   printf '%s\n' "$ASSETS_TAR_SHA256" > "$CI_ASSETS_DIR/.ci-test-assets.sha256"
 fi
 ensure_file "$AIO_RELEASE_URL/AIO-Graphics-Test-64bit.exe" "$AIO_SHA256_64" "$CI_ASSETS_DIR/aio/AIO-Graphics-Test-64bit.exe" 755
@@ -201,7 +210,7 @@ adb -s "$SERIAL" shell '
 # AIO benchmark results under /sdcard/Download/amphora-test/aio/ without permission issues.
 sudo rm -rf "$CI_DATA_DIR/media/0/Download/amphora-test"
 adb -s "$SERIAL" shell "mkdir -p /sdcard/Download/amphora-test"
-for d in x86 vk aio media audio cow font bench; do
+for d in x86 vk aio media audio cow font tls dns input crash keyedmutex winetests bench; do
   if [ -d "$CI_ASSETS_DIR/$d" ]; then
     adb -s "$SERIAL" push "$CI_ASSETS_DIR/$d" /sdcard/Download/amphora-test/ >/dev/null
   fi
@@ -271,6 +280,7 @@ rm -f /tmp/smoke-*.png /tmp/smoke-fail-*.log
 echo "=== Running smoke.sh (${TESTS[*]}) ==="
 rc=0
 ANDROID_SERIAL="$SERIAL" BENCH="${BENCH:-4}" AIO_EXTRA_ENV="D3D_ALWAYS_SOFTWARE=1" \
+  TLS_ARGS="--offline" DNS_ARGS="--offline" \
   "$HERE/smoke.sh" "${TESTS[@]}" | tee "$CI_OUT_DIR/smoke.txt" || rc=${PIPESTATUS[0]}
 
 # Collect artifacts (screenshots + per-test failure diagnostics + recent session logs).

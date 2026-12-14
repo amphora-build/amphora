@@ -57,7 +57,7 @@ case "${1:-}" in
     adb -s "$S" logcat -c
     # single quotes for the device's shell; an argument with one in it is not supported
     sh "am start -n $PKG/.debug.RunActivity --es exe '$exe' --es args '${3:-}' --es set '$set_extra'" >/dev/null
-    if ! poll 60 "logcat -d -s AmphoraRun | grep -q -e started -e failed"; then
+    if ! poll "${RUN_START_TIMEOUT:-90}" "logcat -d -s AmphoraRun | grep -q -e started -e failed"; then
       echo "run.sh: the app did not answer (is the debug build installed?)" >&2; exit 1
     fi
     # the first start on a runtime builds the prefix template, hence the long limit
@@ -72,7 +72,7 @@ case "${1:-}" in
         fi' 2>/dev/null
     adb -s "$S" logcat -c
     sh "am start -n $PKG/.debug.RunActivity --es tool '$tool_name' --es args '${3:-}'" >/dev/null
-    if ! poll 60 "logcat -d -s AmphoraRun | grep -q -e started -e failed"; then
+    if ! poll "${RUN_START_TIMEOUT:-90}" "logcat -d -s AmphoraRun | grep -q -e started -e failed"; then
       echo "run.sh: the app did not answer (is the debug build installed?)" >&2; exit 1
     fi
     line="$(sh "logcat -d -s AmphoraRun" | grep -e started -e failed | tail -n 1 | sed 's/.*AmphoraRun: //')"
