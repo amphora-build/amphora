@@ -50,7 +50,7 @@
    - 合并进 `main` 后由 `publish-content.yml` 事件触发，自动校验、Ed25519 签名并发布到 `/v1/fixes/`。
 
 2. **发布兼容的 Runtime 频道更新（Runtime 频道）**
-   - `amphora-engine` CI 发布新 Runtime Release 后，由 `build.yml`（配 `AMPHORA_PR_TOKEN` 时）自动调用 `ci/open-recipe-pr.py` 向 `amphora` 提交更新 `sdk/src/main/assets/amphora/recipe.json`（含递增 `id` 与 `channelSeq`）的 PR（未改宿主↔`wineandroid.drv` JNI/socket 协议时仍属 `protocol = 1`）。
+   - `amphora-engine` CI 发布新 Runtime Release 后，由 `build.yml`（配 `AMPHORA_PR_TOKEN` 时）自动调用 `ci/open-recipe-pr.py`，以 token 所属账号的身份（`<id>+<login>@users.noreply.github.com`）把 `sdk/src/main/assets/amphora/recipe.json` 的更新（含递增 `id` 与 `channelSeq`）直接推到 `amphora` 的 `main`，不再开 PR（未改宿主↔`wineandroid.drv` JNI/socket 协议时仍属 `protocol = 1`）。
    - 审核并真机验收合并进 `main` 后，由 `publish-content.yml` 自动导出 `p1.json`、Ed25519 签名并发布到 `/v1/runtime/p1.*`。
 
 3. **紧急熔断**
