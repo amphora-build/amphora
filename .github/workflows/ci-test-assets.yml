@@ -99,13 +99,9 @@ jobs:
           i686-w64-mingw32-clang   -O2 -Wall -Werror -o "$STAGE/crash/crash32.exe" tools/crashtest/crashtest.c -ld3d11 -ldxgi
           x86_64-w64-mingw32-clang -O2 -Wall -Werror -o "$STAGE/keyedmutex/keyedmutex64.exe" tools/keyedmutex/keyedmutex.c -ld3d11 -ldxgi -ldxguid -luuid
 
-          # Upstream Wine standalone ntdll unwind test (pinned to recipe.json Wine commit)
-          WINE_COMMIT="$(python3 -c 'import json; print(json.load(open("sdk/src/main/assets/amphora/recipe.json"))["components"]["wine"]["commit"])')"
+          # Upstream Wine standalone ntdll unwind test (shallow clone of amphora-build/proton-wine)
           WINE_SRC="$RUNNER_TEMP/proton-wine"
-          git init -q "$WINE_SRC"
-          git -C "$WINE_SRC" remote add origin https://github.com/amphora-build/proton-wine.git
-          git -C "$WINE_SRC" fetch --depth=1 origin "$WINE_COMMIT"
-          git -C "$WINE_SRC" checkout -q FETCH_HEAD
+          git clone --depth=1 --branch amphora/exp-11.0-20261123b https://github.com/amphora-build/proton-wine.git "$WINE_SRC"
           WINE_SRC="$WINE_SRC" bash tools/winetests/build.sh
           cp tools/winetests/out/ntdll_unwind64.exe "$STAGE/winetests/ntdll_unwind64.exe"
 

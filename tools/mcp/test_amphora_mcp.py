@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,48 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import amphora_mcp as mcp  # noqa: E402
+
+
+def _build_synthetic_pe(*, is_64: bool, imports: list[str]) -> bytes:
+    """Build a minimal valid PE32/PE32+ image with an import table for CI-safe unit tests."""
+    pe_off = 0x80
+    opt_size = 0xF0 if is_64 else 0xE0
+    sec_off = pe_off + 24 + opt_size
+    idata_raw = 0x200
+    idata_rva = 0x2000
+
+    # Build .idata: (len(imports) + 1) 20-byte descriptors followed by NUL-terminated DLL names.
+    name_offset = (len(imports) + 1) * 20
+    descs = bytearray()
+    names = bytearray()
+    for dll in imports:
+        name_rva = idata_rva + name_offset + len(names)
+        descs += struct.pack("<IIIII", 0, 0, 0, name_rva, 0)
+        names += dll.encode("ascii") + b"\x00"
+    descs += b"\x00" * 20
+    idata = bytes(descs + names)
+
+    buf = bytearray(idata_raw + len(idata))
+    buf[0:2] = b"MZ"
+    struct.pack_into("<I", buf, 0x3C, pe_off)
+    buf[pe_off : pe_off + 4] = b"PE\x00\x00"
+    machine = 0x8664 if is_64 else 0x014C
+    struct.pack_into("<HHIIIHH", buf, pe_off + 4, machine, 1, 0, 0, 0, opt_size, 0x0002)
+
+    opt_off = pe_off + 24
+    struct.pack_into("<H", buf, opt_off, 0x20B if is_64 else 0x10B)
+    struct.pack_into("<H", buf, opt_off + 68, 3)  # IMAGE_SUBSYSTEM_WINDOWS_CUI
+    if is_64:
+        struct.pack_into("<I", buf, opt_off + 108, 16)
+        struct.pack_into("<II", buf, opt_off + 120, idata_rva, len(idata))
+    else:
+        struct.pack_into("<I", buf, opt_off + 92, 16)
+        struct.pack_into("<II", buf, opt_off + 104, idata_rva, len(idata))
+
+    buf[sec_off : sec_off + 8] = b".idata\x00\x00"
+    struct.pack_into("<IIII", buf, sec_off + 8, len(idata), idata_rva, len(idata), idata_raw)
+    buf[idata_raw : idata_raw + len(idata)] = idata
+    return bytes(buf)
 
 
 SAMPLE_TELEMETRY = """=== TELEMETRY: sample_vulkan_test ===
@@ -59,16 +102,22 @@ class AmphoraMcpTest(unittest.TestCase):
         self.assertEqual(res["i18n_parity"]["sdk"]["missing_in_zh"], [])
 
     def test_inspect_pe_binary_on_fextest_fixtures(self) -> None:
-        res64 = mcp.tool_inspect_pe_binary({"path": "tools/fextest/hello64.exe"})
-        self.assertEqual(res64["pe_format"], "PE32+")
-        self.assertIn("x86_64", res64["architecture"])
-        self.assertEqual(len(res64["sha256"]), 64)
-        self.assertIn("KERNEL32.dll", res64["imported_dlls"])
+        with tempfile.TemporaryDirectory() as tmp:
+            p64 = Path(tmp) / "sample64.exe"
+            p32 = Path(tmp) / "sample32.exe"
+            p64.write_bytes(_build_synthetic_pe(is_64=True, imports=["KERNEL32.dll", "d3d11.dll"]))
+            p32.write_bytes(_build_synthetic_pe(is_64=False, imports=["KERNEL32.dll"]))
 
-        res32 = mcp.tool_inspect_pe_binary({"path": "tools/fextest/hello32.exe"})
-        self.assertEqual(res32["pe_format"], "PE32")
-        self.assertIn("32-bit", res32["architecture"])
-        self.assertIn("KERNEL32.dll", res32["imported_dlls"])
+            res64 = mcp.tool_inspect_pe_binary({"path": str(p64)})
+            self.assertEqual(res64["pe_format"], "PE32+")
+            self.assertIn("x86_64", res64["architecture"])
+            self.assertEqual(len(res64["sha256"]), 64)
+            self.assertIn("KERNEL32.dll", res64["imported_dlls"])
+
+            res32 = mcp.tool_inspect_pe_binary({"path": str(p32)})
+            self.assertEqual(res32["pe_format"], "PE32")
+            self.assertIn("32-bit", res32["architecture"])
+            self.assertIn("KERNEL32.dll", res32["imported_dlls"])
 
     def test_analyze_telemetry_capture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,26 +149,29 @@ class AmphoraMcpTest(unittest.TestCase):
 
     def test_stdio_jsonrpc_roundtrip(self) -> None:
         script = str(Path(__file__).resolve().parent / "amphora_mcp.py")
-        requests = [
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-            {
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "tools/call",
-                "params": {"name": "inspect_pe_binary", "arguments": {"path": "tools/fextest/hello64.exe"}},
-            },
-        ]
-        stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
-        proc = subprocess.run(
-            [sys.executable, script],
-            input=stdin_payload,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=True,
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pe_path = Path(tmp) / "roundtrip64.exe"
+            pe_path.write_bytes(_build_synthetic_pe(is_64=True, imports=["KERNEL32.dll"]))
+            requests = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "inspect_pe_binary", "arguments": {"path": str(pe_path)}},
+                },
+            ]
+            stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+            proc = subprocess.run(
+                [sys.executable, script],
+                input=stdin_payload,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
         responses = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
         self.assertEqual(len(responses), 3)
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "amphora-inspector")
