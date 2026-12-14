@@ -136,13 +136,14 @@ internal fun engineDllOverrides(runtime: InstalledRuntime, prefixDir: File? = nu
         if (File(win64Dir, "icu.dll").isFile && !File(win64Dir, "icuuc68.dll").isFile) {
             put("icu", "")
         }
-        // Keep native d3dcompiler_47 active across thin-prefix rebuilds once installed into the prefix.
+        // Keep native d3dcompiler_47 active across thin-prefix rebuilds once installed into the prefix,
+        // falling back to builtin if a different bitness lacks a native copy.
         if (prefixDir != null && hasNativePrefixDll(prefixDir, "d3dcompiler_47.dll")) {
-            put("d3dcompiler_47", "n")
+            put("d3dcompiler_47", "n,b")
         }
     }
 
-private fun hasNativePrefixDll(prefixDir: File, dllName: String): Boolean {
+internal fun hasNativePrefixDll(prefixDir: File, dllName: String): Boolean {
     val candidates =
         listOf(
             File(prefixDir, "drive_c/windows/system32/$dllName"),

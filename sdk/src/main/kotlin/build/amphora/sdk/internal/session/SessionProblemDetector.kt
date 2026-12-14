@@ -37,6 +37,7 @@ internal object SessionProblemDetector {
 
     internal fun detectFromExitReason(reason: Int): SessionProblem? = when (reason) {
         ApplicationExitInfo.REASON_LOW_MEMORY -> SessionProblem.OutOfMemory
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> SessionProblem.ProcessLimit
         ApplicationExitInfo.REASON_CRASH_NATIVE -> SessionProblem.NativeCrash
         ApplicationExitInfo.REASON_ANR -> SessionProblem.Anr
         else -> null
@@ -52,7 +53,9 @@ internal object SessionProblemDetector {
                         SessionProblem.MissingMono
                     isMissingDllLine(line) -> SessionProblem.MissingDll
                     line.contains(":err:vulkan:") -> SessionProblem.VulkanFailed
-                    line.contains("wine:") && line.contains("starting debugger...") -> SessionProblem.AppCrash
+                    (line.contains("wine:") && line.contains("starting debugger...")) ||
+                        (line.contains(":err:seh:NtRaiseException") && line.contains("unable to dispatch exception")) ->
+                        SessionProblem.AppCrash
                     else -> null
                 }
             if (candidate != null && (found == null || priority(candidate) < priority(found))) {

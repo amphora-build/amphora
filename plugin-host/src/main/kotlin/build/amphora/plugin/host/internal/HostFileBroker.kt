@@ -12,6 +12,9 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
  * The host's side of `IFileBroker` for one install: a capability on [rootDir] (the game directory)
@@ -29,6 +32,7 @@ internal class HostFileBroker(
     private val allocatable: (File) -> Long = File::getUsableSpace,
 ) : IFileBroker.Stub() {
     private val sandbox = SandboxPath(rootDir)
+    private val rwLock = ReentrantReadWriteLock()
 
     @Volatile
     var revoked: Boolean = false
@@ -36,10 +40,17 @@ internal class HostFileBroker(
 
     /** Cuts the plugin off: every later call throws [SecurityException]. */
     fun revoke() {
-        revoked = true
+        rwLock.write { revoked = true }
     }
 
-    override fun open(relPath: String, mode: Int): ParcelFileDescriptor = guarded {
+    override fun open(relPath: String, mode: Int): ParcelFileDescriptor =
+        if (mode and ParcelFileDescriptor.MODE_CREATE != 0) {
+            guardedWrite { openLocked(relPath, mode) }
+        } else {
+            guardedRead { openLocked(relPath, mode) }
+        }
+
+    private fun openLocked(relPath: String, mode: Int): ParcelFileDescriptor {
         require(mode and ALLOWED_MODES.inv() == 0) { "Unsupported mode bits 0x${Integer.toHexString(mode)}" }
         val segments = sandbox.parse(relPath)
         val file =
@@ -49,13 +60,16 @@ internal class HostFileBroker(
                 sandbox.resolveExisting(segments) ?: throw FileNotFoundException("No such file: $relPath")
             }
         require(!file.isDirectory) { "Is a directory: $relPath" }
-        opener(file, mode)
+        return opener(file, mode)
     }
 
-    override fun rename(fromRel: String, toRel: String): Boolean = guarded {
+    override fun rename(fromRel: String, toRel: String): Boolean = guardedWrite {
         val fromSegments = sandbox.parse(fromRel)
         val toSegments = sandbox.parse(toRel)
-        val from = sandbox.resolveExisting(fromSegments) ?: return@guarded false
+        val from = sandbox.resolveExisting(fromSegments) ?: return@guardedWrite false
+        if (Files.isSymbolicLink(from.toPath())) {
+            throw SecurityException("Cannot rename symbolic link: $fromRel")
+        }
         var to = sandbox.resolveForCreate(toSegments)
         // A case-only rename resolves the target to the source itself: rename to the new spelling.
         if (exists(to) && Files.isSameFile(from.toPath(), to.toPath())) to = File(to.parentFile, toSegments.last())
@@ -67,8 +81,8 @@ internal class HostFileBroker(
         }
     }
 
-    override fun delete(relPath: String, recursive: Boolean): Boolean = guarded {
-        val file = sandbox.resolveExisting(sandbox.parse(relPath)) ?: return@guarded false
+    override fun delete(relPath: String, recursive: Boolean): Boolean = guardedWrite {
+        val file = sandbox.resolveExisting(sandbox.parse(relPath)) ?: return@guardedWrite false
         val path = file.toPath()
         val link = Files.isSymbolicLink(path)
         if (!link && file.canonicalFile == sandbox.root) throw SecurityException("Cannot delete the game root")
@@ -84,11 +98,11 @@ internal class HostFileBroker(
         }
     }
 
-    override fun stat(relPath: String): FileStat? = guarded {
+    override fun stat(relPath: String): FileStat? = guardedRead {
         sandbox.resolveExisting(sandbox.parse(relPath, allowRoot = true))?.let(::statOf)
     }
 
-    override fun list(relPath: String, pageToken: String?, pageSize: Int): FileListPage = guarded {
+    override fun list(relPath: String, pageToken: String?, pageSize: Int): FileListPage = guardedRead {
         require(pageSize >= 1) { "pageSize must be >= 1, was $pageSize" }
         val dir = sandbox.resolveExisting(sandbox.parse(relPath, allowRoot = true))
             ?: throw FileNotFoundException("No such directory: $relPath")
@@ -113,16 +127,29 @@ internal class HostFileBroker(
         }
     }
 
-    override fun allocatableBytes(): Long = guarded { allocatable(sandbox.root) }
+    override fun allocatableBytes(): Long = guardedRead { allocatable(sandbox.root) }
 
     private fun statOf(file: File): FileStat = FileStat().apply {
+        val path = file.toPath()
+        val attrs =
+            runCatching {
+                Files.readAttributes(
+                    path,
+                    java.nio.file.attribute.BasicFileAttributes::class.java,
+                    LinkOption.NOFOLLOW_LINKS,
+                )
+            }.getOrNull()
         relPath = sandbox.relative(file)
-        isDir = file.isDirectory
-        sizeBytes = if (isDir) 0 else file.length()
-        mtimeMs = file.lastModified()
+        isDir = attrs?.isDirectory == true
+        sizeBytes = if (attrs != null && attrs.isRegularFile) attrs.size() else 0L
+        mtimeMs = attrs?.lastModifiedTime()?.toMillis() ?: 0L
     }
 
-    private inline fun <T> guarded(block: () -> T): T {
+    private inline fun <T> guardedRead(block: () -> T): T = rwLock.read { guardedBody(block) }
+
+    private inline fun <T> guardedWrite(block: () -> T): T = rwLock.write { guardedBody(block) }
+
+    private inline fun <T> guardedBody(block: () -> T): T {
         if (revoked) throw SecurityException("FileBroker revoked")
         val uid = callingUid()
         if (uid != pluginUid) throw SecurityException("FileBroker caller uid $uid is not the plugin")

@@ -108,6 +108,7 @@
     <string name="amphora_session_phase_ending">正在结束</string>
 
     <string name="amphora_problem_oom">被系统因内存不足终止</string>
+    <string name="amphora_problem_process_limit">被系统因进程或后台限制终止</string>
     <string name="amphora_problem_native_crash">引擎或显卡驱动发生原生崩溃</string>
     <string name="amphora_problem_anr">会话无响应被终止</string>
     <string name="amphora_problem_app_crash">程序发生崩溃</string>

@@ -543,20 +543,33 @@ internal object SessionHost : WindowTree.Events {
 
         scope.launch {
             val lock = SessionLock(File(spec.lockFile))
+            val sessionRecords = SessionRecords(File(spec.recordFile))
+            val initialRecord =
+                SessionRecord(
+                    spec = spec,
+                    pid = Process.myPid(),
+                    startedAt = startedAt,
+                    lastSeen = System.currentTimeMillis(),
+                    phase = phase,
+                    desktop = desktopSize,
+                    presents = pacing.totalPresents,
+                    pacing = pacingSummaryLine(),
+                    diagnostics = diagnostics?.summaryLines().orEmpty(),
+                )
             try {
                 withContext(Dispatchers.IO) {
                     lock.hold()
                     if (File(File(spec.lockFile).parentFile, "dispatch").readText() != spec.id) {
                         throw IOException("Session dispatch superseded")
                     }
+                    sessionRecords.writeOrThrow(initialRecord)
                 }
             } catch (e: IOException) {
                 lock.close()
                 return@launch fail(strings.getString(R.string.amphora_err_lock_session, e.message ?: ""), e)
             }
             sessionLock = lock
-            records = SessionRecords(File(spec.recordFile))
-            writeRecord()
+            records = sessionRecords
             heartbeat =
                 scope.launch {
                     while (isActive) {
@@ -943,6 +956,7 @@ internal object SessionHost : WindowTree.Events {
                 tree?.releaseKeySource("kbm:wasd")
                 tree?.releaseKeySource("kbm:leftPrimary")
                 for (i in 0 until 4) tree?.releaseKeySource("kbm:quick:$i")
+                tree?.clearModifierLatches()
             }
         }
 
@@ -1017,6 +1031,7 @@ internal object SessionHost : WindowTree.Events {
                 )) {
                     tree?.releaseKeySource("pad:btn:$bit")
                 }
+                tree?.clearModifierLatches()
             }
         }
 

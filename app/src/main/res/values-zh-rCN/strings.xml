@@ -174,6 +174,7 @@
     <string name="redist_failed">运行库安装失败：%1$s</string>
     <string name="redist_recommended_tag">推荐</string>
     <string name="redist_installed_tag">已安装</string>
+    <string name="redist_update_tag">有新版</string>
     <string name="redist_recommended_hint">建议为本游戏安装：%1$s（来源：%2$s）</string>
     <string name="redist_source_installscript">installscript.vdf</string>
     <string name="redist_source_fix">推荐兼容规则</string>
@@ -662,6 +663,8 @@
     <string name="session_hint_oom">系统因内存不足结束了会话。可在游戏设置中适当降低分辨率或限制显存/缓存上限。</string>
     <string name="session_hint_vulkan">Vulkan 初始化失败。请确认当前 GPU 在支持范围内，或尝试调整 D3D12 特性级别 / 切换 DX11。</string>
     <string name="session_hint_phantom_kill">若游戏刚启动或切后台后突然退出，可能是系统子进程限制（Phantom Process）或省电策略查杀了 Wine 子进程。Android 14+ 可在「开发者选项」开启「停用子进程限制」，并将 Amphora 设为不受电池优化限制。</string>
+    <string name="session_btn_battery_settings">电池设置</string>
+    <string name="session_btn_dev_options">开发者选项</string>
     <string name="session_hint_cpu_cap">检测到系统省电/温控策略限制了 CPU 频率上限（大核 %1$d%%，%2$s / %3$s GHz）。建议在设备自带「游戏助手」中为 Amphora 开启性能或狂暴模式，可明显加快加载并提升帧率。</string>
     <string name="cloud_sync_phase_checking">正在检查云存档…</string>
     <string name="cloud_sync_phase_downloading">正在下载云存档…</string>
@@ -844,6 +847,16 @@
     <string name="system_notifications_title">下载进度通知</string>
     <string name="system_notifications_granted">已允许</string>
     <string name="system_notifications_denied">未允许，后台下载不会显示通知</string>
+    <string name="system_battery_title">后台与子进程限制</string>
+    <string name="system_battery_unrestricted">不受限制</string>
+    <string name="system_battery_unrestricted_desc">已加入系统电池优化白名单</string>
+    <string name="system_battery_restricted_desc">建议将 Amphora 设为「不受限制」，避免切后台或长时间游玩时被系统查杀</string>
+    <string name="system_btn_open_settings">前往设置</string>
+    <string name="system_battery_disclosure">子进程限制与开发者选项</string>
+    <string name="system_battery_phantom_api34">若含启动器或内置浏览器的游戏突然闪退，请在「开发者选项」中开启「停用子进程限制」。</string>
+    <string name="system_battery_phantom_api31">Android 12–13 若多进程游戏突然退出，可通过电脑执行一次以下 ADB 命令解除子进程上限：</string>
+    <string name="system_battery_adb_label">ADB 命令</string>
+    <string name="system_battery_warning">请勿开启「停用硬件叠加层」或限制「后台进程上限」，这两项会降低 Wine 稳定性与帧率表现。</string>
     <string name="btn_open">打开</string>
     <string name="browse_files_title">浏览文件</string>
     <string name="browse_pick_folder_title">选择文件夹</string>

@@ -443,6 +443,68 @@ class WineRegistryTest {
     }
 
     @Test
+    fun `preservedVcRuntimeSections keeps newer installed VC keys and never downgrades newer template`() {
+        val oldSystem =
+            WineRegistry.parse(
+                """
+                |WINE REGISTRY Version 2
+                |
+                |[Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64] 1700000100
+                |"Installed"=dword:00000001
+                |"Major"=dword:0000000e
+                |"Minor"=dword:00000034
+                |"Bld"=dword:000090a1
+                |"Rbld"=dword:00000000
+                |"Version"="v14.52.37025.00"
+                |
+                |[Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\arm64] 1700000100
+                |"Installed"=dword:00000001
+                |"Major"=dword:0000000e
+                |"Minor"=dword:00000034
+                |"Bld"=dword:000090a1
+                |"Rbld"=dword:00000000
+                |
+                |[Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86] 1700000100
+                |"Installed"=dword:00000001
+                |"Major"=dword:0000000e
+                |"Minor"=dword:00000028
+                |"Bld"=dword:00008000
+                |"Rbld"=dword:00000000
+                |
+                """.trimMargin(),
+            )
+        val newSystem =
+            WineRegistry.parse(
+                """
+                |WINE REGISTRY Version 2
+                |
+                |[Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64] 1700000200
+                |"Installed"=dword:00000001
+                |"Major"=dword:0000000e
+                |"Minor"=dword:0000002a
+                |"Bld"=dword:00008681
+                |"Rbld"=dword:00000000
+                |
+                |[Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86] 1700000200
+                |"Installed"=dword:00000001
+                |"Major"=dword:0000000e
+                |"Minor"=dword:0000002a
+                |"Bld"=dword:00008681
+                |"Rbld"=dword:00000000
+                |
+                """.trimMargin(),
+            )
+        val preserved = WineRegistry.preservedVcRuntimeSections(oldSystem, newSystem)
+        assertEquals(
+            listOf(
+                "software\\microsoft\\visualstudio\\14.0\\vc\\runtimes\\x64",
+                "software\\microsoft\\visualstudio\\14.0\\vc\\runtimes\\arm64",
+            ),
+            preserved.map { it.key },
+        )
+    }
+
+    @Test
     fun `applying a patch merges in place, appends new keys, and leaves the template untouched`() {
         val template = WineRegistry.parse(TEMPLATE)
         val sf6 =

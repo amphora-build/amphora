@@ -187,6 +187,7 @@
     <string name="redist_failed">Runtime install failed: %1$s</string>
     <string name="redist_recommended_tag">Recommended</string>
     <string name="redist_installed_tag">Installed</string>
+    <string name="redist_update_tag">Update</string>
     <string name="redist_recommended_hint">Recommended for this game: %1$s (from %2$s)</string>
     <string name="redist_source_installscript">installscript.vdf</string>
     <string name="redist_source_fix">compatibility rules</string>
@@ -697,6 +698,8 @@
     <string name="session_hint_oom">Android terminated the session due to memory pressure. Try lowering Display Resolution or Shader Cache Limit in Game Settings.</string>
     <string name="session_hint_vulkan">Vulkan initialization failed. Check that your GPU is supported, or try adjusting D3D12 Feature Level / switching to DX11.</string>
     <string name="session_hint_phantom_kill">If the game exited right after starting or after switching apps, Android may have killed Wine\'s child processes. On Android 14+, enable \"Disable child process restrictions\" in Developer Options and exempt Amphora from battery optimization.</string>
+    <string name="session_btn_battery_settings">Battery settings</string>
+    <string name="session_btn_dev_options">Developer options</string>
     <string name="session_hint_cpu_cap">System power policy capped CPU speed (prime cluster %1$d%%, %2$s / %3$s GHz). Enable Performance mode for Amphora in your device\'s Game Assistant to speed up loading and frame rates.</string>
     <string name="cloud_sync_phase_checking">Checking cloud saves…</string>
     <string name="cloud_sync_phase_downloading">Downloading cloud saves…</string>
@@ -888,6 +891,16 @@
     <string name="system_notifications_title">Download notifications</string>
     <string name="system_notifications_granted">Allowed</string>
     <string name="system_notifications_denied">Not allowed — background downloads stay silent</string>
+    <string name="system_battery_title">Background &amp; process limits</string>
+    <string name="system_battery_unrestricted">Unrestricted</string>
+    <string name="system_battery_unrestricted_desc">Exempt from Android battery optimization</string>
+    <string name="system_battery_restricted_desc">Recommended: set Amphora to Unrestricted so Android does not kill games in the background</string>
+    <string name="system_btn_open_settings">Open settings</string>
+    <string name="system_battery_disclosure">Child process limit &amp; developer options</string>
+    <string name="system_battery_phantom_api34">If games with launchers or built-in browsers close unexpectedly, enable \"Disable child process restrictions\" in Developer Options.</string>
+    <string name="system_battery_phantom_api31">On Android 12–13, if games with multiple child processes close unexpectedly, run this once over ADB:</string>
+    <string name="system_battery_adb_label">ADB command</string>
+    <string name="system_battery_warning">Do not enable \"Disable HW overlays\" or restrict \"Background process limit\" — both degrade Wine stability and frame pacing.</string>
     <string name="btn_open">Open</string>
     <string name="browse_files_title">Browse Files</string>
     <string name="browse_pick_folder_title">Choose Folder</string>

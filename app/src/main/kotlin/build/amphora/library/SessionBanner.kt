@@ -1,6 +1,11 @@
 package build.amphora.library
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -247,6 +252,9 @@ fun EndedSessionBanner(
                 icon = Icons.Outlined.SwapHoriz,
             )
         }
+        val showPhantomHint =
+            switchTarget == null &&
+                (problem == SessionProblem.ProcessLimit || (!session.reachedDesktop && problem == null))
         val hintText =
             when {
                 switchTarget != null -> null
@@ -258,7 +266,7 @@ fun EndedSessionBanner(
                     stringResource(R.string.session_hint_oom)
                 problem == SessionProblem.VulkanFailed ->
                     stringResource(R.string.session_hint_vulkan)
-                !session.reachedDesktop && problem == null ->
+                showPhantomHint ->
                     stringResource(R.string.session_hint_phantom_kill)
                 cpuCapHint != null ->
                     stringResource(
@@ -271,6 +279,46 @@ fun EndedSessionBanner(
             }
         if (hintText != null) {
             Text(hintText, style = MaterialTheme.typography.bodySmall, color = Amphora.colors.textMuted)
+        }
+        if (showPhantomHint) {
+            val ctx = LocalContext.current
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AmphoraButton(
+                    stringResource(R.string.session_btn_battery_settings),
+                    {
+                        val intent =
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { ctx.startActivity(intent) }
+                    },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    AmphoraButton(
+                        stringResource(R.string.session_btn_dev_options),
+                        {
+                            val devIntent =
+                                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            if (runCatching { ctx.startActivity(devIntent) }.isFailure) {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            }
+                        },
+                        kind = ButtonKind.Ghost,
+                        size = ButtonSize.Compact,
+                    )
+                }
+            }
         }
     }
 }

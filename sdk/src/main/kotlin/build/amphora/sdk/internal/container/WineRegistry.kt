@@ -575,6 +575,69 @@ internal object WineRegistry {
     private val STRING_TAGS =
         listOf("\"" to REG_SZ, "str:\"" to REG_SZ, "str(2):\"" to REG_EXPAND_SZ, "str(7):\"" to REG_MULTI_SZ)
 
+    /**
+     * Returns VC++ runtime registry sections (`Software\[Wow6432Node\]Microsoft\VisualStudio\{10.0,12.0,14.0}\VC\Runtimes\*`)
+     * from [oldSystem] that have `Installed == 1` and are strictly newer than (or absent from) [newSystem],
+     * so thin-prefix rebuilds never downgrade a user-installed VC++ redist back to Wine's builtin version.
+     */
+    internal fun preservedVcRuntimeSections(oldSystem: RegistryFile, newSystem: RegistryFile): List<RegistrySection> {
+        val newByKey = newSystem.sections.associateBy { it.key }
+        val result = ArrayList<RegistrySection>()
+        for (oldSec in oldSystem.sections) {
+            if (!isVcRuntimeSectionKey(oldSec.key)) continue
+            if (readDwordValue(oldSec, "installed") != 1u) continue
+            val oldVer = vcRuntimeVersion(oldSec)
+            val newSec = newByKey[oldSec.key]
+            val keep =
+                if (newSec == null || readDwordValue(newSec, "installed") != 1u) {
+                    true
+                } else {
+                    compareVersionTuple(oldVer, vcRuntimeVersion(newSec)) > 0
+                }
+            if (keep) result += oldSec.copy()
+        }
+        return result
+    }
+
+    private fun isVcRuntimeSectionKey(normalizedKey: String): Boolean {
+        val rest =
+            when {
+                normalizedKey.startsWith("software\\microsoft\\visualstudio\\") ->
+                    normalizedKey.removePrefix("software\\microsoft\\visualstudio\\")
+                normalizedKey.startsWith("software\\wow6432node\\microsoft\\visualstudio\\") ->
+                    normalizedKey.removePrefix("software\\wow6432node\\microsoft\\visualstudio\\")
+                else -> return false
+            }
+        val parts = rest.split('\\')
+        return parts.size == 4 &&
+            parts[0] in VC_RUNTIME_SERIES &&
+            parts[1] == "vc" &&
+            parts[2] == "runtimes" &&
+            parts[3].isNotEmpty()
+    }
+
+    private fun readDwordValue(section: RegistrySection, lowerName: String): UInt? {
+        val value = section.values[lowerName]?.value ?: return null
+        if (value.type != REG_DWORD || value.data.size != 4) return null
+        return value.data.foldIndexed(0u) { i, acc, b -> acc or (b.toUByte().toUInt() shl (8 * i)) }
+    }
+
+    private fun vcRuntimeVersion(section: RegistrySection): LongArray = longArrayOf(
+        readDwordValue(section, "major")?.toLong() ?: 0L,
+        readDwordValue(section, "minor")?.toLong() ?: 0L,
+        readDwordValue(section, "bld")?.toLong() ?: 0L,
+        readDwordValue(section, "rbld")?.toLong() ?: 0L,
+    )
+
+    private fun compareVersionTuple(a: LongArray, b: LongArray): Int {
+        for (i in 0 until minOf(a.size, b.size)) {
+            if (a[i] != b[i]) return a[i].compareTo(b[i])
+        }
+        return 0
+    }
+
+    private val VC_RUNTIME_SERIES = setOf("10.0", "12.0", "14.0")
+
     /** `Software\<vendor>` subtrees Wine, the OS or the runtime own. */
     private val EXCLUDED = setOf("wine", "classes", "policies", "clients", "odbc", "mono", "khronos")
 }

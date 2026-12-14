@@ -150,6 +150,7 @@ public enum class SessionProblem(
     @get:StringRes public val labelRes: Int,
 ) {
     OutOfMemory("Killed by Android (out of memory)", R.string.amphora_problem_oom),
+    ProcessLimit("Killed by Android (process or battery limit)", R.string.amphora_problem_process_limit),
     NativeCrash("Engine or GPU driver crashed", R.string.amphora_problem_native_crash),
     Anr("Session stopped responding", R.string.amphora_problem_anr),
     AppCrash("Program crashed", R.string.amphora_problem_app_crash),

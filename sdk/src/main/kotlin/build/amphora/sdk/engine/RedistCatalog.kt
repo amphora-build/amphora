@@ -53,31 +53,31 @@ public data class RedistRecommendation(val pack: RedistPackage, val sources: Lis
 public object RedistCatalog {
     public val VC2022_X64: RedistPackage = RedistPackage(
         id = "vcrun2022_x64",
-        title = "Visual C++ 2015–2022 (64-bit)",
-        shortTitle = "VC++ 2015–2022 (64-bit)",
+        title = "Visual C++ 2015–2026 (64-bit)",
+        shortTitle = "VC++ 2015–2026 (64-bit)",
         url =
         "https://download.visualstudio.microsoft.com/download/pr/" +
-            "3d45ef10-4d79-4d96-ba6f-3b0615ee9602/" +
-            "CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/" +
+            "abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/" +
+            "7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/" +
             "VC_redist.x64.exe",
-        fileName = "vc_redist_2022_x64.exe",
-        size = 25_635_768L,
-        sha256 = "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+        fileName = "vc_redist_2026_x64.exe",
+        size = 18_863_152L,
+        sha256 = "7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835",
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
     public val VC2022_X86: RedistPackage = RedistPackage(
         id = "vcrun2022_x86",
-        title = "Visual C++ 2015–2022 (32-bit)",
-        shortTitle = "VC++ 2015–2022 (32-bit)",
+        title = "Visual C++ 2015–2026 (32-bit)",
+        shortTitle = "VC++ 2015–2026 (32-bit)",
         url =
         "https://download.visualstudio.microsoft.com/download/pr/" +
-            "3d45ef10-4d79-4d96-ba6f-3b0615ee9602/" +
-            "0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/" +
+            "9b86116f-5f77-4f8f-8eba-bcea3cbdddc6/" +
+            "067B997E8E2D444EDA6F5ADCE816FCAB23154192C4C04F8EEBB24B01A757F4BF/" +
             "VC_redist.x86.exe",
-        fileName = "vc_redist_2022_x86.exe",
-        size = 13_953_392L,
-        sha256 = "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64",
+        fileName = "vc_redist_2026_x86.exe",
+        size = 6_917_368L,
+        sha256 = "067b997e8e2d444eda6f5adce816fcab23154192c4c04f8eebb24b01a757f4bf",
         mode = RedistInstallMode.DirectExe(listOf("/install", "/quiet", "/norestart")),
     )
 
@@ -252,7 +252,7 @@ public object RedistCatalog {
     public fun forAddonSlug(slug: String, arch: PeArch? = null): RedistPackage? {
         val x86 = arch == PeArch.X86
         return when (slug.trim().lowercase()) {
-            "vcrun2022", "vcrun2019", "vcrun2017", "vcrun2015", "ucrtbase2019", "mfc140" ->
+            "vcrun2026", "vcrun2022", "vcrun2019", "vcrun2017", "vcrun2015", "ucrtbase2019", "mfc140" ->
                 if (x86) VC2022_X86 else VC2022_X64
             "vcrun2013" -> if (x86) VC2013_X86 else VC2013_X64
             "vcrun2010" -> if (x86) VC2010_X86 else VC2010_X64

@@ -33,9 +33,9 @@ internal object WineProcesses {
 
     private const val POLL_MS = 50L
     private const val DRAIN_POLL_MS = 100L
-    private const val DEFAULT_TERM_GRACE_MS = 1_000L
+    private const val DEFAULT_TERM_GRACE_MS = 3_000L
     private const val DEFAULT_KILL_GRACE_MS = 1_000L
-    private const val DEFAULT_DRAIN_GRACE_MS = 2_000L
+    private const val DEFAULT_DRAIN_GRACE_MS = 6_000L
 
     data class Entry(val pid: Int, val comm: String, val state: Char, val threads: Int, val detail: String) {
         val isZombieLeaderGhost: Boolean get() = state == 'Z' && threads > 1

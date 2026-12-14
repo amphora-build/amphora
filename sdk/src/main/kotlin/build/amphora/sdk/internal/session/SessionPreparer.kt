@@ -7,6 +7,7 @@ import build.amphora.sdk.engine.InstalledRuntime
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.PrepareStep
 import build.amphora.sdk.internal.container.WineRegistry
+import build.amphora.sdk.internal.engine.hasNativePrefixDll
 import build.amphora.sdk.internal.sdkString
 import build.amphora.sdk.internal.settings.GameFixActions
 import build.amphora.sdk.library.Game
@@ -93,7 +94,8 @@ internal class SessionPreparer(
                         shaderSyncMs = shaderPrep?.sync?.durationMs ?: 0L,
                         fossilizeMs = shaderPrep?.replay?.durationMs ?: 0L,
                     )
-                val finalSpec = (shaderPrep?.spec ?: spec).copy(prepTimings = prepTimings)
+                val baseSpec = (shaderPrep?.spec ?: spec).copy(prepTimings = prepTimings)
+                val finalSpec = ensurePostPrepareDllOverrides(baseSpec)
                 val regWarnings = WineRegistry.applyLaunchEntries(File(finalSpec.prefixDir), plan.registryEntries)
                 val (iniApplied, iniWarnings) =
                     if (game != null && plan.iniPatches.isNotEmpty()) {
@@ -107,6 +109,7 @@ internal class SessionPreparer(
                 val log = SessionLog(File(finalSpec.logFile))
                 log.start()
                 log.header(finalSpec, plan.config, allWarnings, plan.redactedEnvKeys)
+                WineServer.prewarm(finalSpec)
                 if (plan.appliedFixNotes.isNotEmpty() || iniApplied > 0) {
                     val parts = buildList {
                         addAll(plan.appliedFixNotes)
@@ -137,5 +140,17 @@ internal class SessionPreparer(
                 finalSpec to allWarnings
             }
         return plan.copy(spec = finalSpec, warnings = finalWarnings)
+    }
+
+    /** Re-checks prefix-installed native DLL overrides after [PrefixStore.prepare] may have rebuilt the prefix. */
+    private fun ensurePostPrepareDllOverrides(spec: SessionSpec): SessionSpec {
+        val prefixDir = File(spec.prefixDir)
+        if (!hasNativePrefixDll(prefixDir, "d3dcompiler_47.dll")) return spec
+        val existing = spec.env["WINEDLLOVERRIDES"].orEmpty()
+        if (existing.split(';').any { it.substringBefore('=').equals("d3dcompiler_47", ignoreCase = true) }) {
+            return spec
+        }
+        val merged = if (existing.isEmpty()) "d3dcompiler_47=n,b" else "$existing;d3dcompiler_47=n,b"
+        return spec.copy(env = spec.env + ("WINEDLLOVERRIDES" to merged))
     }
 }

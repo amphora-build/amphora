@@ -113,6 +113,7 @@
     <string name="amphora_session_phase_ending">Ending</string>
 
     <string name="amphora_problem_oom">Killed by Android (out of memory)</string>
+    <string name="amphora_problem_process_limit">Killed by Android (process or battery limit)</string>
     <string name="amphora_problem_native_crash">Engine or GPU driver crashed</string>
     <string name="amphora_problem_anr">Session stopped responding</string>
     <string name="amphora_problem_app_crash">Program crashed</string>

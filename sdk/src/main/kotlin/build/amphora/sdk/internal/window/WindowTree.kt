@@ -445,6 +445,11 @@ internal class WindowTree(
         if (hwnd != 0) keyDispatcher.releaseSource(hwnd, source)
     }
 
+    internal fun clearModifierLatches() {
+        val hwnd = activeHwnd()
+        if (hwnd != 0) keyDispatcher.clearModifierLatches(hwnd)
+    }
+
     internal fun releaseAllKeys() {
         val hwnd = activeHwnd()
         if (hwnd != 0) keyDispatcher.releaseAll(hwnd)

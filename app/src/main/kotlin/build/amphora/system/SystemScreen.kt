@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.Download
@@ -86,6 +89,7 @@ import build.amphora.sdk.logs.LogFile
 import build.amphora.sdk.session.SessionState
 import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.Screen
+import build.amphora.shell.rememberCopier
 import build.amphora.shell.rememberLaunchGate
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraSwitch
@@ -1072,6 +1076,8 @@ private fun GeneralPanel(
             )
         }
         Hairline()
+        BackgroundLimitsRow()
+        Hairline()
         ListRow(
             stringResource(R.string.system_btn_licenses),
             leading = { IconTile(Icons.Outlined.Gavel) },
@@ -1089,6 +1095,120 @@ private fun openNotificationSettings(context: Context) {
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    val intent =
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+private fun openDeveloperOptions(context: Context) {
+    val devIntent =
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(devIntent) }.isFailure) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+}
+
+private fun isBatteryUnrestricted(context: Context): Boolean = runCatching {
+    context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+}.getOrDefault(false)
+
+private const val PHANTOM_ADB_CMD =
+    "adb shell \"/system/bin/device_config put activity_manager " +
+        "max_phantom_processes 2147483647\""
+
+@Composable
+private fun BackgroundLimitsRow() {
+    val colors = Amphora.colors
+    val context = LocalContext.current
+    val copy = rememberCopier()
+    var unrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val copyLabel = stringResource(R.string.system_battery_adb_label)
+    LifecycleResumeEffect(context) {
+        unrestricted = isBatteryUnrestricted(context)
+        onPauseOrDispose {}
+    }
+    Column(Modifier.fillMaxWidth()) {
+        ListRow(
+            stringResource(R.string.system_battery_title),
+            detail = stringResource(
+                if (unrestricted) {
+                    R.string.system_battery_unrestricted_desc
+                } else {
+                    R.string.system_battery_restricted_desc
+                },
+            ),
+            leading = { IconTile(Icons.Outlined.BatterySaver) },
+            trailing = {
+                if (unrestricted) {
+                    StatusPill(stringResource(R.string.system_battery_unrestricted), Tone.Ok)
+                } else {
+                    AmphoraButton(
+                        stringResource(R.string.system_btn_open_settings),
+                        { openBatteryOptimizationSettings(context) },
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                    )
+                }
+            },
+        )
+        InlineDisclosure(
+            stringResource(R.string.system_battery_disclosure),
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            modifier = Modifier.padding(start = 54.dp, end = 10.dp, bottom = 6.dp),
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                Text(
+                    stringResource(R.string.system_battery_phantom_api34),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                AmphoraButton(
+                    stringResource(R.string.session_btn_dev_options),
+                    { openDeveloperOptions(context) },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                )
+            } else {
+                Text(
+                    stringResource(R.string.system_battery_phantom_api31),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    PHANTOM_ADB_CMD,
+                    style = Amphora.type.monoSmall,
+                    color = colors.text,
+                )
+                Spacer(Modifier.height(6.dp))
+                AmphoraButton(
+                    stringResource(R.string.btn_copy),
+                    { copy(copyLabel, PHANTOM_ADB_CMD) },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.ContentCopy,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.system_battery_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textFaint,
+            )
+        }
+    }
 }
 
 private fun hasNotificationPermission(context: Context): Boolean =

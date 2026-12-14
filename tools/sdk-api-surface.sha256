@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:e7338e6a582ca67e8baccb965ba718e303ccf8b36fcec7a173897f3b1aa55fab
+sha256:20d05519ce78b198b2c57c9d8406879c172e515176eadc6e4322168876f8ec92
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -762,6 +762,7 @@ public final class build.amphora.sdk.engine.RedistManager {
   public build.amphora.sdk.engine.RedistManager(build.amphora.sdk.internal.AmphoraPaths, kotlinx.coroutines.CoroutineScope, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.engine.Downloader, build.amphora.sdk.settings.SettingsRepository, kotlin.jvm.functions.Function3<? super build.amphora.sdk.session.LaunchTarget, ? super build.amphora.sdk.session.LaunchExtras, ? super kotlin.coroutines.Continuation<? super build.amphora.sdk.session.LaunchResult>, ? extends java.lang.Object>, kotlin.jvm.functions.Function0<? extends kotlinx.coroutines.flow.StateFlow<? extends build.amphora.sdk.session.SessionState>>);
   public final boolean isBusy();
   public final java.lang.Object installedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.Set<java.lang.String>>);
+  public final java.lang.Object outdatedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.Set<java.lang.String>>);
   public final java.lang.Object recommendedFor(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.engine.RedistRecommendation>>);
   public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.RedistInstallState> getState();
   public final void install(build.amphora.sdk.library.Game, build.amphora.sdk.engine.RedistPackage, kotlin.jvm.functions.Function2<? super build.amphora.sdk.session.LaunchResult, ? super java.lang.String, kotlin.Unit>);
@@ -1740,7 +1741,7 @@ public final class build.amphora.sdk.session.SessionController {
   public final kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.session.SessionState> getState();
   public static final long DISPATCH_GRACE_MS = 60000l;
   public static final long END_GRACE_MS = 6000l;
-  public static final long FINALIZE_DRAIN_MS = 2000l;
+  public static final long FINALIZE_DRAIN_MS = 6000l;
   public static final long FORCE_KILL_SERVER_TIMEOUT_S = 2l;
   public static final long KILL_GRACE_MS = 2000l;
   public static final long POLL_IDLE_MS = 2500l;
@@ -1775,6 +1776,7 @@ public final class build.amphora.sdk.session.SessionProblem extends java.lang.En
   public static final build.amphora.sdk.session.SessionProblem MissingMono;
   public static final build.amphora.sdk.session.SessionProblem NativeCrash;
   public static final build.amphora.sdk.session.SessionProblem OutOfMemory;
+  public static final build.amphora.sdk.session.SessionProblem ProcessLimit;
   public static final build.amphora.sdk.session.SessionProblem VulkanFailed;
   public static kotlin.enums.EnumEntries<build.amphora.sdk.session.SessionProblem> getEntries();
 }

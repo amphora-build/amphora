@@ -14,6 +14,10 @@ class SessionProblemDetectorTest {
             SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_LOW_MEMORY),
         )
         assertEquals(
+            SessionProblem.ProcessLimit,
+            SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE),
+        )
+        assertEquals(
             SessionProblem.NativeCrash,
             SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_CRASH_NATIVE),
         )
@@ -38,6 +42,13 @@ class SessionProblemDetectorTest {
             SessionProblemDetector.detectFromLog(
                 "wine: Unhandled page fault on write access to 00000010 at address 00401000 " +
                     "(thread 00ec), starting debugger...\n",
+            ),
+        )
+        assertEquals(
+            SessionProblem.AppCrash,
+            SessionProblemDetector.detectFromLog(
+                "00ec:err:seh:call_seh_handlers no unwind progress at pc 5ffcfafbc0 sp 21fd70\n" +
+                    "00ec:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.\n",
             ),
         )
         assertEquals(

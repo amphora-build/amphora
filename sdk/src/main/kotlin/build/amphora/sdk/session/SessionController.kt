@@ -160,6 +160,9 @@ public class SessionController internal constructor(
     private val last = MutableStateFlow<EndedSession?>(null)
     private val live = MutableStateFlow<LiveSession?>(null)
 
+    @Volatile
+    private var pendingDispatchTitle: String = ""
+
     private val ticker =
         flow {
             while (currentCoroutineContext().isActive) {
@@ -176,7 +179,7 @@ public class SessionController internal constructor(
                 session != null ->
                     SessionState.Live(if (isEnding) session.copy(phase = SessionPhase.Ending) else session)
                 starting != null -> starting
-                pending -> SessionState.Launching("", LaunchStep.Starting)
+                pending -> SessionState.Launching(pendingDispatchTitle, LaunchStep.Starting)
                 else -> SessionState.Idle(ended)
             }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), SessionState.Idle(null))
@@ -285,6 +288,7 @@ public class SessionController internal constructor(
                 presentation.awaitReadyToPresent?.invoke()
                 val id = prepared.spec.id
                 try {
+                    pendingDispatchTitle = displayTitle
                     lock.withLock { withContext(io) { writeTextAtomically(dispatch, id) } }
                     beforeDispatch(id)
                     currentCoroutineContext().ensureActive()
@@ -448,7 +452,8 @@ public class SessionController internal constructor(
         val start = System.nanoTime()
         do {
             if (observe()?.id == id) return true
-            if (last.value?.id == id) return false
+            // Fast-exit: the session confirmed startup, ran, and finalized before this poll tick.
+            if (last.value?.id == id) return true
             delay(50)
         } while ((System.nanoTime() - start) / 1_000_000L < reportTimeoutMs)
         AmphoraLog.w("session $id did not confirm startup within ${reportTimeoutMs}ms")
@@ -497,6 +502,6 @@ public class SessionController internal constructor(
         const val END_GRACE_MS = 6_000L
         const val KILL_GRACE_MS = 2_000L
         const val FORCE_KILL_SERVER_TIMEOUT_S = 2L
-        const val FINALIZE_DRAIN_MS = 2_000L
+        const val FINALIZE_DRAIN_MS = 6_000L
     }
 }

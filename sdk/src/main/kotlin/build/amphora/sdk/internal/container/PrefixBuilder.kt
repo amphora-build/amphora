@@ -438,8 +438,10 @@ internal class PrefixBuilder(
             val guidSection = WineRegistry.RegistrySection(CRYPTOGRAPHY_KEY.split('\\')).apply {
                 put(MACHINE_GUID, WineRegistry.stringValue(guid))
             }
-            val withGuid = WineRegistry.applyPatch(system, WineRegistry.RegistryPatch(listOf(guidSection)))
-            writeTextAtomically(File(staging, WineRegistry.REG_SYSTEM), WineRegistry.emit(withGuid))
+            val vcSections = oldSystem?.let { WineRegistry.preservedVcRuntimeSections(it, system) }.orEmpty()
+            val withPreserved =
+                WineRegistry.applyPatch(system, WineRegistry.RegistryPatch(listOf(guidSection) + vcSections))
+            writeTextAtomically(File(staging, WineRegistry.REG_SYSTEM), WineRegistry.emit(withPreserved))
         }
         if (sections > 0) AmphoraLog.i("prefix $id: replayed $values registry values in $sections keys")
         if (templates.values.any { it != null }) {

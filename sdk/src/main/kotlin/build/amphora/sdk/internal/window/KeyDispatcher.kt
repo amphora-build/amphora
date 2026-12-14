@@ -179,6 +179,17 @@ internal class KeyDispatcher(
         onLatchesChanged(latches.toMap())
     }
 
+    /** Releases all [ModifierLatch.Once] and [ModifierLatch.Locked] modifiers without touching non-latch keys. */
+    fun clearModifierLatches(hwnd: Int) {
+        if (latches.isEmpty()) return
+        val toRelease = latches.keys.toList()
+        latches.clear()
+        for (vk in toRelease) {
+            keyUp(hwnd, vk, latchSource(vk))
+        }
+        onLatchesChanged(emptyMap())
+    }
+
     /** Releases every key currently held by [source], primary keys before modifiers. */
     fun releaseSource(hwnd: Int, source: String) {
         val held = sourceHeld[source]?.toList() ?: return

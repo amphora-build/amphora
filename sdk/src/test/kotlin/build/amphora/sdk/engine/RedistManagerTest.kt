@@ -118,8 +118,12 @@ class RedistManagerTest {
         val (result, err) = withContext(Dispatchers.Default) { withTimeout(5_000) { done.await() } }
         assertNull(err)
         assertTrue(result is LaunchResult.Started)
-        assertEquals(File(paths.redist, pack.fileName), capturedExtras?.executableOverride)
-        assertEquals(listOf("/install", "/quiet", "/norestart"), capturedExtras?.args)
+        val bat = capturedExtras?.executableOverride!!
+        assertEquals("install_${pack.id}.bat", bat.name)
+        val batText = bat.readText()
+        assertTrue("DirectExe must wait for Burn children via start /wait", batText.contains("start \"\" /wait "))
+        assertTrue(batText.contains(pack.fileName))
+        assertTrue(batText.contains("/install /quiet /norestart"))
         assertEquals(1, requests.get())
 
         // Still not recorded until the installer session finishes cleanly.
@@ -336,6 +340,74 @@ class RedistManagerTest {
         assertTrue(script.contains("""C:\windows\system32\d3dcompiler_47.dll"""))
         assertTrue(script.contains("""/v d3dcompiler_47 /t REG_SZ /d native"""))
     }
+
+    @Test
+    fun `outdatedFor flags legacy or older sha entries and post-install verifies native DLL in real prefix`() =
+        runTest {
+            val game = fakeGame("g-ver")
+            val prefixDir = paths.prefix(game.prefixId).apply { mkdirs() }
+            val marker = File(prefixDir, RedistManager.MARKER_FILE).apply { parentFile?.mkdirs() }
+            marker.writeText("""["vcrun2022_x64"]""")
+            val manager =
+                RedistManager(
+                    paths = paths,
+                    scope = CoroutineScope(backgroundScope.coroutineContext + Dispatchers.Default),
+                    io = Dispatchers.IO,
+                    downloader = Downloader("Test/1", Dispatchers.IO),
+                    settings = settings,
+                    launchSession = { _, _ -> LaunchResult.Started("sess-v", emptyList()) },
+                    sessionState = { MutableStateFlow(SessionState.Idle(null)) },
+                )
+            assertEquals(setOf("vcrun2022_x64"), manager.installedFor(game))
+            assertEquals(setOf("vcrun2022_x64"), manager.outdatedFor(game))
+
+            // Matching current catalog SHA is not outdated.
+            marker.writeText("""{"vcrun2022_x64":"${RedistCatalog.VC2022_X64.sha256}"}""")
+            assertEquals(emptySet<String>(), manager.outdatedFor(game))
+
+            // Real prefix without native msvcp140.dll must NOT be marked installed on clean exit.
+            marker.delete()
+            File(prefixDir, "drive_c/windows/system32").mkdirs()
+            val payload = "fake-vc-1452".encodeToByteArray()
+            val sha = hashBytes(payload)
+            serveBytes("/vc1452.exe", payload)
+            val pack =
+                RedistCatalog.VC2022_X64.copy(
+                    url = "$baseUrl/vc1452.exe",
+                    size = payload.size.toLong(),
+                    sha256 = sha,
+                )
+            val flow = MutableStateFlow<SessionState>(SessionState.Idle(null))
+            val mgr2 =
+                RedistManager(
+                    paths = paths,
+                    scope = CoroutineScope(backgroundScope.coroutineContext + Dispatchers.Default),
+                    io = Dispatchers.IO,
+                    downloader = Downloader("Test/1", Dispatchers.IO),
+                    settings = settings,
+                    launchSession = { _, _ -> LaunchResult.Started("sess-empty", emptyList()) },
+                    sessionState = { flow },
+                )
+            val done = CompletableDeferred<Unit>()
+            mgr2.install(game, pack) { _, _ -> done.complete(Unit) }
+            withContext(Dispatchers.Default) { withTimeout(5_000) { done.await() } }
+            flow.value =
+                SessionState.Idle(
+                    EndedSession(
+                        id = "sess-empty",
+                        title = game.title,
+                        gameId = game.id,
+                        startedAt = 1L,
+                        endedAt = 2L,
+                        reachedDesktop = true,
+                        logFile = File(paths.logs, "sess-empty.log"),
+                    ),
+                )
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) { mgr2.state.first { it is RedistInstallState.Idle } }
+            }
+            assertEquals(emptySet<String>(), mgr2.installedFor(game))
+        }
 
     private fun fakeGame(id: String): Game {
         val gameDir = File(temp.root, "game-$id").apply { mkdirs() }

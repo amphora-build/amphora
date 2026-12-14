@@ -147,6 +147,23 @@ class KeyDispatcherTest {
     }
 
     @Test
+    fun `clearModifierLatches releases locked and once modifiers without releasing other keys`() {
+        val port = FakePort()
+        val dispatcher = KeyDispatcher(port, FakeScheduler())
+        dispatcher.keyDown(1, WinVKey.VK_W, "kbm:wasd")
+        assertEquals(ModifierLatch.Once, dispatcher.cycleModifierLatch(1, WinVKey.VK_LSHIFT))
+        assertEquals(ModifierLatch.Locked, dispatcher.cycleModifierLatch(1, WinVKey.VK_LSHIFT))
+        assertEquals(ModifierLatch.Once, dispatcher.cycleModifierLatch(1, WinVKey.VK_LCONTROL))
+
+        dispatcher.clearModifierLatches(1)
+        assertEquals(ModifierLatch.Off, dispatcher.modifierLatch(WinVKey.VK_LSHIFT))
+        assertEquals(ModifierLatch.Off, dispatcher.modifierLatch(WinVKey.VK_LCONTROL))
+        assertFalse(dispatcher.isKeyHeld(WinVKey.VK_LSHIFT))
+        assertFalse(dispatcher.isKeyHeld(WinVKey.VK_LCONTROL))
+        assertTrue("non-latch key must remain held", dispatcher.isKeyHeld(WinVKey.VK_W))
+    }
+
+    @Test
     fun `multi-source PointerDispatcher preserves overlay MMB hold during hardware mouse sync`() {
         val port = FakePort()
         val pointer = PointerDispatcher(port, FakeScheduler())

@@ -36,10 +36,15 @@ internal class SessionRecords(private val file: File) {
 
     fun write(record: SessionRecord) {
         try {
-            writeTextAtomically(file, AmphoraJson.encodeToString(SessionRecord.serializer(), record))
+            writeOrThrow(record)
         } catch (e: IOException) {
             AmphoraLog.w("could not write session record", e)
         }
+    }
+
+    @Throws(IOException::class)
+    fun writeOrThrow(record: SessionRecord) {
+        writeTextAtomically(file, AmphoraJson.encodeToString(SessionRecord.serializer(), record))
     }
 
     fun delete() {

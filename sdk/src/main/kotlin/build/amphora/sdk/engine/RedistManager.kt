@@ -4,6 +4,7 @@ import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
 import build.amphora.sdk.internal.AmphoraPaths
 import build.amphora.sdk.internal.container.InstallScriptParser
+import build.amphora.sdk.internal.container.PrefixBuilder
 import build.amphora.sdk.internal.engine.Downloader
 import build.amphora.sdk.internal.io.readTextOrNull
 import build.amphora.sdk.internal.io.sha256
@@ -13,9 +14,11 @@ import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchResult
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
+import build.amphora.sdk.settings.SettingsCatalog
 import build.amphora.sdk.settings.SettingsRepository
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +34,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
 /** Live status of downloading and launching an official Windows redistributable for a game. */
@@ -94,8 +98,20 @@ public class RedistManager internal constructor(
      */
     public suspend fun installedFor(game: Game): Set<String> = installedForPrefix(game.prefixId)
 
+    /**
+     * Returns [RedistPackage.id] values previously recorded in [game]'s prefix whose installed
+     * SHA-256 is older than (or missing compared to) the current [RedistCatalog] entry.
+     */
+    public suspend fun outdatedFor(game: Game): Set<String> = withContext(io) {
+        val installed = readInstalledMap(paths.prefix(game.prefixId))
+        installed.entries.mapNotNull { (id, sha) ->
+            val current = RedistCatalog[id] ?: return@mapNotNull null
+            if (!sha.equals(current.sha256, ignoreCase = true)) id else null
+        }.toSet()
+    }
+
     internal suspend fun installedForPrefix(prefixId: String): Set<String> = withContext(io) {
-        readInstalled(paths.prefix(prefixId))
+        readInstalledMap(paths.prefix(prefixId)).keys
     }
 
     /**
@@ -117,7 +133,7 @@ public class RedistManager internal constructor(
             add(slug, RedistSource.InstallScript)
         }
         val resolved = settings.resolve(game)
-        val appId = resolved.items.firstOrNull { it.spec.id == "steam.appId" }?.value?.let {
+        val appId = resolved.items.firstOrNull { it.spec.id == SettingsCatalog.STEAM_APP_ID }?.value?.let {
             SettingsRepository.effectiveAppId(it, game.detectedAppId)
         } ?: game.detectedAppId
         for (fix in settings.matchingFixes(game, appId)) {
@@ -199,8 +215,17 @@ public class RedistManager internal constructor(
                 }
             val ended = (settled as? SessionState.Idle)?.last
             if (ended != null && ended.id == sessionId && ended.problem == null) {
-                runCatching { recordInstalled(game.prefixId, pack.id) }
-                    .onFailure { AmphoraLog.w("failed to record installed redist ${pack.id} for ${game.prefixId}", it) }
+                val verified = withContext(io) { verifyInstalledArtifact(paths.prefix(game.prefixId), pack) }
+                if (verified) {
+                    runCatching { recordInstalled(game.prefixId, pack.id, pack.sha256) }
+                        .onFailure {
+                            AmphoraLog.w("failed to record installed redist ${pack.id} for ${game.prefixId}", it)
+                        }
+                } else {
+                    AmphoraLog.w(
+                        "redist ${pack.id} session $sessionId ended cleanly but expected artifact was not found in ${game.prefixId}",
+                    )
+                }
             }
             if (_state.value == RedistInstallState.Started(pack, game.id)) {
                 _state.value = RedistInstallState.Idle
@@ -208,30 +233,76 @@ public class RedistManager internal constructor(
         }
     }
 
-    private suspend fun recordInstalled(prefixId: String, packId: String) {
+    private suspend fun recordInstalled(prefixId: String, packId: String, sha256: String) {
         recordLock.withLock {
             withContext(io) {
                 val prefixDir = paths.prefix(prefixId)
                 if (!prefixDir.isDirectory) return@withContext
-                val current = readInstalled(prefixDir)
-                if (packId in current) return@withContext
-                val updated = (current + packId).sorted()
+                val current = readInstalledMap(prefixDir)
+                if (current[packId].equals(sha256, ignoreCase = true)) return@withContext
+                val updated = LinkedHashMap<String, String>(current.size + 1).apply {
+                    (current.keys + packId).sorted().forEach { id ->
+                        put(id, if (id == packId) sha256.lowercase() else current.getValue(id))
+                    }
+                }
                 writeTextAtomically(
                     File(prefixDir, MARKER_FILE),
-                    AmphoraJson.encodeToString(ID_LIST_SERIALIZER, updated),
+                    AmphoraJson.encodeToString(ID_MAP_SERIALIZER, updated),
                 )
             }
         }
     }
 
-    private fun readInstalled(prefixDir: File): Set<String> {
-        val text = File(prefixDir, MARKER_FILE).readTextOrNull() ?: return emptySet()
+    private fun readInstalledMap(prefixDir: File): Map<String, String> {
+        val text = File(prefixDir, MARKER_FILE).readTextOrNull()?.trim() ?: return emptyMap()
         return try {
-            AmphoraJson.decodeFromString(ID_LIST_SERIALIZER, text).toSet()
+            if (text.startsWith("[")) {
+                AmphoraJson.decodeFromString(ID_LIST_SERIALIZER, text).associateWith { "" }
+            } else {
+                AmphoraJson.decodeFromString(ID_MAP_SERIALIZER, text)
+            }
         } catch (_: SerializationException) {
-            emptySet()
+            emptyMap()
         } catch (_: IllegalArgumentException) {
-            emptySet()
+            emptyMap()
+        }
+    }
+
+    /**
+     * When [prefixDir] is a real initialized Wine prefix (`drive_c/windows` exists), verifies that
+     * the installer actually placed a native (non-Wine-builtin) target DLL on disk before marking
+     * the pack installed in `.amphora/redists.json`.
+     */
+    private fun verifyInstalledArtifact(prefixDir: File, pack: RedistPackage): Boolean {
+        val windowsDir = File(prefixDir, "drive_c/windows")
+        if (!windowsDir.isDirectory) return true
+        val candidates: List<File> =
+            when (val mode = pack.mode) {
+                is RedistInstallMode.CabDll -> listOf(File(windowsDir, "${mode.targetSubdir}/${mode.dllName}"))
+                RedistInstallMode.DirectXSelfExtractor ->
+                    listOf(File(windowsDir, "system32/d3dx9_43.dll"), File(windowsDir, "syswow64/d3dx9_43.dll"))
+                is RedistInstallMode.DirectExe ->
+                    when (pack.id) {
+                        RedistCatalog.VC2022_X64.id ->
+                            listOf(
+                                File(windowsDir, "system32/msvcp140.dll"),
+                                File(windowsDir, "system32/vcruntime140.dll"),
+                            )
+                        RedistCatalog.VC2022_X86.id ->
+                            listOf(
+                                File(windowsDir, "syswow64/msvcp140.dll"),
+                                File(windowsDir, "syswow64/vcruntime140.dll"),
+                            )
+                        RedistCatalog.VC2013_X64.id -> listOf(File(windowsDir, "system32/msvcp120.dll"))
+                        RedistCatalog.VC2013_X86.id -> listOf(File(windowsDir, "syswow64/msvcp120.dll"))
+                        RedistCatalog.VC2010_X64.id -> listOf(File(windowsDir, "system32/msvcp100.dll"))
+                        RedistCatalog.VC2010_X86.id -> listOf(File(windowsDir, "syswow64/msvcp100.dll"))
+                        else -> return true
+                    }
+            }
+        return candidates.any { file ->
+            val path = file.toPath()
+            file.isFile && !Files.isSymbolicLink(path) && !PrefixBuilder.isWineMarked(path)
         }
     }
 
@@ -273,13 +344,34 @@ public class RedistManager internal constructor(
 
     private suspend fun buildLaunchExtras(installerFile: File, pack: RedistPackage): LaunchExtras =
         when (val mode = pack.mode) {
-            is RedistInstallMode.DirectExe ->
+            is RedistInstallMode.DirectExe -> {
+                // WiX Burn bootstrappers (VC++ redist) spawn an elevated clean-room child and exit
+                // their parent immediately; `explorer.exe` would tear down the session in 0s unless
+                // `cmd /c start "" /wait` waits for the full child installer tree to finish.
+                val bat = File(cacheDir, "install_${pack.id}.bat")
+                val dosInstaller = RedistCatalog.toDosPath(installerFile)
+                val argsText = mode.args.joinToString(" ")
+                val cmdLine =
+                    if (argsText.isEmpty()) {
+                        "start \"\" /wait \"$dosInstaller\""
+                    } else {
+                        "start \"\" /wait \"$dosInstaller\" $argsText"
+                    }
+                val script =
+                    listOf(
+                        "@echo off",
+                        cmdLine,
+                        "exit /b %ERRORLEVEL%",
+                    ).joinToString("\r\n") + "\r\n"
+                withContext(io) {
+                    writeTextAtomically(bat, script)
+                }
                 LaunchExtras(
-                    executableOverride = installerFile,
-                    args = mode.args,
+                    executableOverride = bat,
                     workingDirOverride = cacheDir,
                     auxiliary = true,
                 )
+            }
             RedistInstallMode.DirectXSelfExtractor -> {
                 val bat = File(cacheDir, "install_${pack.id}.bat")
                 val dosInstaller = RedistCatalog.toDosPath(installerFile)
@@ -333,5 +425,6 @@ public class RedistManager internal constructor(
         private const val PUBLISH_NANOS = 100_000_000L
         private const val INSTALL_WATCH_TIMEOUT_MS = 30L * 60L * 1000L
         private val ID_LIST_SERIALIZER = ListSerializer(String.serializer())
+        private val ID_MAP_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
     }
 }

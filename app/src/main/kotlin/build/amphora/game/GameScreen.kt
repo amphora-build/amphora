@@ -98,6 +98,7 @@ import build.amphora.library.EndedSessionBanner
 import build.amphora.library.GameArtwork
 import build.amphora.library.GameStage
 import build.amphora.library.MonoOffer
+import build.amphora.library.SessionHints
 import build.amphora.library.SpotlightBackdrop
 import build.amphora.library.StoreCoverRef
 import build.amphora.library.rememberGameArtwork
@@ -242,6 +243,7 @@ private fun GameContent(
     val recommendedFixCount by model.recommendedFixCount.collectAsStateWithLifecycle()
     val recommendedRedists by model.recommendedRedists.collectAsStateWithLifecycle()
     val installedRedists by model.installedRedists.collectAsStateWithLifecycle()
+    val outdatedRedists by model.outdatedRedists.collectAsStateWithLifecycle()
     val managed by model.managed.collectAsStateWithLifecycle()
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
@@ -271,11 +273,18 @@ private fun GameContent(
 
     val showQuickExitBanner by produceState(initialValue = false, ended?.id, game.exePath) {
         val e = ended
+        val hasCpuCap =
+            e != null && e.reachedDesktop && e.problem == null &&
+                runCatching { graph.sdk.logs.tail(e.id) }
+                    .getOrNull()
+                    ?.joinToString("\n")
+                    ?.let(SessionHints::extractOemCpuCap) != null
         value =
             e != null &&
             (
                 !e.reachedDesktop ||
                     e.problem != null ||
+                    hasCpuCap ||
                     GameExeScanner.quickExitSuggested(e, game, graph.sdk.library::inspect)
                 )
     }
@@ -418,8 +427,8 @@ private fun GameContent(
                 SavesPanel(
                     game = game,
                     info = prefix,
-                    pendingRedists = remember(recommendedRedists, installedRedists) {
-                        recommendedRedists.filter { it.pack.id !in installedRedists }
+                    pendingRedists = remember(recommendedRedists, installedRedists, outdatedRedists) {
+                        recommendedRedists.filter { it.pack.id !in installedRedists || it.pack.id in outdatedRedists }
                     },
                     idle = session is SessionState.Idle && !backupBusy,
                     onExportSaves = { exportLauncher.launch(GameBackup.suggestArchiveName(game.title)) },
@@ -532,6 +541,7 @@ private fun GameContent(
         game = game,
         recommended = recommendedRedists,
         installedIds = installedRedists,
+        outdatedIds = outdatedRedists,
         idle = session is SessionState.Idle && !backupBusy,
         onDismiss = { sheet = null },
     )
@@ -1615,6 +1625,7 @@ private fun RedistSideSheet(
     game: Game,
     recommended: List<RedistRecommendation>,
     installedIds: Set<String>,
+    outdatedIds: Set<String>,
     idle: Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -1629,7 +1640,13 @@ private fun RedistSideSheet(
                 .verticalScroll(scroll)
                 .padding(top = 12.dp, bottom = 16.dp),
         ) {
-            CommonRedistSection(game = game, recommended = recommended, installedIds = installedIds, idle = idle)
+            CommonRedistSection(
+                game = game,
+                recommended = recommended,
+                installedIds = installedIds,
+                outdatedIds = outdatedIds,
+                idle = idle,
+            )
         }
     }
 }
@@ -1793,13 +1810,14 @@ private fun CommonRedistSection(
     game: Game,
     recommended: List<RedistRecommendation>,
     installedIds: Set<String>,
+    outdatedIds: Set<String>,
     idle: Boolean,
 ) {
     val graph = LocalAppGraph.current
     val colors = Amphora.colors
     val redistState by graph.sdk.redist.state.collectAsStateWithLifecycle()
-    val pendingRecommended = remember(recommended, installedIds) {
-        recommended.filter { it.pack.id !in installedIds }
+    val pendingRecommended = remember(recommended, installedIds, outdatedIds) {
+        recommended.filter { it.pack.id !in installedIds || it.pack.id in outdatedIds }
     }
     val pendingRecommendedIds = remember(pendingRecommended) { pendingRecommended.map { it.pack.id }.toSet() }
     val packs = remember(game.arch, recommended) {
@@ -1883,6 +1901,7 @@ private fun CommonRedistSection(
             packs.forEachIndexed { index, pack ->
                 if (index > 0) Hairline()
                 val installed = pack.id in installedIds
+                val outdated = installed && pack.id in outdatedIds
                 val isRec = pack.id in pendingRecommendedIds
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -1897,21 +1916,27 @@ private fun CommonRedistSection(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (installed) {
-                        Tag(stringResource(R.string.redist_installed_tag), tone = Tone.Ok)
-                    } else {
-                        Text(Formats.bytes(pack.size), style = Amphora.type.monoSmall, color = colors.textFaint)
+                    when {
+                        outdated -> Tag(stringResource(R.string.redist_update_tag), tone = Tone.Accent)
+                        installed -> Tag(stringResource(R.string.redist_installed_tag), tone = Tone.Ok)
+                        else -> Text(Formats.bytes(pack.size), style = Amphora.type.monoSmall, color = colors.textFaint)
                     }
                     AmphoraButton(
-                        stringResource(if (installed) R.string.btn_reinstall else R.string.btn_install),
+                        stringResource(
+                            when {
+                                outdated -> R.string.btn_update
+                                installed -> R.string.btn_reinstall
+                                else -> R.string.btn_install
+                            },
+                        ),
                         { graph.installRedist(game, pack) },
                         kind = when {
-                            isRec -> ButtonKind.Primary
+                            outdated || isRec -> ButtonKind.Primary
                             installed -> ButtonKind.Ghost
                             else -> ButtonKind.Secondary
                         },
                         size = ButtonSize.Compact,
-                        icon = if (installed) Icons.Outlined.Refresh else Icons.Outlined.Download,
+                        icon = if (installed && !outdated) Icons.Outlined.Refresh else Icons.Outlined.Download,
                         enabled = idle && !busy,
                     )
                 }

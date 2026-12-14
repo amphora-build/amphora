@@ -203,10 +203,20 @@ fun LibraryScreen(
         val game = ended?.gameId?.let { id -> allGames.orEmpty().firstOrNull { it.id == id } }
         value = game != null && GameExeScanner.quickExitSuggested(ended, game) { graph.sdk.library.inspect(it) }
     }
+    // Surface an EndedSessionBanner when a normal session hit an OEM CPU cap so the hint is actually reachable.
+    val hasCpuCapHint by produceState(false, ui.ended?.id) {
+        val ended = ui.ended
+        value =
+            ended != null && ended.reachedDesktop && ended.problem == null &&
+            runCatching { graph.sdk.logs.tail(ended.id) }
+                .getOrNull()
+                ?.joinToString("\n")
+                ?.let(SessionHints::extractOemCpuCap) != null
+    }
     // Downgrade normal (exit-0) session exits from a sticky banner to a dismissible toast with Log action.
     val normalEnded =
         (ui.session as? SessionState.Idle)?.let { ui.ended }
-            ?.takeIf { it.reachedDesktop && it.problem == null && !quickExit }
+            ?.takeIf { it.reachedDesktop && it.problem == null && !quickExit && !hasCpuCapHint }
     // A game's normal end is told by the spotlight it returns to (that game, "just ended", with its
     // log one tap away); only tools, which have no spotlight, still get a toast.
     val endedInSpotlight = normalEnded?.takeIf { ended -> games.orEmpty().any { it.id == ended.gameId } }
@@ -328,18 +338,19 @@ fun LibraryScreen(
                         }
                     }
                 is SessionState.Idle ->
-                    ui.ended?.takeIf { !it.reachedDesktop || it.problem != null || quickExit }?.let { ended ->
-                        item(key = "ended:${ended.id}", contentType = "ended") {
-                            EndedSessionBanner(
-                                ended,
-                                { onOpenLog(ended.id) },
-                                { model.dismissEnded(ended.id) },
-                                Modifier.animateItem(),
-                                mono = MonoOffer(mono, model.monoSize, model::installMono),
-                                onSwitchExecutable = { game -> launchOptionsGame = game },
-                            )
+                    ui.ended?.takeIf { !it.reachedDesktop || it.problem != null || quickExit || hasCpuCapHint }
+                        ?.let { ended ->
+                            item(key = "ended:${ended.id}", contentType = "ended") {
+                                EndedSessionBanner(
+                                    ended,
+                                    { onOpenLog(ended.id) },
+                                    { model.dismissEnded(ended.id) },
+                                    Modifier.animateItem(),
+                                    mono = MonoOffer(mono, model.monoSize, model::installMono),
+                                    onSwitchExecutable = { game -> launchOptionsGame = game },
+                                )
+                            }
                         }
-                    }
             }
 
             when {
