@@ -39,11 +39,13 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Default cloud test set: 45-test zero-internet regression matrix with 100% parity
-# against `smoke.sh full` (x86 translation, winver switching, D13 COW, CJK fonts,
-# H6 maps cleanliness, D16 fsync stress, ARM64EC P0, 64/32-bit audio/media/TLS/DNS/input,
-# DX11 dual-device KeyedMutex, upstream Wine ntdll unwind, SEH crash/ARM64EC unwind guard,
-# 3-arch Vulkan offscreen, VK_KHR_present_wait{,2}, and AIO vk/gl/dx7-dx12 x 64/32-bit).
+# Default cloud test set: 44-test zero-internet regression matrix covering every
+# software-capable test in `smoke.sh full` (x86 translation, winver switching, D13 COW,
+# CJK fonts, H6 maps cleanliness, D16 fsync stress, ARM64EC P0, 64/32-bit audio/media/
+# TLS/DNS/input, upstream Wine ntdll unwind, SEH crash/ARM64EC unwind guard, 3-arch
+# Vulkan offscreen, VK_KHR_present_wait{,2}, and AIO vk/gl/dx7-dx12 x 64/32-bit).
+# `keyedmutex64` requires real Turnip/KGSL external memory sharing (Lavapipe software
+# Vulkan does not export cross-device shared textures) and runs on Y700 `smoke.sh`.
 if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = "full" ]; then
   TESTS=(
     hello64 hello32 winver
@@ -53,7 +55,6 @@ if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = 
     tls64 tls32
     dns64 dns32
     input64 input32
-    keyedmutex64
     ntdll-unwind64
     crash64 crash32 crash64-ec crash64-d3d11
     vk-arm64 vk-x64 vk-x86
@@ -68,7 +69,7 @@ if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = 
     aio64-dx12 aio32-dx12
   )
 elif [ "${TESTS[0]}" = "quick" ]; then
-  TESTS=(hello64 hello32 vk-arm64 vk-x64 vk-x86 keyedmutex64 crash64-ec aio64-dx11 aio32-dx9)
+  TESTS=(hello64 hello32 vk-arm64 vk-x64 vk-x86 crash64-ec aio64-dx11 aio32-dx9)
 fi
 
 # Remote mode: stage APK + tools/device + recipe.json to the OCI host and run there.
