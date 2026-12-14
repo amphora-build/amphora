@@ -394,7 +394,7 @@ val LaunchTarget.anchorKey: String
     get() =
         when (this) {
             is LaunchTarget.Play -> "game:${game.id}"
-            is LaunchTarget.Tool -> "tool:${tool.name}"
+            is LaunchTarget.Tool -> game?.let { "tool:${tool.name}:${it.id}" } ?: "tool:${tool.name}"
         }
 
 /**
@@ -486,6 +486,8 @@ class Launcher(
     val pendingCloudConflict: StateFlow<PendingCloudConflict?> = _pendingCloudConflict.asStateFlow()
     private val _lastOneShot = MutableStateFlow<OneShotPromotion?>(null)
     val lastOneShot: StateFlow<OneShotPromotion?> = _lastOneShot.asStateFlow()
+    private val _restarting = MutableStateFlow(false)
+    val restarting: StateFlow<Boolean> = _restarting.asStateFlow()
     private val preparing = AtomicBoolean(false)
     private var savesBusy = false
     private var launchJob: Job? = null
@@ -982,8 +984,31 @@ class Launcher(
         }
     }
 
+    /** Ends the running session and immediately starts [target] so setting changes take effect in one tap. */
+    fun restart(
+        target: LaunchTarget,
+        origin: Rect? = null,
+        accentMorph: Boolean = true,
+        floodColor: Color = Color(0xFF0B0C0E),
+        hostContext: Context? = null,
+    ) {
+        if (!_restarting.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                sdk.sessions.end()
+                withTimeoutOrNull(RESTART_IDLE_TIMEOUT_MS) {
+                    sdk.sessions.state.first { it is SessionState.Idle }
+                }
+            } finally {
+                _restarting.value = false
+            }
+            launch(target, origin, accentMorph, floodColor, hostContext)
+        }
+    }
+
     private companion object {
         const val TRANSITION_HANDOFF_TIMEOUT_MS = 2_500L
+        const val RESTART_IDLE_TIMEOUT_MS = 10_000L
     }
 }
 

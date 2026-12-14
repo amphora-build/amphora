@@ -92,7 +92,7 @@
     <string name="library_readiness_storage_detail">用于浏览游戏目录并将其挂载为 D: 盘</string>
     <string name="library_readiness_allow">允许</string>
     <string name="library_unsupported_title">当前设备暂不支持 3D 游戏</string>
-    <string name="library_unsupported_detail">Amphora 目前仅内置高通 Adreno（Turnip）图形驱动，此 GPU 无法初始化 3D 游戏渲染。</string>
+    <string name="library_unsupported_detail">当前设备不支持 64 位 ARM（arm64-v8a），无法运行 Amphora 运行时。</string>
     <string name="library_tools_ready">不用添加，直接运行</string>
     <string name="library_tools_need_runtime">装好运行时后可用</string>
     <string name="library_never_played">还没玩过</string>
@@ -391,6 +391,12 @@
     <string name="log_follow_start">跟随输出</string>
     <string name="log_copy_label">日志</string>
     <string name="log_no_matching_lines">（没有匹配的行）</string>
+    <string name="log_search_placeholder">搜索日志关键词…</string>
+    <string name="log_search_open">搜索日志</string>
+    <string name="log_search_close">关闭搜索</string>
+    <plurals name="log_search_matches">
+        <item quantity="other">匹配 %d 行</item>
+    </plurals>
     <string name="log_truncated_banner">… 只读了文件末尾；完整日志请分享出去看</string>
     <string name="log_share_chooser">分享日志</string>
     <string name="log_share_no_app">没有能接收文件的应用</string>
@@ -457,6 +463,8 @@
     <string name="settings_group_all">全部</string>
     <string name="settings_group_modified">已修改</string>
     <string name="settings_live_session_notice">「%1$s」正在运行，改动将在下次启动生效</string>
+    <string name="settings_btn_restart_game">重启游戏</string>
+    <string name="settings_btn_restarting">正在重启…</string>
     <string name="settings_changed_msg">已修改「%1$s」</string>
     <string name="btn_undo">撤销</string>
     <string name="btn_undo_count">撤销 %1$d 个</string>
@@ -803,8 +811,12 @@
     <string name="launch_options_lang_cht">繁中</string>
     <string name="launch_options_btn_run">运行</string>
     <string name="launch_options_btn_set_primary">设为主程序</string>
-    <string name="launch_options_browse_folder">浏览游戏文件夹中的其他文件…</string>
-    <string name="launch_options_browse_title">浏览游戏文件夹</string>
+    <string name="launch_options_browse_folder">浏览其他程序（游戏目录 / C: 盘 / 补丁）…</string>
+    <string name="launch_options_browse_title">浏览可执行文件</string>
+    <string name="launch_options_tools_section">容器工具</string>
+    <string name="launch_options_tools_desc">直接在此游戏的独立前缀（C: 盘与注册表）中启动 Wine 工具。</string>
+    <string name="launch_options_root_game">游戏目录</string>
+    <string name="launch_options_root_drive_c">容器 C: 盘</string>
     <string name="launch_options_browse_up">上一级目录</string>
     <string name="launch_options_browse_empty">当前目录没有可执行文件或子文件夹</string>
     <string name="launch_options_scanning">正在扫描游戏目录…</string>
@@ -977,7 +989,7 @@
     <string name="msg_runtime_update_found">发现新版运行时 %1$s</string>
     <string name="msg_runtime_up_to_date">运行时已是最新</string>
     <string name="msg_runtime_update_check_failed">检查更新失败：%1$s</string>
-    <string name="msg_runtime_update_started">正在切换至运行时 %1$s…</string>
+    <string name="msg_runtime_update_started">已切换至运行时 %1$s</string>
     <string name="msg_runtime_rolled_back">已回退至内置运行时（%1$s）</string>
     <string name="msg_runtime_verify_problem">运行库校验发现问题 · %1$s</string>
 </resources>

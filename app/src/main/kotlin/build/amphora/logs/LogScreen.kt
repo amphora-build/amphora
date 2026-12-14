@@ -3,6 +3,7 @@ package build.amphora.logs
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,9 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material3.MaterialTheme
@@ -45,13 +48,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -59,6 +62,7 @@ import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.shell.FixedScreen
+import build.amphora.shell.SearchShortcut
 import build.amphora.shell.rememberCopier
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraMenu
@@ -68,8 +72,10 @@ import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Chip
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.ProgressTrack
+import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tone
+import build.amphora.ui.components.rememberSearchFieldController
 import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.theme.Amphora
@@ -93,40 +99,63 @@ fun LogScreen(id: String, onBack: () -> Unit) {
     val live by model.live.collectAsStateWithLifecycle()
     val follow by model.follow.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.All) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    val searchController = rememberSearchFieldController()
+    val focusManager = LocalFocusManager.current
+    val compact = Amphora.compact
     val copy = rememberCopier()
     val context = LocalContext.current
     val resources = LocalResources.current
     val name = remember(id) { SessionName.parse(id) }
     val displayTitle = remember(name, games) { name.displayTitle(games) }
+    val trimmedQuery = query.trim()
+
+    BackHandler(enabled = searching || query.isNotEmpty()) {
+        query = ""
+        searching = false
+        focusManager.clearFocus()
+    }
+    SearchShortcut {
+        if (compact) searching = true
+        searchController.activate()
+    }
 
     // Classified once in the view model, off the main thread; counts, filtering and coloring reuse it.
     val classified = text?.entries.orEmpty()
     val counts = remember(classified) {
         Filter.entries.associateWith { f -> classified.count { f.accepts(it.kind) } }
     }
-    val shown = remember(classified, filter) { classified.filter { filter.accepts(it.kind) } }
+    val shown = remember(classified, filter, trimmedQuery) {
+        classified.filter { entry ->
+            filter.accepts(entry.kind) &&
+                (trimmedQuery.isEmpty() || entry.text.contains(trimmedQuery, ignoreCase = true))
+        }
+    }
     val truncated = text?.truncated == true
     val list = rememberLazyListState()
     var scrolledInitial by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(shown.size, live, follow) {
+    LaunchedEffect(shown.size, live, follow, trimmedQuery) {
         if (shown.isEmpty()) return@LaunchedEffect
         val lastItem = shown.lastIndex + if (truncated) 1 else 0
         // Open at the newest line once; after that only a live, followed log moves by itself.
-        if (!scrolledInitial || (live && follow)) {
+        if (!scrolledInitial || (live && follow && trimmedQuery.isEmpty())) {
             scrolledInitial = true
             list.scrollToItem(lastItem)
         }
     }
-    // Grabbing the log pauses following; coming to rest back at the bottom (a drag let go there, or
-    // a fling that runs out there) resumes it.
+    // Grabbing the log pauses following and clears search focus; coming to rest at the bottom resumes following.
     LaunchedEffect(list) {
         var pausedByDrag = false
         launch {
             list.interactionSource.interactions.collect { interaction ->
-                if (interaction is DragInteraction.Start && model.follow.value) {
-                    pausedByDrag = true
-                    model.follow.value = false
+                if (interaction is DragInteraction.Start) {
+                    focusManager.clearFocus()
+                    if (model.follow.value) {
+                        pausedByDrag = true
+                        model.follow.value = false
+                    }
                 }
             }
         }
@@ -229,8 +258,15 @@ fun LogScreen(id: String, onBack: () -> Unit) {
             )
         },
     ) {
+        val matchCount =
+            if (trimmedQuery.isNotEmpty() && text != null) {
+                pluralStringResource(R.plurals.log_search_matches, shown.size, shown.size)
+            } else {
+                null
+            }
         val meta =
             listOfNotNull(
+                matchCount,
                 name.startedAt?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")),
                 text?.let { Formats.bytes(it.bytes.coerceAtLeast(0)) },
                 linesCount,
@@ -256,16 +292,48 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                 )
             }
         }
-        if (Amphora.compact) {
-            // Phones: chips scroll sideways and the facts take their own line, so nothing clips.
+        if (compact) {
+            // Phones: chips scroll sideways or swap for the search field; facts sit quietly below.
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    chips()
-                    pill()
+                if (searching || query.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SearchField(
+                            query = query,
+                            onQuery = { query = it },
+                            placeholder = stringResource(R.string.log_search_placeholder),
+                            clearContentDescription = stringResource(R.string.btn_clear),
+                            controller = searchController,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconAction(Icons.Outlined.Close, stringResource(R.string.log_search_close), {
+                            query = ""
+                            searching = false
+                            focusManager.clearFocus()
+                        })
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            chips()
+                            pill()
+                        }
+                        IconAction(Icons.Outlined.Search, stringResource(R.string.log_search_open), {
+                            searching = true
+                            searchController.activate()
+                        })
+                    }
                 }
                 Text(
                     meta,
@@ -288,12 +356,21 @@ fun LogScreen(id: String, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 pill()
+                SearchField(
+                    query = query,
+                    onQuery = { query = it },
+                    placeholder = stringResource(R.string.log_search_placeholder),
+                    clearContentDescription = stringResource(R.string.btn_clear),
+                    controller = searchController,
+                    modifier = Modifier.width(220.dp),
+                )
             }
         }
         Terminal(
             shown,
             loading = text == null,
             truncated = truncated,
+            highlight = trimmedQuery,
             list = list,
             modifier = Modifier.weight(1f),
         )
@@ -306,6 +383,7 @@ private fun Terminal(
     lines: List<LogLine>,
     loading: Boolean,
     truncated: Boolean,
+    highlight: String,
     list: androidx.compose.foundation.lazy.LazyListState,
     modifier: Modifier = Modifier,
 ) {
@@ -353,29 +431,55 @@ private fun Terminal(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 val tag = "amphora:"
-                                if (kind == LineKind.Amphora && line.startsWith(tag)) {
-                                    // Only the SDK's tag is lit; the message itself reads as plain text.
-                                    Text(
-                                        buildAnnotatedString {
-                                            withStyle(SpanStyle(color = colors.accent)) { append(tag) }
-                                            append(line.substring(tag.length))
-                                        },
-                                        style = Amphora.type.monoSmall,
-                                        color = colors.text.copy(alpha = 0.86f),
-                                        modifier = Modifier.weight(1f),
+                                val baseColor =
+                                    if (kind == LineKind.Amphora && line.startsWith(tag)) {
+                                        colors.text.copy(alpha = 0.86f)
+                                    } else {
+                                        lineColor(kind)
+                                    }
+                                val formatted =
+                                    formatLogLine(
+                                        line = line,
+                                        tagPrefix = if (kind == LineKind.Amphora && line.startsWith(tag)) tag else null,
+                                        highlight = highlight,
+                                        tagColor = colors.accent,
+                                        matchBg = colors.accent.copy(alpha = 0.28f),
+                                        matchColor = colors.text,
                                     )
-                                } else {
-                                    Text(
-                                        line,
-                                        style = Amphora.type.monoSmall,
-                                        color = lineColor(kind),
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
+                                Text(
+                                    formatted,
+                                    style = Amphora.type.monoSmall,
+                                    color = baseColor,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
                 }
+        }
+    }
+}
+
+private fun formatLogLine(
+    line: String,
+    tagPrefix: String?,
+    highlight: String,
+    tagColor: Color,
+    matchBg: Color,
+    matchColor: Color,
+) = buildAnnotatedString {
+    append(line)
+    if (tagPrefix != null) {
+        addStyle(SpanStyle(color = tagColor), 0, tagPrefix.length)
+    }
+    if (highlight.isNotEmpty()) {
+        val style = SpanStyle(background = matchBg, color = matchColor)
+        var start = 0
+        while (start < line.length) {
+            val idx = line.indexOf(highlight, startIndex = start, ignoreCase = true)
+            if (idx < 0) break
+            addStyle(style, idx, idx + highlight.length)
+            start = idx + highlight.length
         }
     }
 }

@@ -99,7 +99,7 @@
     <string name="library_readiness_storage_detail">Needed to browse and mount game folders as drive D:</string>
     <string name="library_readiness_allow">Allow</string>
     <string name="library_unsupported_title">Device not supported for 3D games</string>
-    <string name="library_unsupported_detail">Amphora currently only ships Qualcomm Adreno (Turnip) graphics drivers. 3D games will fail to initialize on this GPU.</string>
+    <string name="library_unsupported_detail">This device does not support 64-bit ARM (arm64-v8a), which the Amphora runtime requires.</string>
     <string name="library_tools_ready">Ready to launch directly</string>
     <string name="library_tools_need_runtime">Available after runtime install</string>
     <string name="library_never_played">Never played</string>
@@ -414,6 +414,13 @@
     <string name="log_follow_start">Follow output</string>
     <string name="log_copy_label">Log</string>
     <string name="log_no_matching_lines">(no matching lines)</string>
+    <string name="log_search_placeholder">Search log…</string>
+    <string name="log_search_open">Search log</string>
+    <string name="log_search_close">Close search</string>
+    <plurals name="log_search_matches">
+        <item quantity="one">%d match</item>
+        <item quantity="other">%d matches</item>
+    </plurals>
     <string name="log_truncated_banner">… showing tail of file only; share to inspect the full log</string>
     <string name="log_share_chooser">Share log</string>
     <string name="log_share_no_app">No app available to receive files</string>
@@ -483,6 +490,8 @@
     <string name="settings_group_all">All</string>
     <string name="settings_group_modified">Modified</string>
     <string name="settings_live_session_notice">\"%1$s\" is running — changes apply on next launch</string>
+    <string name="settings_btn_restart_game">Restart</string>
+    <string name="settings_btn_restarting">Restarting…</string>
     <string name="settings_changed_msg">Updated %1$s</string>
     <string name="btn_undo">Undo</string>
     <string name="btn_undo_count">Undo %1$d</string>
@@ -844,8 +853,12 @@
     <string name="launch_options_lang_cht">CHT</string>
     <string name="launch_options_btn_run">Run</string>
     <string name="launch_options_btn_set_primary">Set primary</string>
-    <string name="launch_options_browse_folder">Browse other files in folder…</string>
-    <string name="launch_options_browse_title">Browse folder</string>
+    <string name="launch_options_browse_folder">Browse for .exe (game, C:, patches)…</string>
+    <string name="launch_options_browse_title">Browse executables</string>
+    <string name="launch_options_tools_section">Container tools</string>
+    <string name="launch_options_tools_desc">Open Wine utilities directly inside this game\'s prefix (C: and registry).</string>
+    <string name="launch_options_root_game">Game folder</string>
+    <string name="launch_options_root_drive_c">Prefix C:</string>
     <string name="launch_options_browse_up">Parent folder</string>
     <string name="launch_options_browse_empty">No executables or subfolders here</string>
     <string name="launch_options_scanning">Scanning game folder…</string>
@@ -1033,7 +1046,7 @@
     <string name="msg_runtime_update_found">Runtime update %1$s available</string>
     <string name="msg_runtime_up_to_date">Runtime is up to date</string>
     <string name="msg_runtime_update_check_failed">Update check failed: %1$s</string>
-    <string name="msg_runtime_update_started">Switching to runtime %1$s…</string>
+    <string name="msg_runtime_update_started">Switched to runtime %1$s</string>
     <string name="msg_runtime_rolled_back">Rolled back to bundled runtime (%1$s)</string>
     <string name="msg_runtime_verify_problem">Runtime check found a problem · %1$s</string>
 </resources>

@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UnfoldMore
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -67,6 +70,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.sdk.session.LaunchTarget
+import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.Availability
 import build.amphora.sdk.settings.ResolvedSetting
 import build.amphora.sdk.settings.SettingGroup
@@ -78,12 +83,17 @@ import build.amphora.shell.ConfirmDialog
 import build.amphora.shell.FixedScreen
 import build.amphora.shell.Screen
 import build.amphora.shell.SearchShortcut
+import build.amphora.shell.launchAnchor
+import build.amphora.shell.rememberLaunchGate
 import build.amphora.shell.screenBottomInset
+import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraHaptics
 import build.amphora.ui.components.AmphoraMenu
 import build.amphora.ui.components.AmphoraMenuDivider
 import build.amphora.ui.components.AmphoraMenuItem
 import build.amphora.ui.components.AmphoraSwitch
+import build.amphora.ui.components.ButtonKind
+import build.amphora.ui.components.ButtonSize
 import build.amphora.ui.components.Callout
 import build.amphora.ui.components.EmptyState
 import build.amphora.ui.components.Hairline
@@ -111,7 +121,14 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
     val graph = LocalAppGraph.current
     val model = viewModel { SettingsViewModel(graph, gameId) }
     val ui by model.state.collectAsStateWithLifecycle()
-    val liveSessionTitle by model.liveSessionTitle.collectAsStateWithLifecycle()
+    val liveSession by model.liveSession.collectAsStateWithLifecycle()
+    val session by model.session.collectAsStateWithLifecycle()
+    val runtimeReady by model.runtimeReady.collectAsStateWithLifecycle()
+    val updating by model.updating.collectAsStateWithLifecycle()
+    val restarting by graph.launcher.restarting.collectAsStateWithLifecycle()
+    val gate = rememberLaunchGate()
+    val floodColor = Amphora.colors.canvas
+    var playBounds by remember { mutableStateOf<Rect?>(null) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmReset by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -255,6 +272,20 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                                     tint = Amphora.colors.text,
                                 )
                             }
+                            if (game != null && session is SessionState.Idle && runtimeReady && !updating &&
+                                !restarting
+                            ) {
+                                AmphoraButton(
+                                    stringResource(R.string.game_btn_play),
+                                    onClick = { gate.request(LaunchTarget.Play(game), playBounds) },
+                                    modifier = Modifier.launchAnchor(graph.launcher.anchors, LaunchTarget.Play(game)) {
+                                        playBounds = it
+                                    },
+                                    kind = ButtonKind.Primary,
+                                    size = ButtonSize.Compact,
+                                    icon = Icons.Outlined.PlayArrow,
+                                )
+                            }
                         },
                     ) {
                         SettingsToolbar(
@@ -268,8 +299,22 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                             onSearching = {},
                             searchController = searchController,
                         )
-                        liveSessionTitle?.let { runningTitle ->
-                            LiveSessionNotice(runningTitle)
+                        liveSession?.let { running ->
+                            LiveSessionNotice(
+                                title = running.title,
+                                restarting = restarting,
+                                canRestart = game != null && running.gameId == game.id && runtimeReady && !updating,
+                                onResume = graph.launcher::resume,
+                                onRestart = {
+                                    game?.let { g ->
+                                        graph.launcher.restart(
+                                            target = LaunchTarget.Play(g),
+                                            floodColor = floodColor,
+                                            hostContext = androidContext,
+                                        )
+                                    }
+                                },
+                            )
                         }
                         if (state.context is SettingsContext.ForGame && state.recommendedItems.isNotEmpty()) {
                             RecommendedFixesBanner(
@@ -368,6 +413,20 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                                     tint = Amphora.colors.text,
                                 )
                             }
+                            if (game != null && session is SessionState.Idle && runtimeReady && !updating &&
+                                !restarting
+                            ) {
+                                AmphoraButton(
+                                    stringResource(R.string.game_btn_play),
+                                    onClick = { gate.request(LaunchTarget.Play(game), playBounds) },
+                                    modifier = Modifier.launchAnchor(graph.launcher.anchors, LaunchTarget.Play(game)) {
+                                        playBounds = it
+                                    },
+                                    kind = ButtonKind.Primary,
+                                    size = ButtonSize.Compact,
+                                    icon = Icons.Outlined.PlayArrow,
+                                )
+                            }
                         },
                     ) {
                         item(key = "toolbar") {
@@ -411,9 +470,23 @@ fun SettingsScreen(gameId: String?, onBack: (() -> Unit)?, initialRecommendedOnl
                                 },
                             )
                         }
-                        liveSessionTitle?.let { runningTitle ->
+                        liveSession?.let { running ->
                             item(key = "live-notice") {
-                                LiveSessionNotice(runningTitle)
+                                LiveSessionNotice(
+                                    title = running.title,
+                                    restarting = restarting,
+                                    canRestart = game != null && running.gameId == game.id && runtimeReady && !updating,
+                                    onResume = graph.launcher::resume,
+                                    onRestart = {
+                                        game?.let { g ->
+                                            graph.launcher.restart(
+                                                target = LaunchTarget.Play(g),
+                                                floodColor = floodColor,
+                                                hostContext = androidContext,
+                                            )
+                                        }
+                                    },
+                                )
                             }
                         }
                         if (state.context is SettingsContext.ForGame && state.recommendedItems.isNotEmpty()) {
@@ -630,8 +703,40 @@ private fun ToolbarCounts(state: SettingsUi.Ready, shownCount: Int?, modifier: M
 }
 
 @Composable
-private fun LiveSessionNotice(title: String) {
-    Callout(stringResource(R.string.settings_live_session_notice, title), tone = Tone.Ok, pulse = true)
+private fun LiveSessionNotice(
+    title: String,
+    restarting: Boolean,
+    canRestart: Boolean,
+    onResume: () -> Unit,
+    onRestart: () -> Unit,
+) {
+    Callout(
+        title = stringResource(R.string.settings_live_session_notice, title),
+        tone = Tone.Ok,
+        pulse = true,
+        actions = {
+            AmphoraButton(
+                stringResource(R.string.game_btn_resume),
+                onResume,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = Icons.Outlined.PlayArrow,
+                enabled = !restarting,
+            )
+            if (canRestart) {
+                AmphoraButton(
+                    stringResource(
+                        if (restarting) R.string.settings_btn_restarting else R.string.settings_btn_restart_game,
+                    ),
+                    onRestart,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Compact,
+                    icon = Icons.Outlined.Refresh,
+                    enabled = !restarting,
+                )
+            }
+        },
+    )
 }
 
 @Composable

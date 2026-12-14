@@ -4,8 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,8 +54,11 @@ import build.amphora.LocalAppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.files.DirListing
+import build.amphora.files.StorageRoots
+import build.amphora.library.icon
 import build.amphora.plugin.host.ManagedGameRecord
 import build.amphora.plugin.host.StoredLaunchTarget
+import build.amphora.sdk.library.BuiltinTool
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchExtras
 import build.amphora.sdk.session.LaunchTarget
@@ -60,6 +67,7 @@ import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.Chip
 import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.IconTile
@@ -198,9 +206,13 @@ private fun LaunchOptionsContent(
             val exeFile = runCatching { targetFile.canonicalFile }.getOrElse { targetFile.absoluteFile }
             val workDir = exeFile.parentFile
             onDismiss()
-            // A config tool is not play: no play time, no cloud sync, no "wrong exe?" offers.
-            // Trying another primary candidate is play and counts as such.
-            val auxiliary = GameExeScanner.classifyRole(exeFile.nameWithoutExtension) == ExeRole.Utility
+            // Config tools and external patches/installers outside the game folder are auxiliary:
+            // no play time, no cloud sync, no "wrong exe?" offers.
+            val gameDirCanon = runCatching { game.directory.canonicalPath }.getOrElse { game.directory.absolutePath }
+            val insideGameDir =
+                exeFile.path == gameDirCanon || exeFile.path.startsWith("$gameDirCanon${File.separator}")
+            val auxiliary =
+                !insideGameDir || GameExeScanner.classifyRole(exeFile.nameWithoutExtension) == ExeRole.Utility
             gate.request(
                 target = LaunchTarget.Play(game),
                 extras = LaunchExtras(
@@ -209,6 +221,13 @@ private fun LaunchOptionsContent(
                     auxiliary = auxiliary,
                 ),
             )
+        }
+    }
+
+    val runPrefixTool: (BuiltinTool) -> Unit = { tool ->
+        if (canLaunch && !running) {
+            onDismiss()
+            gate.request(target = LaunchTarget.Tool(tool, game), accentMorph = false)
         }
     }
 
@@ -238,11 +257,29 @@ private fun LaunchOptionsContent(
         runCatching { contentFocus.requestFocus() }
     }
 
+    val context = LocalContext.current
+    val rootGameLabel = stringResource(R.string.launch_options_root_game)
+    val rootDriveCLabel = stringResource(R.string.launch_options_root_drive_c)
+    val prefixDriveC = remember(graph.sdk.dataDir, game.prefixId) {
+        File(graph.sdk.dataDir, "prefixes/${game.prefixId}/drive_c")
+    }
+    val quickRoots = remember(context, game.directory, prefixDriveC, rootGameLabel, rootDriveCLabel) {
+        buildList {
+            add(rootGameLabel to game.directory)
+            if (prefixDriveC.isDirectory && prefixDriveC.canRead()) {
+                add(rootDriveCLabel to prefixDriveC)
+            }
+            StorageRoots.list(context, graph.sdk.sideloadDir).forEach { root ->
+                if (root.dir.canRead()) add(root.label to root.dir)
+            }
+        }.distinctBy { (_, dir) -> runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath } }
+    }
+
     val currentBrowse = browsingDir
     if (currentBrowse != null) {
         FolderBrowseContent(
             dir = currentBrowse,
-            rootLimit = if (managed != null) game.directory else null,
+            quickRoots = quickRoots,
             currentExePath = game.exePath,
             allowSetPrimary = managed == null && !running && !busy,
             canLaunch = canLaunch && !running,
@@ -421,6 +458,12 @@ private fun LaunchOptionsContent(
         }
 
         Hairline()
+        PrefixToolsSection(
+            enabled = canLaunch && !running,
+            onRunTool = runPrefixTool,
+        )
+
+        Hairline()
         AmphoraButton(
             stringResource(R.string.launch_options_browse_folder),
             onClick = { browsingDir = game.directory },
@@ -545,10 +588,46 @@ private fun OneShotRow(title: String, detail: String, enabled: Boolean, onRun: (
     }
 }
 
+private val PREFIX_TOOLS = listOf(
+    BuiltinTool.Console,
+    BuiltinTool.Winecfg,
+    BuiltinTool.Regedit,
+    BuiltinTool.Explorer,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PrefixToolsSection(enabled: Boolean, onRunTool: (BuiltinTool) -> Unit) {
+    val colors = Amphora.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.launch_options_tools_section))
+        Text(
+            stringResource(R.string.launch_options_tools_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PREFIX_TOOLS.forEach { tool ->
+                AmphoraButton(
+                    text = stringResource(tool.titleRes),
+                    onClick = { onRunTool(tool) },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.Compact,
+                    icon = tool.icon,
+                    enabled = enabled,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun FolderBrowseContent(
     dir: File,
-    rootLimit: File?,
+    quickRoots: List<Pair<String, File>>,
     currentExePath: String,
     allowSetPrimary: Boolean,
     canLaunch: Boolean,
@@ -568,10 +647,8 @@ private fun FolderBrowseContent(
         loading = false
     }
     val parent = dir.parentFile
-    val upDir =
-        parent?.takeIf {
-            it.canRead() && (rootLimit == null || dir.canonicalPath != rootLimit.canonicalPath)
-        }
+    val upDir = parent?.takeIf { it.canRead() }
+    val dirCanon = remember(dir) { runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath } }
     val currentCanon = remember(currentExePath) {
         runCatching { File(currentExePath).canonicalPath }.getOrElse { currentExePath }
     }
@@ -595,6 +672,21 @@ private fun FolderBrowseContent(
                 )
             }
             IconAction(Icons.Outlined.Close, stringResource(R.string.btn_close), onDismiss, touchOnly)
+        }
+        if (quickRoots.size > 1) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                quickRoots.forEach { (label, targetDir) ->
+                    val targetCanon = runCatching { targetDir.canonicalPath }.getOrElse { targetDir.absolutePath }
+                    Chip(
+                        label = label,
+                        selected = dirCanon == targetCanon,
+                        onClick = { onNavigate(targetDir) },
+                    )
+                }
+            }
         }
         Hairline()
         if (upDir != null) {

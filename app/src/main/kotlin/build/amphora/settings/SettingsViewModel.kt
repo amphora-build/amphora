@@ -6,7 +6,9 @@ import build.amphora.AppGraph
 import build.amphora.Message
 import build.amphora.R
 import build.amphora.sdk.AmphoraLocale
+import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
+import build.amphora.sdk.session.LiveSession
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.ResolvedSetting
 import build.amphora.sdk.settings.ResolvedSettings
@@ -149,11 +151,33 @@ class SettingsViewModel(private val graph: AppGraph, private val gameId: String?
             .distinctUntilChanged()
     }
 
-    val liveSessionTitle: StateFlow<String?> =
+    val liveSession: StateFlow<LiveSession?> =
         sdk.sessions.state
-            .map { state -> (state as? SessionState.Live)?.session?.title }
+            .map { state -> (state as? SessionState.Live)?.session }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val session: StateFlow<SessionState> = sdk.sessions.state
+
+    val runtimeReady: StateFlow<Boolean> =
+        sdk.runtime.state
+            .map { it is RuntimeState.Ready }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), sdk.runtime.current != null)
+
+    val updating: StateFlow<Boolean> =
+        if (gameId == null) {
+            flowOf(false).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        } else {
+            combine(graph.plugins.managedGames, graph.plugins.installs) { managed, installs ->
+                val record = managed[gameId] ?: return@combine false
+                installs.any {
+                    !it.isTerminal &&
+                        it.pluginId == record.pluginId &&
+                        it.sourceGameId == record.sourceGameId
+                }
+            }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        }
 
     fun setLevel(level: SettingLevel) = graph.prefs.setSettingsLevel(level)
 
