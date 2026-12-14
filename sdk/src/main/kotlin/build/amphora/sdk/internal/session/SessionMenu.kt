@@ -200,7 +200,7 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
                 AmphoraButton(
                     stringResource(R.string.amphora_btn_cancel),
                     onClick = { confirmEnd = false },
-                    kind = ButtonKind.Ghost,
+                    kind = ButtonKind.Secondary,
                     icon = OverlayIcons.Close,
                     modifier = Modifier.weight(1f),
                 )
@@ -931,7 +931,7 @@ private fun KbmKeymapEditor(
             AmphoraButton(
                 text = stringResource(R.string.amphora_btn_back),
                 onClick = onBack,
-                kind = ButtonKind.Ghost,
+                kind = ButtonKind.Secondary,
                 size = ButtonSize.Compact,
             )
             Text(
@@ -946,14 +946,14 @@ private fun KbmKeymapEditor(
                 AmphoraButton(
                     text = stringResource(R.string.amphora_menu_kbm_reset_slot),
                     onClick = { onSetBinding(pickingSlot, null) },
-                    kind = ButtonKind.Ghost,
+                    kind = ButtonKind.Secondary,
                     size = ButtonSize.Compact,
                 )
             } else if (pickingSlot == null && ui.kbmOverrides.isNotEmpty()) {
                 AmphoraButton(
                     text = stringResource(R.string.amphora_menu_kbm_reset_all),
                     onClick = onResetAll,
-                    kind = ButtonKind.Ghost,
+                    kind = ButtonKind.Secondary,
                     size = ButtonSize.Compact,
                 )
             }

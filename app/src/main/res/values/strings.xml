@@ -104,6 +104,7 @@
     <string name="library_tools_need_runtime">Available after runtime install</string>
     <string name="library_never_played">Never played</string>
     <string name="library_open_game">Open %1$s</string>
+    <string name="library_spotlight_game">Show %1$s in the spotlight</string>
     <plurals name="library_search_placeholder">
         <item quantity="one">Search %1$d game…</item>
         <item quantity="other">Search %1$d games…</item>

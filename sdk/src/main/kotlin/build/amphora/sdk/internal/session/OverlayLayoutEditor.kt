@@ -267,7 +267,6 @@ private fun EditorBar(
         AmphoraButton(
             stringResource(R.string.amphora_layout_reset),
             onClick = OverlayLayouts::reset,
-            kind = ButtonKind.Ghost,
             size = ButtonSize.Compact,
         )
         AmphoraButton(

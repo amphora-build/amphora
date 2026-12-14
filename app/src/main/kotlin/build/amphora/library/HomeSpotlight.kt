@@ -531,12 +531,11 @@ internal fun formatSpotlightPlaytime(seconds: Long): String {
 }
 
 /**
- * Recently played, as a shelf of capsules under the spotlight. One grammar with every other card
- * in the app: activating a capsule (a tap, A) opens the game; focus previews it. D-pad focus puts
- * a game in the spotlight after it settles for a beat, so the controller browses without opening
- * pages, and the stage art of the spotlit game's neighbours is warmed ahead. Touch has no focus to
- * preview with, so a tap simply opens, exactly like a tap on the grid below; nothing on this shelf
- * launches a game.
+ * Recently played, as a shelf of capsules under the spotlight: the shelf browses the stage, it
+ * does not leave the page. D-pad focus puts a game in the spotlight after it settles for a beat;
+ * touch has no focus to preview with, so the first tap on a capsule spotlights it and a tap on the
+ * spotlit capsule (or A on it) opens the game. The stage art of the spotlit game's neighbours is
+ * warmed ahead; nothing on this shelf launches a game.
  */
 @Composable
 internal fun RecentShelf(
@@ -610,7 +609,7 @@ internal fun RecentShelf(
                 },
                 onClick = {
                     pendingSelect?.cancel()
-                    onOpen(game.id)
+                    if (game.id == selectedId) onOpen(game.id) else currentOnSelect(game.id)
                 },
                 onQuick = { onQuick(game) },
             )
@@ -663,7 +662,10 @@ private fun ShelfCapsule(
                 .quickActionTarget(onQuick)
                 .pressScale(
                     onClick = onClick,
-                    onClickLabel = stringResource(R.string.library_open_game, game.title),
+                    onClickLabel = stringResource(
+                        if (selected) R.string.library_open_game else R.string.library_spotlight_game,
+                        game.title,
+                    ),
                     focusShape = shape,
                     onLongClick = onQuick,
                     onLongClickLabel = stringResource(R.string.library_more_actions, game.title),
