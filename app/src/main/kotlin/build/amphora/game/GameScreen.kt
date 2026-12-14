@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -116,6 +117,7 @@ import build.amphora.plugins.InstallRow
 import build.amphora.plugins.SourceMetadataBadges
 import build.amphora.plugins.VariantAction
 import build.amphora.plugins.preferredVariant
+import build.amphora.plugins.rememberPluginIcon
 import build.amphora.plugins.variantAction
 import build.amphora.sdk.container.PrefixInfo
 import build.amphora.sdk.engine.RedistCatalog
@@ -160,6 +162,7 @@ import build.amphora.ui.components.ProgressTrack
 import build.amphora.ui.components.Readout
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
+import build.amphora.ui.components.SourceMark
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tag
 import build.amphora.ui.components.Tone
@@ -247,6 +250,7 @@ private fun GameContent(
     val managed by model.managed.collectAsStateWithLifecycle()
     val activeInstall by model.activeInstall.collectAsStateWithLifecycle()
     val sourceName by model.sourceName.collectAsStateWithLifecycle()
+    val sourcePackage by model.sourcePackage.collectAsStateWithLifecycle()
     val sourceUpdate by model.sourceUpdate.collectAsStateWithLifecycle()
     val cloudSyncSupported by model.cloudSyncSupported.collectAsStateWithLifecycle()
     val cloudSyncing by model.cloudSyncing.collectAsStateWithLifecycle()
@@ -404,6 +408,7 @@ private fun GameContent(
                         record = record,
                         gameTitle = game.title,
                         sourceName = sourceName ?: record.pluginId,
+                        sourcePackage = sourcePackage,
                         activeInstall = activeInstall,
                         failedInstall = failedInstall,
                         startingAction = startingSource,
@@ -859,6 +864,7 @@ private fun SourcePanel(
     record: ManagedGameRecord,
     gameTitle: String,
     sourceName: String,
+    sourcePackage: String?,
     activeInstall: ActiveInstall?,
     failedInstall: ActiveInstall?,
     startingAction: SourceAction?,
@@ -885,6 +891,10 @@ private fun SourcePanel(
 
     Panel(Modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.game_source_title)) {
+            rememberPluginIcon(sourcePackage)?.let {
+                SourceMark(sourceName, it, size = 20.dp, shape = RoundedCornerShape(5.dp))
+                Spacer(Modifier.width(6.dp))
+            }
             Tag(sourceName, tone = Tone.Accent)
         }
         if (variants.size > 1 && activeInstall == null) {

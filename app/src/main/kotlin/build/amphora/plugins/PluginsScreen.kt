@@ -396,7 +396,9 @@ private fun PluginRow(
                 games.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.plugins_games_installed, it, it) },
             ).joinToString(" · "),
             detailMono = true,
-            leading = { PluginIcon(hueSlot, plugin.displayName.ifBlank { plugin.packageName }, enabled) },
+            leading = {
+                PluginIcon(plugin.packageName, hueSlot, plugin.displayName.ifBlank { plugin.packageName }, enabled)
+            },
             trailing = {
                 when (plugin.trust) {
                     TrustStatus.Enabled -> TrustPill(plugin.trust)
@@ -462,8 +464,8 @@ private fun PluginRow(
 }
 
 /**
- * One enabled store as a storefront door: a neutral tile (the store's hue lives on its monogram
- * tile alone, so a row of stores never reads as a row of paint swatches), the name and what it
+ * One enabled store as a storefront door: a neutral tile (the store's icon, or its hued monogram,
+ * is the only color, so a row of stores never reads as a row of paint swatches), the name and what it
  * already put in the library. The whole tile opens the catalog.
  */
 @Composable
@@ -491,20 +493,7 @@ private fun StoreTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            Modifier
-                .size(56.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(hue.copy(alpha = 0.16f))
-                .border(1.dp, hue.copy(alpha = 0.32f), MaterialTheme.shapes.medium),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                name.trim().firstOrNull()?.uppercase() ?: "?",
-                style = MaterialTheme.typography.headlineSmall,
-                color = hue,
-            )
-        }
+        PluginMark(plugin.packageName, name, size = 56.dp, tint = hue, shape = MaterialTheme.shapes.medium)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = MaterialTheme.typography.titleLarge, color = colors.text, maxLines = 1)
             Text(
@@ -584,29 +573,13 @@ private fun pluginHue(hueSlot: Int): Color {
 }
 
 /**
- * A monogram in a per-package hue ([hueSlot] is the package's place among installed plugins, so
- * neighbours never share a color). Plugin APKs rarely ship a real launcher icon (the system
- * substitutes the stock robot), so the hue is what tells two "Steam" sources apart.
+ * The plugin APK's own icon, or a monogram in a per-package hue when it ships none ([hueSlot] is
+ * the package's place among installed plugins, so neighbours never share a color and two
+ * icon-less "Steam" sources still tell apart).
  */
 @Composable
-private fun PluginIcon(hueSlot: Int, title: String, enabled: Boolean) {
-    val colors = Amphora.colors
-    val shape = MaterialTheme.shapes.small
-    val hue = pluginHue(hueSlot).copy(alpha = if (enabled) 1f else 0.6f)
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(shape)
-            .background(hue.copy(alpha = 0.14f))
-            .border(1.dp, hue.copy(alpha = 0.35f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            title.trim().firstOrNull()?.uppercase() ?: "?",
-            style = MaterialTheme.typography.titleMedium,
-            color = hue,
-        )
-    }
+private fun PluginIcon(packageName: String, hueSlot: Int, title: String, enabled: Boolean) {
+    PluginMark(packageName, title, tint = pluginHue(hueSlot), enabled = enabled)
 }
 
 /** Shows exactly what is being trusted: the package and its full signing certificate digest. */

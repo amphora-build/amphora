@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture mark: an Erlenmeyer flask, outlined, a third full, two bubbles
+     rising. White only and nothing overlapping, so the same drawable serves as
+     the monochrome layer. Every point stays inside the 33dp safe radius. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Lip and glass. -->
+    <path
+        android:pathData="M45,30H63M49,30V47L36,72Q33.5,78 40,78H68Q74.5,78 72,72L59,47V30"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Liquid. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44.5,63H63.5L68.3,72.3Q69.4,74.5 67,74.5H41Q38.6,74.5 39.7,72.3Z" />
+    <!-- Bubbles. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52,53.8A2.2,2.2 0,1 1,52,58.2A2.2,2.2 0,1 1,52,53.8ZM55.5,48.4A1.6,1.6 0,1 1,55.5,51.6A1.6,1.6 0,1 1,55.5,48.4Z" />
+</vector>

@@ -148,6 +148,13 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         }.distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Package of the owning game-source plugin (for its icon), while that plugin is installed. */
+    val sourcePackage: StateFlow<String?> =
+        combine(managed, graph.plugins.plugins) { record, plugins ->
+            record?.let { r -> plugins.firstOrNull { it.pluginId == r.pluginId }?.packageName }
+        }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val _startingSourceAction = MutableStateFlow<SourceAction?>(null)
 
     /**

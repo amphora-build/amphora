@@ -130,6 +130,7 @@ import build.amphora.ui.components.SearchField
 import build.amphora.ui.components.SearchFieldController
 import build.amphora.ui.components.SectionHeader
 import build.amphora.ui.components.SectionLabel
+import build.amphora.ui.components.SourceMark
 import build.amphora.ui.components.StatusDot
 import build.amphora.ui.components.StatusPill
 import build.amphora.ui.components.Tag
@@ -299,6 +300,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
             header = {
                 CompactCatalogHeader(
                     sourceName = name,
+                    sourcePackage = plugin?.packageName,
                     accountName = info?.accountName,
                     onBack = onBack,
                     inlineSearch = wideScreen,
@@ -486,6 +488,7 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
 @Composable
 private fun CompactCatalogHeader(
     sourceName: String,
+    sourcePackage: String?,
     accountName: String?,
     onBack: () -> Unit,
     inlineSearch: Boolean,
@@ -513,6 +516,7 @@ private fun CompactCatalogHeader(
     onToggleUnsupported: () -> Unit,
 ) {
     val colors = Amphora.colors
+    val sourceIcon = rememberPluginIcon(sourcePackage)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!inlineSearch && searchExpanded && !needsSetup) {
             Row(
@@ -549,6 +553,8 @@ private fun CompactCatalogHeader(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                // The store's own icon beside its name; a monogram here would only repeat the title.
+                sourceIcon?.let { SourceMark(sourceName, it, size = 28.dp) }
                 Text(
                     sourceName,
                     style = MaterialTheme.typography.titleLarge,
