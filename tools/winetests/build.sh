@@ -70,18 +70,11 @@ if command -v x86_64-w64-mingw32-clang >/dev/null 2>&1; then
   build_inside "$WINE_SRC" "$PWD/out"
 else
   engine="${AMPHORA_ENGINE:-$(cd ../../../amphora-engine && pwd -P)}"
-  if command -v orb >/dev/null 2>&1; then
-    orb -m bst-amd64 sh -c "cd '$engine' && ./bst shell --mount '$PWD' /w --mount '$WINE_SRC' /wine sdk/toolchain.bst -- bash -eu -c '
-      export PATH=/opt/llvm-mingw/bin:\$PATH
-      WINE_SRC=/wine bash /w/build.sh
-    '"
-  else
-    src="$PWD"
-    ( cd "$engine" && ./bst shell --mount "$src" /w --mount "$WINE_SRC" /wine sdk/toolchain.bst -- bash -eu -c '
-      export PATH=/opt/llvm-mingw/bin:$PATH
-      WINE_SRC=/wine bash /w/build.sh
-    ' )
-  fi
+  src="$PWD"
+  ( cd "$engine" && ./bst shell --mount "$src" /w --mount "$WINE_SRC" /wine sdk/toolchain.bst -- bash -eu -c '
+    export PATH=/opt/llvm-mingw/bin:$PATH
+    WINE_SRC=/wine bash /w/build.sh
+  ' )
 fi
 
 ls -lh out/*.exe

@@ -32,7 +32,7 @@ tools/device/smoke.sh            # Fast smoke (~20s); `smoke.sh full` runs full 
 tools/device/plugin-tck.sh       # 7-test Plugin Protocol v1.0 TCK (`PLUGIN_PKG=...` for external plugins)
 ```
 
-After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; after UI or session lifecycle changes, verify on Y700. For runtime changes, test locally via `amphora-engine/dev/push.sh` + `smoke.sh` before cutting a CI release. Test scripts wait on headless `RunActivity` completion events—never add `sleep N`.
+After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; after UI or session lifecycle changes, verify on Y700. For runtime changes, build a pure CI runtime on remote GCP `amphora-builder` (never build locally on Mac/VM), then install and verify with `smoke.sh`. Test scripts wait on headless `RunActivity` completion events—never add `sleep N`.
 
 ## Conventions
 
@@ -52,7 +52,7 @@ After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; afte
 ## Runtime & Recipe
 
 - `sdk/src/main/assets/amphora/recipe.json` pins the CI-published runtime (`name`, `url`, `sha256`, `size`, `files`, `bytes` from `runtime.env`; bump `id` and sync `components`).
-- **Only install CI-published runtimes** (local VM `bst build` has produced all-zero i386 DLLs). For Wine dev, use `amphora-engine/dev/push.sh` to swap incremental outputs into an installed CI runtime.
+- **Only install CI-published runtimes** built on remote GCP `amphora-builder` (never compile runtimes locally on Mac/VM).
 
 ## Device
 

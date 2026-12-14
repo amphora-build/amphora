@@ -17,22 +17,13 @@ if command -v x86_64-w64-mingw32-clang >/dev/null 2>&1; then
   compile
 else
   engine="${AMPHORA_ENGINE:-$(cd ../../../amphora-engine && pwd -P)}"
-  if command -v orb >/dev/null 2>&1; then
-    orb -m bst-amd64 sh -c "cd '$engine' && ./bst shell --mount '$PWD' /w sdk/toolchain.bst -- sh -eu -c '
-      export PATH=/opt/llvm-mingw/bin:\$PATH
-      cd /w
-      x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/mediatest64.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
-      i686-w64-mingw32-clang   -O2 -Wall -Werror -o out/mediatest32.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
-    '"
-  else
-    src="$PWD"
-    ( cd "$engine" && ./bst shell --mount "$src" /w sdk/toolchain.bst -- sh -eu -c '
-      export PATH=/opt/llvm-mingw/bin:$PATH
-      cd /w
-      x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/mediatest64.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
-      i686-w64-mingw32-clang   -O2 -Wall -Werror -o out/mediatest32.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
-    ' )
-  fi
+  src="$PWD"
+  ( cd "$engine" && ./bst shell --mount "$src" /w sdk/toolchain.bst -- sh -eu -c '
+    export PATH=/opt/llvm-mingw/bin:$PATH
+    cd /w
+    x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/mediatest64.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
+    i686-w64-mingw32-clang   -O2 -Wall -Werror -o out/mediatest32.exe mediatest.c -lole32 -lmfplat -lmfreadwrite -lmfuuid -luuid -lm
+  ' )
 fi
 
 if command -v ffmpeg >/dev/null 2>&1; then

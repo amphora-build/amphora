@@ -18,19 +18,11 @@ elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
   x86_64-w64-mingw32-gcc -O2 -Wall -Werror -o out/keyedmutex64.exe keyedmutex.c $LIBS
 else
   engine="${AMPHORA_ENGINE:-$(cd ../../../amphora-engine && pwd -P)}"
-  if command -v orb >/dev/null 2>&1; then
-    orb -m bst-amd64 sh -c "cd '$engine' && ./bst shell --mount '$PWD' /w sdk/toolchain.bst -- sh -eu -c '
-      export PATH=/opt/llvm-mingw/bin:\$PATH
-      cd /w
-      x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/keyedmutex64.exe keyedmutex.c $LIBS
-    '"
-  else
-    src="$PWD"
-    ( cd "$engine" && ./bst shell --mount "$src" /w sdk/toolchain.bst -- sh -eu -c "
-      export PATH=/opt/llvm-mingw/bin:\$PATH
-      cd /w
-      x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/keyedmutex64.exe keyedmutex.c $LIBS
-    " )
-  fi
+  src="$PWD"
+  ( cd "$engine" && ./bst shell --mount "$src" /w sdk/toolchain.bst -- sh -eu -c "
+    export PATH=/opt/llvm-mingw/bin:\$PATH
+    cd /w
+    x86_64-w64-mingw32-clang -O2 -Wall -Werror -o out/keyedmutex64.exe keyedmutex.c $LIBS
+  " )
 fi
 ls -l out/keyedmutex64.exe
