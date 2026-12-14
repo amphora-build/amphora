@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertTrue
@@ -218,7 +219,7 @@ class CloudMatrixTest {
                 timeoutMs = 90_000L,
             )
 
-            // Run Turnip Vulkan suite on Adreno GPUs; skip gracefully on Mali/non-Adreno.
+            // Run Vulkan suite on both Adreno (Turnip) and non-Adreno (built-in Vulkan Wrapper per D4).
             val extraEnv =
                 buildList {
                     args.getString("ftlTuDebug")?.replace('+', ',')?.takeIf { it.isNotBlank() }?.let {
@@ -233,53 +234,47 @@ class CloudMatrixTest {
             if (extraEnv != null) {
                 Log.i(TAG, "Applying extra Wine env to Vulkan/Heaven cases: ${extraEnv.replace('\n', ' ')}")
             }
-            if (info.adreno != null) {
-                results += runWineCase(
-                    name = "vk-arm64",
-                    exe = File(testsDir, "vktest-arm64.exe"),
-                    args = "-q",
-                    expectSelfExit = true,
-                    timeoutMs = 90_000L,
-                    extraEnv = extraEnv,
-                )
-                results += runWineCase(
-                    name = "vk-x64",
-                    exe = File(testsDir, "vktest64.exe"),
-                    args = "-q",
-                    expectSelfExit = true,
-                    timeoutMs = 90_000L,
-                    extraEnv = extraEnv,
-                )
-                results += runWineCase(
-                    name = "vk-x86",
-                    exe = File(testsDir, "vktest32.exe"),
-                    args = "-q",
-                    expectSelfExit = true,
-                    timeoutMs = 90_000L,
-                    extraEnv = extraEnv,
-                )
-                results += runWineCase(
-                    name = "vk-x64-window",
-                    exe = File(testsDir, "vktest64.exe"),
-                    args = "--window --frames 240",
-                    expectSelfExit = true,
-                    timeoutMs = 90_000L,
-                    screenshotName = "05_vktest_window.png",
-                    extraEnv = extraEnv,
-                )
-                if (args.getString("ftlHeaven") == "1") {
-                    val adreno = info.adreno ?: 0
-                    if (adreno >= 700) {
-                        results += runHeavenDx11(extraEnv = extraEnv)
-                    } else {
-                        val reason = "SKIPPED: Adreno $adreno below D4 threshold (7xx/8xx)"
-                        results += CaseResult("heaven-dx11", status = "SKIP", durationMs = 0L, detail = reason)
-                    }
+            results += runWineCase(
+                name = "vk-arm64",
+                exe = File(testsDir, "vktest-arm64.exe"),
+                args = "-q",
+                expectSelfExit = true,
+                timeoutMs = 90_000L,
+                extraEnv = extraEnv,
+            )
+            results += runWineCase(
+                name = "vk-x64",
+                exe = File(testsDir, "vktest64.exe"),
+                args = "-q",
+                expectSelfExit = true,
+                timeoutMs = 90_000L,
+                extraEnv = extraEnv,
+            )
+            results += runWineCase(
+                name = "vk-x86",
+                exe = File(testsDir, "vktest32.exe"),
+                args = "-q",
+                expectSelfExit = true,
+                timeoutMs = 90_000L,
+                extraEnv = extraEnv,
+            )
+            results += runWineCase(
+                name = "vk-x64-window",
+                exe = File(testsDir, "vktest64.exe"),
+                args = "--window --frames 240",
+                expectSelfExit = true,
+                timeoutMs = 90_000L,
+                screenshotName = "05_vktest_window.png",
+                extraEnv = extraEnv,
+            )
+            if (args.getString("ftlHeaven") == "1") {
+                val adreno = info.adreno
+                if (adreno == null || adreno >= 700) {
+                    results += runHeavenDx11(extraEnv = extraEnv, isNonAdreno = (adreno == null))
+                } else {
+                    val reason = "SKIPPED: Adreno $adreno below D4 threshold (7xx/8xx)"
+                    results += CaseResult("heaven-dx11", status = "SKIP", durationMs = 0L, detail = reason)
                 }
-            } else {
-                val reason = "SKIPPED: non-Adreno GPU (${info.gpu ?: "unknown"})"
-                Log.i(TAG, reason)
-                results += CaseResult("vk-suite", status = "SKIP", durationMs = 0L, detail = reason)
             }
 
             // 3. Capture post-install populated UI screenshots across all remaining portrait screens.
@@ -349,11 +344,12 @@ class CloudMatrixTest {
         val summaryLine = results.joinToString(" | ") { "${it.name}=${it.status}(${it.durationMs}ms)" }
         Log.i(TAG, "Matrix summary: $summaryLine")
 
-        // Adreno 6xx is officially marked Unsupported by Amphora (D4: 7xx/8xx), so only enforce
-        // strict Vulkan pass on Adreno >= 700; always enforce hello64/hello32 on every device.
+        // Adreno 6xx is officially marked Unsupported by Amphora (D4: 7xx/8xx), so keep its Vulkan
+        // failures non-blocking; enforce strict Vulkan pass on Adreno >= 700 (Turnip) and non-Adreno
+        // (Vulkan Wrapper), plus hello64/hello32 on every device.
         val blockingFailures =
             failed.filter { case ->
-                !case.name.startsWith("vk-") || (info.adreno != null && info.adreno!! >= 700)
+                !case.name.startsWith("vk-") || info.adreno == null || info.adreno!! >= 700
             }
         assertTrue(
             "Cloud matrix failures: ${blockingFailures.joinToString("; ") { "${it.name}: ${it.detail}" }}",
@@ -530,7 +526,7 @@ class CloudMatrixTest {
         }
     }
 
-    private fun runHeavenDx11(extraEnv: String? = null): CaseResult {
+    private fun runHeavenDx11(extraEnv: String? = null, isNonAdreno: Boolean = false): CaseResult {
         val t0 = SystemClock.elapsedRealtime()
         val ext = context.getExternalFilesDir(null)
             ?: return CaseResult("heaven-dx11", "FAIL", 0L, "external files dir unavailable")
@@ -610,15 +606,18 @@ class CloudMatrixTest {
                     delay(250L)
                 }
 
-                val shotMarks = listOf(
-                    15_000L to "10_heaven_15s.png",
-                    30_000L to "11_heaven_30s.png",
-                    45_000L to "12_heaven_45s.png",
-                )
+                val shotMarks =
+                    buildList {
+                        add(15_000L to "10_heaven_15s.png")
+                        add(30_000L to "11_heaven_30s.png")
+                        add(45_000L to "12_heaven_45s.png")
+                        if (isNonAdreno) add(85_000L to "13_heaven_85s.png")
+                    }
                 val taken = mutableSetOf<String>()
                 var exitedEarly = false
+                val holdMs = if (isNonAdreno) 90_000L else 50_000L
                 if (runningSince > 0L) {
-                    val runEnd = runningSince + 50_000L
+                    val runEnd = runningSince + holdMs
                     while (SystemClock.elapsedRealtime() < runEnd) {
                         val st = sdk.sessions.state.value
                         if (st is SessionState.Idle && (sawLive || st.last?.id == sessionId)) {
@@ -636,26 +635,65 @@ class CloudMatrixTest {
                     }
                 }
 
+                // End session and wait for SessionFinalizer to reach Idle so `presents total=` is flushed.
+                runCatching { sdk.sessions.end() }
+                withTimeoutOrNull(15_000L) {
+                    sdk.sessions.state.first { st ->
+                        st is SessionState.Idle && st.last?.id == sessionId
+                    }
+                }
+                val sessionLogText =
+                    run {
+                        val src = sdk.logs.file(sessionId)
+                        if (src.isFile) {
+                            src.copyTo(File(logsDir, "heaven-session.log"), overwrite = true)
+                            src.readText()
+                        } else {
+                            ""
+                        }
+                    }
+                val presents =
+                    Regex("""amphora: presents total=(\d+)""").findAll(sessionLogText).lastOrNull()
+                        ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val avgFps =
+                    Regex("""amphora: pacing .*avgFps=([0-9.]+)""").findAll(sessionLogText).lastOrNull()
+                        ?.groupValues?.get(1)
+
                 val html = if (logHtml.isFile) logHtml.readText() else ""
                 if (html.isNotEmpty()) {
                     File(logsDir, "heaven-log.html").writeText(html)
                 }
                 val hasD3d11 =
                     html.contains("Direct3D11", ignoreCase = true) || html.contains("D3D11", ignoreCase = true)
+                val hasWorld = html.contains("heaven.world", ignoreCase = true)
                 val hasFatal = html.contains("""class="f"""")
+                val hasDeviceLost =
+                    html.contains("device reset", ignoreCase = true) ||
+                        sessionLogText.contains("vkWaitSemaphores failed, vr -4") ||
+                        sessionLogText.contains("VK_ERROR_DEVICE_LOST")
                 val gpuMatch =
                     Regex("""GPU:\s*([^<\n]+)""").find(html)?.groupValues?.get(1)?.trim()
                         ?: Regex("""Renderer:\s*([^<\n]+)""").find(html)?.groupValues?.get(1)?.trim()
 
-                val ok = runningSince > 0L && !exitedEarly && hasD3d11 && !hasFatal && taken.isNotEmpty()
+                val ok =
+                    runningSince > 0L &&
+                        !exitedEarly &&
+                        hasD3d11 &&
+                        !hasFatal &&
+                        !hasDeviceLost &&
+                        taken.isNotEmpty() &&
+                        presents > 0L
                 val detail =
                     buildString {
                         if (ok) {
-                            append("DX11 3D running (${taken.size} shots)")
+                            append("DX11 3D running (${taken.size} shots, presents=$presents")
+                            if (avgFps != null) append(", avgFps=$avgFps")
+                            append(", world=$hasWorld)")
                         } else {
                             append(
                                 "failed (running=${runningSince > 0L}, earlyExit=$exitedEarly, " +
-                                    "d3d11=$hasD3d11, fatal=$hasFatal)",
+                                    "d3d11=$hasD3d11, world=$hasWorld, presents=$presents, " +
+                                    "fatal=$hasFatal, deviceLost=$hasDeviceLost)",
                             )
                         }
                         if (gpuMatch != null) append(" | $gpuMatch")

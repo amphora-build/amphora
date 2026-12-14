@@ -267,21 +267,41 @@ class SteamPluginLaunchEndToEndTest {
                     }
                 }
             if (settled is SessionState.Live) {
-                val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 120) * 1000L
-                val earlyExit =
-                    withTimeoutOrNull(holdMs) {
-                        sdk.sessions.state.first { state ->
-                            state is SessionState.Idle && state.last?.id == sessionId
+                val requireFrames = argBool("requireRenderedFrames", default = true)
+                val liveLogFile = sdk.logs.file(sessionId)
+                var exitedEarly = false
+                if (requireFrames) {
+                    val firstFrameDeadline = android.os.SystemClock.elapsedRealtime() + 60_000L
+                    while (android.os.SystemClock.elapsedRealtime() < firstFrameDeadline) {
+                        val st = sdk.sessions.state.value
+                        if (st is SessionState.Idle && st.last?.id == sessionId) {
+                            exitedEarly = true
+                            break
                         }
+                        if (liveLogFile.isFile && liveLogFile.readText().contains("windowToFirst3d=")) break
+                        kotlinx.coroutines.delay(250L)
                     }
-                if (earlyExit == null) {
-                    val shotDir = context.getExternalFilesDir("e2e-shots")?.apply { mkdirs() }
-                    if (shotDir != null) {
-                        val shot = File(shotDir, "$expectedPluginId-$sourceGameId.png")
-                        device.takeScreenshot(shot)
-                        Log.i(TAG, "[$expectedPluginId] saved screenshot: ${shot.absolutePath} (${shot.length()} B)")
+                }
+                if (!exitedEarly) {
+                    val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 120) * 1000L
+                    val earlyExit =
+                        withTimeoutOrNull(holdMs) {
+                            sdk.sessions.state.first { state ->
+                                state is SessionState.Idle && state.last?.id == sessionId
+                            }
+                        }
+                    if (earlyExit == null) {
+                        val shotDir = context.getExternalFilesDir("e2e-shots")?.apply { mkdirs() }
+                        if (shotDir != null) {
+                            val shot = File(shotDir, "$expectedPluginId-$sourceGameId.png")
+                            device.takeScreenshot(shot)
+                            Log.i(
+                                TAG,
+                                "[$expectedPluginId] saved screenshot: ${shot.absolutePath} (${shot.length()} B)",
+                            )
+                        }
+                        sdk.sessions.end()
                     }
-                    sdk.sessions.end()
                 }
             }
             val ended =

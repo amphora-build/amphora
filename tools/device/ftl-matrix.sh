@@ -4,6 +4,7 @@
 #
 # Usage:
 #   tools/device/ftl-matrix.sh single                  # 1 physical phone: Galaxy S24 (API 34, Adreno 750)
+#   tools/device/ftl-matrix.sh nonqc                   # 2 non-Qualcomm flagships: Pixel 9 (Mali-G715) + S24 Exynos (Xclipse 940)
 #   tools/device/ftl-matrix.sh matrix                  # 5 physical devices across API 32-36 & phone/tablet
 #   tools/device/ftl-matrix.sh --suite multigame       # Cave Story + OpenRA + Mono/prefix rebuild on S24
 #   tools/device/ftl-matrix.sh --suite unity           # YARG (Unity 6 DX11) + classic osu! (.NET 4/Mono)
@@ -65,8 +66,15 @@ EXTRA_ENVS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    single|matrix) PRESET="$1"; PRESET_SET=1; shift ;;
-    --suite) SUITE="$2"; shift 2 ;;
+    single|nonqc|matrix) PRESET="$1"; PRESET_SET=1; shift ;;
+    --suite)
+      SUITE="$2"
+      if [ "$SUITE" != "pacing" ] && [ "$PACING" -eq 1 ]; then
+        PACING=0
+        HEAVEN=0
+      fi
+      shift 2
+      ;;
     --class) CUSTOM_CLASS="$2"; shift 2 ;;
     --layer) LAYER="$2"; shift 2 ;;
     --heaven) HEAVEN=1; shift ;;
@@ -127,6 +135,12 @@ if [ "${#DEVICES[@]}" -eq 0 ]; then
       else
         DEVICES=("model=e1q,version=34,locale=en,orientation=portrait")
       fi
+      ;;
+    nonqc)
+      DEVICES=(
+        "model=tokay,version=36,locale=en,orientation=landscape"
+        "model=e1s,version=36,locale=en,orientation=landscape"
+      )
       ;;
     matrix)
       DEVICES=(
@@ -405,11 +419,23 @@ elif xmls:
         print(f"\nAxis: {axis}")
         for tc in tree.findall(".//testcase"):
             fail = tc.find("failure")
-            status = "FAIL" if fail is not None else "PASS"
+            err = tc.find("error")
+            skipped = tc.find("skipped")
+            if fail is not None:
+                status = "FAIL"
+                msg = (fail.text or fail.attrib.get("message") or "").strip().splitlines()[0] if (fail.text or fail.attrib.get("message")) else ""
+            elif err is not None:
+                status = "ERR"
+                msg = (err.text or err.attrib.get("message") or "").strip().splitlines()[0] if (err.text or err.attrib.get("message")) else ""
+            elif skipped is not None:
+                status = "SKIP"
+                msg = (skipped.text or skipped.attrib.get("message") or "").strip().splitlines()[0] if (skipped.text or skipped.attrib.get("message")) else ""
+            else:
+                status = "PASS"
+                msg = ""
             t = tc.attrib.get("time", "0")
             cls = tc.attrib.get("classname", "").split(".")[-1]
             name = tc.attrib.get("name", "")
-            msg = (fail.text or "").strip().splitlines()[0] if fail is not None else ""
             print(f"  [{status:4s}] {cls}#{name} ({t}s) {msg}")
 else:
     print("No pulled summary/report json or junit xml found under", root)

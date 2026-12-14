@@ -380,7 +380,7 @@ aio() {
 }
 
 crash_test() {
-  local name="$1" exe="$2" extra="${3:-}" args t0 out log_text
+  local name="$1" exe="$2" extra="${3:-}" expect_target="${4:-}" args t0 out log_text armed_line
   t0="$(now)"
   args="${extra:+$extra }--log $LOG"
   adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
@@ -391,12 +391,17 @@ crash_test() {
   if ! "$RUN" wait-exit 15; then
     report "$name" "$t0" fail "winedbg hung (>15s after crash)"; "$RUN" end; return
   fi
+  armed_line="$("$RUN" cat cache/smoke.log 2>/dev/null | tr -d '\r' | tail -n 1)"
   log_text="$("$RUN" log 120)"
   "$RUN" end
-  if printf '%s\n' "$log_text" | grep -q 'starting debugger\.\.\.'; then
-    report "$name" "$t0" ok "logged crash + winedbg exited cleanly"
-  elif printf '%s\n' "$log_text" | grep -q 'err:seh:call_seh_handlers no unwind progress'; then
-    report "$name" "$t0" ok "logged ARM64EC unwind guard + exited cleanly"
+  if [ -n "$expect_target" ] && ! printf '%s\n' "$armed_line" | grep -Fq "target=$expect_target"; then
+    report "$name" "$t0" fail "unexpected crash target (${armed_line:-empty}, expected target=$expect_target)"
+    return
+  fi
+  if printf '%s\n' "$log_text" | grep -q 'err:seh:call_seh_handlers no unwind progress'; then
+    report "$name" "$t0" fail "hit ARM64EC unwind guard (missing ExtraRFETable / .pdata regression)"
+  elif printf '%s\n' "$log_text" | grep -q 'starting debugger\.\.\.'; then
+    report "$name" "$t0" ok "logged crash + winedbg exited cleanly (${expect_target:-guest})"
   else
     report "$name" "$t0" fail "missing crash/unwind marker in default WINEDEBUG log"
   fi
@@ -431,8 +436,8 @@ one() {
     ntdll-unwind64) winetest_one ntdll-unwind64 winetests/ntdll_unwind64.exe unwind ;;
     crash64) crash_test crash64 crash/crash64.exe ;;
     crash32) crash_test crash32 crash/crash32.exe ;;
-    crash64-ec) crash_test crash64-ec crash/crash64.exe "--mode ec-av" ;;
-    crash64-d3d11) crash_test crash64-d3d11 crash/crash64.exe "--mode ec-d3d11" ;;
+    crash64-ec) crash_test crash64-ec crash/crash64.exe "--mode ec-av" "ntdll!RtlCreateUnicodeStringFromAsciiz" ;;
+    crash64-d3d11) crash_test crash64-d3d11 crash/crash64.exe "--mode ec-d3d11" "d3d11!D3D11CreateDevice" ;;
     aio64-*) aio "$1" 64 "${1#aio64-}" ;;
     aio32-*) aio "$1" 32 "${1#aio32-}" ;;
     *) echo "smoke.sh: no test \"$1\"" >&2; failed=$((failed + 1)) ;;

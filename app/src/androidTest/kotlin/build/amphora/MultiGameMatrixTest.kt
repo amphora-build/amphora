@@ -194,8 +194,27 @@ class MultiGameMatrixTest {
                 }
 
                 if (reachedRunning) {
-                    delay(renderMs)
-                    device.takeScreenshot(File(outDir, shotName))
+                    val liveLogFile = sdk.logs.file(sid)
+                    // Wait for the real first 3D frame (`windowToFirst3d=`) instead of cutting off
+                    // cold shader/JIT compilation at a fixed timer; break immediately on early exit.
+                    if (requirePresents) {
+                        val firstFrameDeadline = SystemClock.elapsedRealtime() + 60_000L
+                        while (SystemClock.elapsedRealtime() < firstFrameDeadline) {
+                            val st = sdk.sessions.state.value
+                            if (st is SessionState.Idle && st.last?.id == sid) break
+                            if (liveLogFile.isFile && liveLogFile.readText().contains("windowToFirst3d=")) break
+                            delay(250L)
+                        }
+                    }
+                    val sampleEnd = SystemClock.elapsedRealtime() + renderMs
+                    while (SystemClock.elapsedRealtime() < sampleEnd) {
+                        val st = sdk.sessions.state.value
+                        if (st is SessionState.Idle && st.last?.id == sid) break
+                        delay(250L)
+                    }
+                    if (sdk.sessions.state.value is SessionState.Live) {
+                        device.takeScreenshot(File(outDir, shotName))
+                    }
                 }
 
                 sdk.sessions.end()

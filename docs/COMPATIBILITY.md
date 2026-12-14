@@ -16,7 +16,8 @@
 
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
-| ✅ YARG v0.15.0 | Unity `6000.3.5f2` + MonoBleedingEdge + BASS，DX11 | `2026.12-m3.18`（Y700）；FTL S24 `m3.22` 探针 | Y700 主菜单 **115.9 FPS**，`DEVICE` + `RGBA_8888_UBWC`，0 欠载；FTL S24（`20261205-081510`）无 launcher 环境下加载 DXVK 11.1 / MonoBleedingEdge / PhysX 后停于 `BassAudioManager.cs:104`（`Initializing BASS...`） | `-force-d3d12` 需 `d3d12.featureLevel=12_1`（未进配方修正）；FTL 无音频外设下 BASS 初始化提前退出 | 无 |
+| ✅ YARG v0.15.0 | Unity `6000.3.5f2` + MonoBleedingEdge + BASS，DX11 | `2026.12-m3.30`（Y700 + FTL S24） | FTL Galaxy S24（A750）**115.5 FPS**（`698 presents`）；Y700 内部存储 **82.2 FPS**（`142 presents`，`p50=8.40 ms`）；此前 5 s 在 `Initializing BASS...` 退出系 `wineaaudio.so` 被 `dlclose` 析构 `libaudioclient`，已于 `m3.30` 加 `-z nodelete` 根治 | `-force-d3d12` 需 `d3d12.featureLevel=12_1`（未进配方）；放 `/sdcard` FUSE 启动较慢 | 无 |
+| ✅ The Supper（`1171370`） | 32 位 Unity，DX11（Vapor 端到端） | `2026.12-m3.30` | Y700 **119.4 FPS**（`2,092 presents`，`p50=8.34 ms`，0 err） | 无 | 无 |
 
 Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 
@@ -37,6 +38,8 @@ Unity 自带 Mono（MonoBleedingEdge），**不依赖** Wine Mono。
 | 游戏 | 版本 / API | 配方 | 结果 | 修正 / 阻塞 | `.foz` 池 |
 |---|---|---|---|---|---|
 | 🟡 Thrive 1.9.0 | Godot 4.7 + C# `.NET 8` + Vulkan 1.4 | `2026.12-m3.17` | 进 3D 场景 **72.34 FPS**，HTTPS 正常，0 欠载 | SDK 自动 `icu=`；NLS 缺 `tok` 语种；CoreCLR / FEX 偶发启动异常（未根治） | 无 |
+| ✅ Psychopomp（`2771670`） | Godot 4 3D（Vapor 端到端） | `2026.12-m3.30` | Y700 **115.0 FPS**（`1,391 presents`，`p50=8.33 ms`，0 err） | 无 | 无 |
+| ✅ DOGWALK（`3775050`） | Godot 4 3D（2025，1.4 GB，Vapor 端到端） | `2026.12-m3.30` | Y700 热启 **52.2 FPS**（`1,769 presents`，`0 stalls500ms`，0 err） | 无 | 无 |
 
 ## .NET / XNA / FNA
 
