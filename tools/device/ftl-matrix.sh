@@ -35,8 +35,9 @@
 #   --out DIR               Local directory for pulled artifacts (default: build/ftl/<run-id>)
 set -euo pipefail
 
-# Avoid macOS/proxy sliced-download stalls (*.gstmp hangs) in `gcloud storage cp` for >8 MiB files.
-export CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_MAX_COMPONENTS="${CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_MAX_COMPONENTS:-1}"
+# Disable sliced downloads (`threshold=0`) so `gcloud storage cp` hashes in-stream instead of
+# spawning `gcloud-crc32c`, which hangs indefinitely on macOS when quarantined by Gatekeeper.
+export CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD="${CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD:-0}"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT="${FTL_PROJECT:-gen-lang-client-0960997960}"
@@ -162,9 +163,11 @@ fi
 
 test -f "$APP_APK" || { echo "Missing APK: $APP_APK" >&2; exit 1; }
 test -f "$TEST_APK" || { echo "Missing test APK: $TEST_APK" >&2; exit 1; }
-for extra_apk in "${ADDITIONAL_APKS[@]}"; do
-  test -f "$extra_apk" || { echo "Missing additional APK: $extra_apk" >&2; exit 1; }
-done
+if [ "${#ADDITIONAL_APKS[@]}" -gt 0 ]; then
+  for extra_apk in "${ADDITIONAL_APKS[@]}"; do
+    test -f "$extra_apk" || { echo "Missing additional APK: $extra_apk" >&2; exit 1; }
+  done
+fi
 
 IFS=$'\t' read -r RUNTIME_NAME RUNTIME_URL RUNTIME_SHA256 < <(
   python3 -c 'import json, sys; r = json.load(open(sys.argv[1]))["runtime"]; print(r["name"], r["url"], r["sha256"], sep="\t")' "$RECIPE_JSON"
@@ -241,23 +244,25 @@ if [ "$LAYER" != "ui" ]; then
   fi
 fi
 
-for spec in "${EXTRA_OTHER_FILES[@]}"; do
-  case "$spec" in
-    *=*) ;;
-    *) echo "ERROR: --other-file must be DEVICE_PATH=SRC_URI or FILENAME=SRC_URI (got: $spec)" >&2; exit 2 ;;
-  esac
-  dev_part="${spec%%=*}"
-  src_part="${spec#*=}"
-  if [[ "$src_part" == gs://* ]] && ! gcloud storage ls "$src_part" >/dev/null 2>&1; then
-    echo "ERROR: GCS asset not found: ${src_part}" >&2
-    exit 1
-  fi
-  if [[ "$dev_part" == /* ]]; then
-    OTHER_FILES+=("${dev_part}=${src_part}")
-  else
-    OTHER_FILES+=("${APP_EXT_FILES}/${dev_part}=${src_part}")
-  fi
-done
+if [ "${#EXTRA_OTHER_FILES[@]}" -gt 0 ]; then
+  for spec in "${EXTRA_OTHER_FILES[@]}"; do
+    case "$spec" in
+      *=*) ;;
+      *) echo "ERROR: --other-file must be DEVICE_PATH=SRC_URI or FILENAME=SRC_URI (got: $spec)" >&2; exit 2 ;;
+    esac
+    dev_part="${spec%%=*}"
+    src_part="${spec#*=}"
+    if [[ "$src_part" == gs://* ]] && ! gcloud storage ls "$src_part" >/dev/null 2>&1; then
+      echo "ERROR: GCS asset not found: ${src_part}" >&2
+      exit 1
+    fi
+    if [[ "$dev_part" == /* ]]; then
+      OTHER_FILES+=("${dev_part}=${src_part}")
+    else
+      OTHER_FILES+=("${APP_EXT_FILES}/${dev_part}=${src_part}")
+    fi
+  done
+fi
 
 ENV_VARS="ftlLayer=${LAYER}"
 case "$SUITE" in
@@ -292,9 +297,11 @@ if [ -n "$FD_FEATURES" ]; then
   FD_ENC="${FD_ENC//=/:}"
   ENV_VARS="${ENV_VARS},ftlFdFeatures=${FD_ENC}"
 fi
-for kv in "${EXTRA_ENVS[@]}"; do
-  ENV_VARS="${ENV_VARS},${kv}"
-done
+if [ "${#EXTRA_ENVS[@]}" -gt 0 ]; then
+  for kv in "${EXTRA_ENVS[@]}"; do
+    ENV_VARS="${ENV_VARS},${kv}"
+  done
+fi
 
 CMD=(
   gcloud firebase test android run

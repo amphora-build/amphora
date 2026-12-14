@@ -4,6 +4,14 @@
 
 ## 当前状态（2026-12-14）
 
+- **当前配方：`2026.12-m3.30`（`amphora-wine-11.0-494574f51d04-fex-727948a-gfx-ffd5ed6b`，CI `49303014988` 22 核 `amphora-builder` 7m57s 发布，`.tar.xz` 84.2 MiB / `+0.97 MiB` / 1,802 文件 / sha256 `f5f7e598…`）**：
+  - **三项底层根治**：
+    1. **三星 Galaxy S24 YARG 5 秒闪退根治（`proton-wine` `b943b94980`）**：S24 FTL `logcat` 实锤 Unity 先加载并卸载 `mmdevapi.dll` 触发 Wine `virtual.c:6761` `dlclose(wineaaudio.so)`；由于 Wine 子进程非 Zygote 启动，`wineaaudio.so` 持有 `libaaudio.so`/`libaudioclient.so` 唯一引用，卸载时析构 Android `libaudioclient` 静态 Binder 状态（`IAudioFlingerService`），0.95 s 后 BASS 重载 `mmdevapi.dll` 在 `PlayerBase::PlayerBase()` 内直接死亡。`dlls/wineaaudio.drv/Makefile.in` 增加 `-Wl,-z,nodelete`（`DF_1_NODELETE`）保持 `wineaaudio.so` 与 `libaaudio.so` 进程内常驻，并在 `amphora-engine/scripts/runtime.sh` 增加 `NODELETE` 构建期门禁。
+    2. **DXVK / vkd3d-proton / Mesa WGL ARM64EC `ExtraRFETable` 缺口清零（`amphora-engine` `f642c01`）**：`llvm-mingw` 22.1.8 对照实锤 `arm64ec-w64-mingw32` 开启 `-Wl,--gc-sections` 时 LLD 会误删 COMDAT `$ientry_thunk`/`$iexit_thunk` 的 `.pdata` 条目（`missing=16/19`，去掉后 `missing=0/47`）。在 `scripts/d3d.sh` 与 `scripts/mesa-wgl.sh` 仅对 `arm64ec` 移除 `-Wl,--gc-sections`（保留 `i386`），并在 `scripts/runtime.sh` 新增 `ExtraRFETableSize > 0` 门禁；同步清理 `amphora-engine/AGENTS.md`（`4db82c3`）彻底移除本地 OrbStack，统一强制走远端 GCP `amphora-builder`。
+    3. **`win32u/vulkan.c` 两项遗留修复（`proton-wine` `494574f51d`）**：`win32u_vkImportFenceWin32HandleKHR` 失败返回真实 `res`（原硬编码 `return VK_SUCCESS`），并将 `has_VK_KHR_win32_keyed_mutex` 按宿主 `OPAQUE_FD` timeline semaphore 的 `EXPORTABLE | IMPORTABLE` 真实能力门控。
+  - **真机双端验收（官方纯净 `2026.12-m3.30`）**：
+    - **Y700 `HA262AAH`**：静态扫描成品 ARM64EC `stp(x29, x30)` 未被 `ExtraRFETable` 覆盖数：`d3d11.dll` **`198 → 0`**（`7,184/7,184`）、`d3d12core.dll` **`124 → 0`**（`4,921/4,921`）、`libgallium_wgl.dll` **`0`**（`356/356`）；`smoke.sh` 13 项回归 **13/13 PASS（77 s）**：`hello64/32`、`vk-{arm64,x64,x86}`、`audio64/32`（`0 fails`）、`keyedmutex64`（0.4 s、`0 fails`）、`aio64-dx11`（**3,023 fps** / 31%）、`aio32-dx9`（**3,948 fps** / 30%）、`crash64-ec`、`crash64-d3d11`（不再触发 `no unwind progress`，完整穿过 `d3d11.dll` 打出真实调用栈 `+0xa5390 -> +0xa5904` 后干净退出）、`maps`（`0 libandroid.so`）。
+    - **GCP FTL Galaxy S24（`e1q` / Adreno 750 / API 34，`20261214-220940-single-unity`，`matrices/6568976842371746877`）**：`UnityAndOsuMatrixTest` **2/2 PASS**（GCS 运行时安装 16.2 s）——**`yarg-unity6-dx11` 从 5 s 崩（`presents=0`）直接恢复至 `115.5 fps`（`698 presents`、`666 frames`、`aliveS=20`）**，`osu-dotnet4-mono` **PASS**（`aliveS=15`）。同时修好 `tools/device/ftl-matrix.sh` 在 macOS bash 3.2 下空数组 `unbound variable` 与 `CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD=0` 规避未公证 `gcloud-crc32c` 卡死。
 - **Wave 5 — Y700 扩展游戏矩阵、Vapor 6 款端到端与 `depotcore` PE 头架构修复、GCP FTL Galaxy S24（Adreno 750）纯净 `m3.29` 验收（2026-12-14）**：
   - **Y700 `HA262AAH` 本地扩展矩阵（8 款，官方纯净 `2026.12-m3.29`）**：
     - `Cave Story`（`Doukutsu.exe`，32 位 DDraw→Zink）：**50.0 fps**（`low1=29.1`、`432 presents`、`0 err`）
