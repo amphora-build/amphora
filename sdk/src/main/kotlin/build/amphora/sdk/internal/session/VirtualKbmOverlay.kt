@@ -15,20 +15,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -52,15 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
@@ -81,7 +73,6 @@ import build.amphora.sdk.internal.window.WinVKey
 import build.amphora.ui.theme.Amphora
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -114,7 +105,7 @@ internal data class RadialMenuUiState(
     val avoidLeftPx: Float? = null,
 )
 
-/** Callbacks wired from [VirtualKbmLeftDock] / [VirtualKbmRightDock] into [SessionHost]. */
+/** Callbacks wired from the Virtual KBM docks into [SessionHost]. */
 internal interface KbmOverlayActions {
     fun onKeyDown(vkey: Int, source: String)
 
@@ -142,17 +133,45 @@ internal interface KbmOverlayActions {
 }
 
 /**
- * Self-sized bottom-start KBM dock (hosted in its own `WRAP_CONTENT` `ComposeView` so
- * Android `FrameLayout` `splitMotionEvents` lets untouched center/right screen areas route
- * straight to the Wine game surface with zero multi-touch swallowing).
- *
- * A concentric instrument on the [VirtualGamepadOverlay] 72-unit grid: the floating WASD
- * stick, crowned by a segmented thumb-arc bank (`SHIFT` · `CTRL` · preset primary) whose
- * sectors share the radial wheel's geometry. Each sector hit-tests by its own shape, so
- * neighbours never steal touches and the dock box stays compact (≈ 24u × 26u).
+ * Independent `WRAP_CONTENT` bottom-start WASD stick (`kbm.wasd`). Hosted in its own
+ * `ComposeView` so the player can move, resize, or hide it independently of modifiers while
+ * Android `FrameLayout` `splitMotionEvents` passes center-screen touches straight to the game.
  */
 @Composable
-internal fun VirtualKbmLeftDock(
+internal fun VirtualKbmWasdDock(
+    presetId: String,
+    scaleFactor: Float,
+    surfaceAlpha: Float,
+    actions: KbmOverlayActions,
+) {
+    val u = rememberOverlayUnitDp(scaleFactor)
+    val palette = rememberOverlayPalette(surfaceAlpha)
+    val latestActions by rememberUpdatedState(actions)
+
+    DisposableEffect(presetId) {
+        onDispose { latestActions.onReleaseOverlay() }
+    }
+
+    WasdStick(
+        unitDp = u,
+        palette = palette,
+        modifier = Modifier.size((KBM_WASD_SIZE_U * u).dp).clip(CircleShape),
+        onMaskChanged = { prev, next ->
+            syncBit(prev, next, WASD_W, WinVKey.VK_W, latestActions)
+            syncBit(prev, next, WASD_S, WinVKey.VK_S, latestActions)
+            syncBit(prev, next, WASD_A, WinVKey.VK_A, latestActions)
+            syncBit(prev, next, WASD_D, WinVKey.VK_D, latestActions)
+        },
+    )
+}
+
+/**
+ * Independent `WRAP_CONTENT` modifier + primary key strip (`kbm.mods`): 3-state `Shift` and
+ * `Ctrl` latches plus the preset's left-hand primary key (e.g. `Space` pause, `Alt` highlight).
+ * Positioned above `kbm.wasd` by default, and usable standalone when WASD is hidden for RTS play.
+ */
+@Composable
+internal fun VirtualKbmModsDock(
     preset: KbmPreset,
     scaleFactor: Float,
     surfaceAlpha: Float,
@@ -163,60 +182,31 @@ internal fun VirtualKbmLeftDock(
     val u = rememberOverlayUnitDp(scaleFactor)
     val palette = rememberOverlayPalette(surfaceAlpha)
     val latestActions by rememberUpdatedState(actions)
-    val frame = rememberDockFrame(u, LEFT_DOCK_W_U, LEFT_DOCK_H_U, fromEnd = false)
 
-    DisposableEffect(preset.id) {
-        onDispose { latestActions.onReleaseOverlay() }
-    }
-
-    Box(
-        modifier =
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = DOCK_EDGE_PAD.dp, bottom = DOCK_BOTTOM_PAD.dp)
-            .size(width = (LEFT_DOCK_W_U * u).dp, height = (LEFT_DOCK_H_U * u).dp),
+    Row(
+        horizontalArrangement = Arrangement.spacedBy((KBM_KEY_GAP_U * u).dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val bank = BankGeometry(frame.point(LEFT_CX, LEFT_CY), LEFT_BANK_IN_U, LEFT_BANK_OUT_U)
-        val spans = bankSpans(LEFT_BANK_FROM_DEG, LEFT_BANK_TO_DEG, 3)
-        BankShade(frame, bank, spans, palette)
-        WasdStick(
-            unitDp = u,
-            palette = palette,
-            modifier = Modifier.discSlot(bank.center, LEFT_STICK_TOUCH_U * frame.unitPx),
-            onMaskChanged = { prev, next ->
-                syncBit(prev, next, WASD_W, WinVKey.VK_W, latestActions)
-                syncBit(prev, next, WASD_S, WinVKey.VK_S, latestActions)
-                syncBit(prev, next, WASD_A, WinVKey.VK_A, latestActions)
-                syncBit(prev, next, WASD_D, WinVKey.VK_D, latestActions)
-            },
-        )
-        LatchSegment(
-            frame = frame,
-            bank = bank,
-            span = spans[0],
+        KbmLatchKey(
             label = "Shift",
             latch = modifierLatches[WinVKey.VK_LSHIFT] ?: ModifierLatch.Off,
             unitDp = u,
             palette = palette,
             onTap = { latestActions.onCycleModifier(WinVKey.VK_LSHIFT) },
         )
-        LatchSegment(
-            frame = frame,
-            bank = bank,
-            span = spans[1],
+        KbmLatchKey(
             label = "Ctrl",
             latch = modifierLatches[WinVKey.VK_LCONTROL] ?: ModifierLatch.Off,
             unitDp = u,
             palette = palette,
             onTap = { latestActions.onCycleModifier(WinVKey.VK_LCONTROL) },
         )
-        ActionSegment(
-            frame = frame,
-            bank = bank,
-            span = spans[2],
+        KbmActionKey(
             action = preset.leftPrimary,
             isChinese = isChinese,
             unitDp = u,
+            widthU = KBM_MOD_KEY_W_U,
+            heightU = KBM_MOD_KEY_H_U,
             palette = palette,
             sourceTag = "kbm:leftPrimary",
             actions = latestActions,
@@ -225,13 +215,37 @@ internal fun VirtualKbmLeftDock(
 }
 
 /**
- * Self-sized bottom-end KBM dock: a circular camera trackball (`MMB/RMB + REL_MOVE`) at the
- * natural right-thumb rest, wrapped by a 5-sector thumb-arc bank running from the screen edge
- * (upper right) round to the inner side: quick keys first, the 8-sector Radial Menu trigger
- * last. One concentric shape family, edges aligned by construction.
+ * Independent `WRAP_CONTENT` circular camera trackball (`kbm.camera`): drag holds `MMB`/`RMB`
+ * and streams `REL_MOVE`; tap clicks that button. Can be hidden in RTS mode when two-finger map
+ * pan and pinch zoom handle camera movement.
  */
 @Composable
-internal fun VirtualKbmRightDock(
+internal fun VirtualKbmCameraDock(
+    preset: KbmPreset,
+    scaleFactor: Float,
+    surfaceAlpha: Float,
+    actions: KbmOverlayActions,
+) {
+    val u = rememberOverlayUnitDp(scaleFactor)
+    val palette = rememberOverlayPalette(surfaceAlpha)
+    val latestActions by rememberUpdatedState(actions)
+    val latestPreset by rememberUpdatedState(preset)
+
+    CameraTrackball(
+        unitDp = u,
+        palette = palette,
+        cameraButton = latestPreset.cameraDragButton,
+        actions = latestActions,
+        modifier = Modifier.size((KBM_CAMERA_SIZE_U * u).dp).clip(CircleShape),
+    )
+}
+
+/**
+ * Independent `WRAP_CONTENT` quick-action & radial wheel cluster (`kbm.quick`): inboard 8-sector
+ * Radial Wheel trigger paired with a `2×2` grid of the preset's four quick keys.
+ */
+@Composable
+internal fun VirtualKbmQuickDock(
     preset: KbmPreset,
     scaleFactor: Float,
     surfaceAlpha: Float,
@@ -242,7 +256,6 @@ internal fun VirtualKbmRightDock(
     val palette = rememberOverlayPalette(surfaceAlpha)
     val latestActions by rememberUpdatedState(actions)
     val latestPreset by rememberUpdatedState(preset)
-    val frame = rememberDockFrame(u, RIGHT_DOCK_W_U, RIGHT_DOCK_H_U, fromEnd = true)
     var dockLeftPx by remember { mutableStateOf<Float?>(null) }
 
     DisposableEffect(preset.id) {
@@ -252,42 +265,12 @@ internal fun VirtualKbmRightDock(
         }
     }
 
-    Box(
-        modifier =
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(end = DOCK_EDGE_PAD.dp, bottom = DOCK_BOTTOM_PAD.dp)
-            .size(width = (RIGHT_DOCK_W_U * u).dp, height = (RIGHT_DOCK_H_U * u).dp)
-            .onGloballyPositioned { dockLeftPx = it.boundsInWindow().left },
+    Row(
+        modifier = Modifier.onGloballyPositioned { dockLeftPx = it.boundsInWindow().left },
+        horizontalArrangement = Arrangement.spacedBy((KBM_KEY_GAP_U * u).dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val bank = BankGeometry(frame.point(RIGHT_CX, RIGHT_CY), RIGHT_BANK_IN_U, RIGHT_BANK_OUT_U)
-        val spans = bankSpans(RIGHT_BANK_FROM_DEG, RIGHT_BANK_TO_DEG, RIGHT_BANK_SLOTS.size + 1)
-        BankShade(frame, bank, spans, palette)
-        CameraTrackball(
-            unitDp = u,
-            palette = palette,
-            cameraButton = latestPreset.cameraDragButton,
-            actions = latestActions,
-            modifier = Modifier.discSlot(bank.center, RIGHT_BALL_TOUCH_U * frame.unitPx),
-        )
-        RIGHT_BANK_SLOTS.forEachIndexed { sector, quickIdx ->
-            val act = preset.rightQuickKeys.getOrNull(quickIdx) ?: return@forEachIndexed
-            ActionSegment(
-                frame = frame,
-                bank = bank,
-                span = spans[sector],
-                action = act,
-                isChinese = isChinese,
-                unitDp = u,
-                palette = palette,
-                sourceTag = "kbm:quick:$quickIdx",
-                actions = latestActions,
-            )
-        }
-        WheelSegment(
-            frame = frame,
-            bank = bank,
-            span = spans.last(),
+        KbmWheelKey(
             unitDp = u,
             palette = palette,
             slots = latestPreset.radialSlots,
@@ -295,6 +278,60 @@ internal fun VirtualKbmRightDock(
             onRadialChanged = { latestActions.onRadialChanged(it) },
             onCommit = { action -> latestActions.onTapCombo(action.vkeys) },
         )
+        Column(verticalArrangement = Arrangement.spacedBy((KBM_KEY_GAP_U * u).dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy((KBM_KEY_GAP_U * u).dp)) {
+                preset.rightQuickKeys.getOrNull(0)?.let { act ->
+                    KbmActionKey(
+                        action = act,
+                        isChinese = isChinese,
+                        unitDp = u,
+                        widthU = KBM_QUICK_KEY_W_U,
+                        heightU = KBM_QUICK_KEY_H_U,
+                        palette = palette,
+                        sourceTag = "kbm:quick:0",
+                        actions = latestActions,
+                    )
+                }
+                preset.rightQuickKeys.getOrNull(1)?.let { act ->
+                    KbmActionKey(
+                        action = act,
+                        isChinese = isChinese,
+                        unitDp = u,
+                        widthU = KBM_QUICK_KEY_W_U,
+                        heightU = KBM_QUICK_KEY_H_U,
+                        palette = palette,
+                        sourceTag = "kbm:quick:1",
+                        actions = latestActions,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy((KBM_KEY_GAP_U * u).dp)) {
+                preset.rightQuickKeys.getOrNull(2)?.let { act ->
+                    KbmActionKey(
+                        action = act,
+                        isChinese = isChinese,
+                        unitDp = u,
+                        widthU = KBM_QUICK_KEY_W_U,
+                        heightU = KBM_QUICK_KEY_H_U,
+                        palette = palette,
+                        sourceTag = "kbm:quick:2",
+                        actions = latestActions,
+                    )
+                }
+                preset.rightQuickKeys.getOrNull(3)?.let { act ->
+                    KbmActionKey(
+                        action = act,
+                        isChinese = isChinese,
+                        unitDp = u,
+                        widthU = KBM_QUICK_KEY_W_U,
+                        heightU = KBM_QUICK_KEY_H_U,
+                        palette = palette,
+                        sourceTag = "kbm:quick:3",
+                        actions = latestActions,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -606,167 +643,8 @@ private fun Path.annularSector(c: Offset, rIn: Float, rOut: Float, startDeg: Flo
     close()
 }
 
-/**
- * Dock-local frame: grid units measured from the dock's bottom edge and its docked side, and
- * dock angles (0° = 12 o'clock, positive away from the docked edge toward screen center).
- */
-@Immutable
-private data class DockFrame(val unitPx: Float, val widthPx: Float, val heightPx: Float, val fromEnd: Boolean) {
-    fun point(xU: Float, yU: Float): Offset =
-        Offset(if (fromEnd) widthPx - xU * unitPx else xU * unitPx, heightPx - yU * unitPx)
-
-    /** Compose arc angle (0° = 3 o'clock, clockwise) for a dock angle. */
-    fun arcDeg(theta: Float): Float = if (fromEnd) -90f - theta else theta - 90f
-
-    fun along(center: Offset, theta: Float, radiusPx: Float): Offset {
-        val rad = arcDeg(theta) * (PI / 180.0)
-        return center + Offset(cos(rad).toFloat() * radiusPx, sin(rad).toFloat() * radiusPx)
-    }
-}
-
 @Composable
-private fun rememberDockFrame(unitDp: Float, widthU: Float, heightU: Float, fromEnd: Boolean): DockFrame {
-    val density = LocalDensity.current.density
-    return remember(unitDp, density, widthU, heightU, fromEnd) {
-        val unitPx = unitDp * density
-        DockFrame(unitPx, widthU * unitPx, heightU * unitPx, fromEnd)
-    }
-}
-
-@Immutable
-private data class BankGeometry(val center: Offset, val innerU: Float, val outerU: Float)
-
-@Immutable
-private data class BankSpan(val fromDeg: Float, val toDeg: Float)
-
-private fun bankSpans(fromDeg: Float, toDeg: Float, count: Int): List<BankSpan> {
-    val step = (toDeg - fromDeg) / count
-    return List(count) { BankSpan(fromDeg + step * it, fromDeg + step * (it + 1)) }
-}
-
-private fun DockFrame.sectorPath(path: Path, bank: BankGeometry, span: BankSpan, gapPx: Float) {
-    val a1 = arcDeg(span.fromDeg)
-    val a2 = arcDeg(span.toDeg)
-    path.annularSector(bank.center, bank.innerU * unitPx, bank.outerU * unitPx, min(a1, a2), abs(a2 - a1), gapPx)
-}
-
-/** Non-interactive dark shade halo under every bank sector (sectors clip their own content). */
-@Composable
-private fun BankShade(frame: DockFrame, bank: BankGeometry, spans: List<BankSpan>, palette: OverlayPalette) {
-    val path = remember { Path() }
-    Canvas(Modifier.fillMaxSize()) {
-        val gap = BANK_GAP_DP.dp.toPx()
-        val stroke = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round)
-        for (span in spans) {
-            frame.sectorPath(path, bank, span, gap)
-            drawPath(path, palette.shade, style = stroke)
-        }
-    }
-}
-
-/** Square slot centered on [center] (px) with side `2 × radiusPx`, hit-testing as a circle. */
-@Composable
-private fun Modifier.discSlot(center: Offset, radiusPx: Float): Modifier {
-    val side = with(LocalDensity.current) { (radiusPx * 2f).toDp() }
-    return this
-        .offset { IntOffset((center.x - radiusPx).roundToInt(), (center.y - radiusPx).roundToInt()) }
-        .size(side)
-        .clip(CircleShape)
-}
-
-/** Lays out its child centered on [p] (px) inside a full-size parent. */
-private fun Modifier.centerAt(p: Offset): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.place((p.x - placeable.width / 2f).roundToInt(), (p.y - placeable.height / 2f).roundToInt())
-    }
-}
-
-/**
- * One bank sector: a full-dock box clipped (and therefore hit-tested) to its annular sector,
- * filled with the radial glass gradient shared with the wheel, label centered on its centroid,
- * pressing it insets the sector toward its own centroid.
- */
-@Composable
-private fun BankSegment(
-    frame: DockFrame,
-    bank: BankGeometry,
-    span: BankSpan,
-    palette: OverlayPalette,
-    tone: KeyTone,
-    pressed: Boolean,
-    gestureKey: Any?,
-    gesture: suspend PointerInputScope.() -> Unit,
-    onCentroidInWindow: ((Offset) -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    val gapPx = with(LocalDensity.current) { BANK_GAP_DP.dp.toPx() }
-    val shape =
-        remember(frame, bank, span, gapPx) {
-            GenericShape { _, _ -> frame.sectorPath(this, bank, span, gapPx) }
-        }
-    val centroid =
-        frame.along(
-            bank.center,
-            (span.fromDeg + span.toDeg) * 0.5f,
-            (bank.innerU + bank.outerU) * 0.5f * frame.unitPx,
-        )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = if (pressed) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 900f),
-        label = "bankPress",
-    )
-    val latestCentroidCb by rememberUpdatedState(onCentroidInWindow)
-
-    Box(
-        modifier =
-        Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords -> latestCentroidCb?.invoke(coords.positionInWindow() + centroid) }
-            .graphicsLayer {
-                this.shape = shape
-                clip = true
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(centroid.x / size.width, centroid.y / size.height)
-            }
-            .drawWithCache {
-                val path = Path().also { frame.sectorPath(it, bank, span, gapPx) }
-                val t = palette.tone(tone)
-                val outerPx = bank.outerU * frame.unitPx
-                val stop = (bank.innerU / bank.outerU).coerceIn(0f, 0.98f)
-                val fill =
-                    Brush.radialGradient(stop to t.fillShade, 1f to t.fillLit, center = bank.center, radius = outerPx)
-                val rim =
-                    Brush.radialGradient(stop to t.rimShade, 1f to t.rimLit, center = bank.center, radius = outerPx)
-                val rimStroke = Stroke(
-                    width = (
-                        if (tone ==
-                            KeyTone.Idle
-                        ) {
-                            2.dp
-                        } else {
-                            2.5.dp
-                        }
-                        ).toPx(),
-                    join = StrokeJoin.Round,
-                )
-                onDrawBehind {
-                    drawPath(path, fill)
-                    drawPath(path, rim, style = rimStroke)
-                }
-            }
-            .pointerInput(gestureKey, block = gesture),
-    ) {
-        Box(Modifier.centerAt(centroid)) { content() }
-    }
-}
-
-@Composable
-private fun LatchSegment(
-    frame: DockFrame,
-    bank: BankGeometry,
-    span: BankSpan,
+private fun KbmLatchKey(
     label: String,
     latch: ModifierLatch,
     unitDp: Float,
@@ -783,41 +661,48 @@ private fun LatchSegment(
             latch == ModifierLatch.Once -> KeyTone.Armed
             else -> KeyTone.Idle
         }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = if (pressed) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 900f),
+        label = "kbmLatchPress",
+    )
+    val shape = RoundedCornerShape((1.6f * unitDp).dp)
 
-    BankSegment(
-        frame = frame,
-        bank = bank,
-        span = span,
-        palette = palette,
-        tone = tone,
-        pressed = pressed,
-        gestureKey = Unit,
-        gesture = {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
-                pressed = true
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                latestTap()
-                try {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        change.consume()
-                        if (change.changedToUpIgnoreConsumed()) break
-                    }
-                } finally {
-                    pressed = false
-                }
+    Box(
+        modifier = Modifier
+            .size(width = (KBM_MOD_KEY_W_U * unitDp).dp, height = (KBM_MOD_KEY_H_U * unitDp).dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        },
+            .overlayKeySurface(shape, palette, tone)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    latestTap()
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (change.changedToUpIgnoreConsumed()) break
+                        }
+                    } finally {
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (latch == ModifierLatch.Locked) LockGlyph(color = palette.onAccent, sizeDp = unitDp * 1.15f)
                 Text(
                     text = label.uppercase(Locale.ROOT),
-                    style = overlayMonoStyle(unitDp * 1.22f).copy(letterSpacing = 0.08.em),
+                    style = overlayMonoStyle(unitDp * 1.32f).copy(letterSpacing = 0.08.em),
                     color =
                     when (latch) {
                         ModifierLatch.Locked -> palette.onAccent
@@ -871,13 +756,12 @@ private fun LockGlyph(color: Color, sizeDp: Float) {
 }
 
 @Composable
-private fun ActionSegment(
-    frame: DockFrame,
-    bank: BankGeometry,
-    span: BankSpan,
+private fun KbmActionKey(
     action: KbmKeyAction,
     isChinese: Boolean,
     unitDp: Float,
+    widthU: Float,
+    heightU: Float,
     palette: OverlayPalette,
     sourceTag: String,
     actions: KbmOverlayActions,
@@ -886,6 +770,12 @@ private fun ActionSegment(
     var pressed by remember { mutableStateOf(false) }
     val latestAction by rememberUpdatedState(action)
     val latestCallbacks by rememberUpdatedState(actions)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = if (pressed) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 900f),
+        label = "kbmActionPress",
+    )
+    val shape = RoundedCornerShape((1.6f * unitDp).dp)
 
     DisposableEffect(sourceTag) {
         onDispose {
@@ -896,51 +786,55 @@ private fun ActionSegment(
         }
     }
 
-    BankSegment(
-        frame = frame,
-        bank = bank,
-        span = span,
-        palette = palette,
-        tone = if (pressed) KeyTone.Pressed else KeyTone.Idle,
-        pressed = pressed,
-        gestureKey = sourceTag,
-        gesture = {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
-                pressed = true
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                if (latestAction.holdable) {
-                    latestCallbacks.onComboDown(latestAction.vkeys, sourceTag)
-                } else {
-                    latestCallbacks.onTapCombo(latestAction.vkeys)
-                }
-                try {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        change.consume()
-                        if (change.changedToUpIgnoreConsumed()) break
+    Box(
+        modifier = Modifier
+            .size(width = (widthU * unitDp).dp, height = (heightU * unitDp).dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .overlayKeySurface(shape, palette, if (pressed) KeyTone.Pressed else KeyTone.Idle)
+            .pointerInput(sourceTag) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (latestAction.holdable) {
+                        latestCallbacks.onComboDown(latestAction.vkeys, sourceTag)
+                    } else {
+                        latestCallbacks.onTapCombo(latestAction.vkeys)
                     }
-                } finally {
-                    if (pressed) {
-                        pressed = false
-                        if (latestAction.holdable) {
-                            latestCallbacks.onComboUp(latestAction.vkeys, sourceTag)
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (change.changedToUpIgnoreConsumed()) break
+                        }
+                    } finally {
+                        if (pressed) {
+                            pressed = false
+                            if (latestAction.holdable) {
+                                latestCallbacks.onComboUp(latestAction.vkeys, sourceTag)
+                            }
                         }
                     }
                 }
-            }
-        },
+            },
+        contentAlignment = Alignment.Center,
     ) {
         val label = action.label(isChinese)
-        val maxW = sectorLabelWidthDp(bank, span, unitDp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val maxW = (widthU - 1.2f) * unitDp
+        Column(
+            modifier = Modifier.padding(horizontal = (0.4f * unitDp).dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 text = label,
                 style =
                 overlayLabelStyle(
-                    fitLabelDp(label, maxW, unitDp * 1.42f, unitDp * 0.98f),
+                    fitLabelDp(label, maxW, unitDp * 1.54f, unitDp * 1.05f),
                     FontWeight.SemiBold,
                     palette.textShadow,
                 ),
@@ -954,13 +848,6 @@ private fun ActionSegment(
             }
         }
     }
-}
-
-/** Usable label width (dp) at a sector's mid radius, leaving breathing room at its gaps. */
-private fun sectorLabelWidthDp(bank: BankGeometry, span: BankSpan, unitDp: Float): Float {
-    val mid = (bank.innerU + bank.outerU) * 0.5f * unitDp
-    val chord = 2f * mid * sin(abs(span.toDeg - span.fromDeg) * 0.5f * (PI.toFloat() / 180f))
-    return chord * 0.78f
 }
 
 /**
@@ -1259,7 +1146,7 @@ private fun CameraTrackball(
             }
         }
         Column(
-            modifier = Modifier.offset(y = (RIGHT_BALL_TOUCH_U * 2f * unitDp * 0.14f).dp),
+            modifier = Modifier.offset(y = (KBM_CAMERA_SIZE_U * unitDp * 0.14f).dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -1309,10 +1196,7 @@ private fun DrawScope.drawPanGlyph(c: Offset, r: Float, color: Color) {
 }
 
 @Composable
-private fun WheelSegment(
-    frame: DockFrame,
-    bank: BankGeometry,
-    span: BankSpan,
+private fun KbmWheelKey(
     unitDp: Float,
     palette: OverlayPalette,
     slots: List<KbmKeyAction>,
@@ -1329,80 +1213,93 @@ private fun WheelSegment(
     val latestAvoid by rememberUpdatedState(avoidLeftPx)
     var open by remember { mutableStateOf(false) }
     var hoveredIdx by remember { mutableIntStateOf(-1) }
-    val centroidInWindow = remember { arrayOf(Offset.Unspecified) }
+    val centerInWindow = remember { arrayOf(Offset.Unspecified) }
+    val scale by animateFloatAsState(
+        targetValue = if (open) 0.94f else 1f,
+        animationSpec = if (open) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 900f),
+        label = "kbmWheelPress",
+    )
+    val shape = RoundedCornerShape((1.6f * unitDp).dp)
+    val heightU = KBM_QUICK_KEY_H_U * 2f + KBM_KEY_GAP_U
 
-    BankSegment(
-        frame = frame,
-        bank = bank,
-        span = span,
-        palette = palette,
-        tone = if (open) KeyTone.Pressed else KeyTone.Idle,
-        pressed = open,
-        gestureKey = density,
-        onCentroidInWindow = { centroidInWindow[0] = it },
-        gesture = {
-            val dragRadiusPx = RADIAL_DRAG_RADIUS_DP * density
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
-                val origin = down.position
-                val currentSlots = latestSlots
-                val anchor = centroidInWindow[0].takeIf { it.isSpecified }
-                val avoid = latestAvoid()
-                var hovered = -1
-                open = true
-                hoveredIdx = -1
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                latestChanged(
-                    RadialMenuUiState(slots = currentSlots, selectedIndex = -1, anchor = anchor, avoidLeftPx = avoid),
-                )
-                try {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        change.consume()
-                        val nx = ((change.position.x - origin.x) / dragRadiusPx).coerceIn(-1.2f, 1.2f)
-                        val ny = ((change.position.y - origin.y) / dragRadiusPx).coerceIn(-1.2f, 1.2f)
-                        val next =
-                            RadialMenuMath.selectSector(
-                                normX = nx,
-                                normY = ny,
-                                sectorCount = currentSlots.size,
-                                previousIndex = hovered,
-                            )
-                        if (next != hovered) {
-                            hovered = next
-                            hoveredIdx = next
-                            if (next >= 0) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
-                        if (change.changedToUpIgnoreConsumed()) {
-                            if (hovered in currentSlots.indices) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                latestCommit(currentSlots[hovered])
-                            }
-                            break
-                        }
-                        latestChanged(
-                            RadialMenuUiState(
-                                slots = currentSlots,
-                                selectedIndex = hovered,
-                                normX = nx,
-                                normY = ny,
-                                anchor = anchor,
-                                avoidLeftPx = avoid,
-                            ),
-                        )
-                    }
-                } finally {
-                    open = false
-                    hoveredIdx = -1
-                    latestChanged(null)
-                }
+    Box(
+        modifier = Modifier
+            .size(width = (KBM_WHEEL_KEY_W_U * unitDp).dp, height = (heightU * unitDp).dp)
+            .onGloballyPositioned { coords -> centerInWindow[0] = coords.boundsInWindow().center }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        },
+            .overlayKeySurface(shape, palette, if (open) KeyTone.Pressed else KeyTone.Idle)
+            .pointerInput(density) {
+                val dragRadiusPx = RADIAL_DRAG_RADIUS_DP * density
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val origin = down.position
+                    val currentSlots = latestSlots
+                    val anchor = centerInWindow[0].takeIf { it.isSpecified }
+                    val avoid = latestAvoid()
+                    var hovered = -1
+                    open = true
+                    hoveredIdx = -1
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    latestChanged(
+                        RadialMenuUiState(
+                            slots = currentSlots,
+                            selectedIndex = -1,
+                            anchor = anchor,
+                            avoidLeftPx = avoid,
+                        ),
+                    )
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            val nx = ((change.position.x - origin.x) / dragRadiusPx).coerceIn(-1.2f, 1.2f)
+                            val ny = ((change.position.y - origin.y) / dragRadiusPx).coerceIn(-1.2f, 1.2f)
+                            val next =
+                                RadialMenuMath.selectSector(
+                                    normX = nx,
+                                    normY = ny,
+                                    sectorCount = currentSlots.size,
+                                    previousIndex = hovered,
+                                )
+                            if (next != hovered) {
+                                hovered = next
+                                hoveredIdx = next
+                                if (next >= 0) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            if (change.changedToUpIgnoreConsumed()) {
+                                if (hovered in currentSlots.indices) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                    latestCommit(currentSlots[hovered])
+                                }
+                                break
+                            }
+                            latestChanged(
+                                RadialMenuUiState(
+                                    slots = currentSlots,
+                                    selectedIndex = hovered,
+                                    normX = nx,
+                                    normY = ny,
+                                    anchor = anchor,
+                                    avoidLeftPx = avoid,
+                                ),
+                            )
+                        }
+                    } finally {
+                        open = false
+                        hoveredIdx = -1
+                        latestChanged(null)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Canvas(Modifier.size((unitDp * 1.95f).dp)) {
+            Canvas(Modifier.size((unitDp * 2.55f).dp)) {
                 val c = center
                 val r = size.minDimension * 0.42f
                 val tint = if (open) colors.text else palette.label
@@ -1411,16 +1308,16 @@ private fun WheelSegment(
                     val lit = open && i == hoveredIdx
                     drawCircle(
                         color = if (lit) colors.text else tint.copy(alpha = tint.alpha * 0.85f),
-                        radius = (if (lit) 2.3.dp else 1.5.dp).toPx(),
+                        radius = (if (lit) 2.5.dp else 1.7.dp).toPx(),
                         center = c + Offset(cos(rad).toFloat() * r, sin(rad).toFloat() * r),
                     )
                 }
-                drawCircle(color = tint, radius = r * 0.36f, center = c, style = Stroke(width = 1.4.dp.toPx()))
+                drawCircle(color = tint, radius = r * 0.36f, center = c, style = Stroke(width = 1.5.dp.toPx()))
             }
-            Spacer(Modifier.height((unitDp * 0.18f).dp))
+            Spacer(Modifier.height((unitDp * 0.4f).dp))
             Text(
                 text = stringResource(R.string.amphora_kbm_wheel),
-                style = overlayLabelStyle(unitDp * 1.10f, FontWeight.SemiBold, palette.textShadow),
+                style = overlayLabelStyle(unitDp * 1.28f, FontWeight.SemiBold, palette.textShadow),
                 color = if (open) colors.text else palette.label,
                 maxLines = 1,
             )
@@ -1450,42 +1347,24 @@ internal const val WASD_S: Int = 1 shl 1
 internal const val WASD_A: Int = 1 shl 2
 internal const val WASD_D: Int = 1 shl 3
 
+internal const val KBM_DOCK_EDGE_PAD_DP: Float = 20f
+internal const val KBM_DOCK_BOTTOM_PAD_DP: Float = 28f
+internal const val KBM_WASD_SIZE_U: Float = 20.5f
+internal const val KBM_CAMERA_SIZE_U: Float = 17.5f
+internal const val KBM_DOCK_STACK_GAP_U: Float = 1.4f
+
+private const val KBM_KEY_GAP_U = 0.9f
+private const val KBM_MOD_KEY_W_U = 9.4f
+private const val KBM_MOD_KEY_H_U = 6.8f
+private const val KBM_QUICK_KEY_W_U = 9.8f
+private const val KBM_QUICK_KEY_H_U = 7.0f
+private const val KBM_WHEEL_KEY_W_U = 8.4f
+
 private const val WASD_SOURCE = "kbm:wasd"
 private const val WASD_DEADZONE = 0.24f
 private const val WASD_AXIS_THRESHOLD = 0.34f
 private const val CAMERA_ORBIT_SENSITIVITY = 2.0f
 private const val RADIAL_DRAG_RADIUS_DP = 76f
-
-// Dock frame padding mirrors VirtualGamepadOverlay (start/end 20dp, bottom 28dp).
-private const val DOCK_EDGE_PAD = 20
-private const val DOCK_BOTTOM_PAD = 28
-
-// Left dock (grid units from the dock's bottom-start corner): WASD stick crowned by a 3-sector bank.
-private const val LEFT_CX = 12.4f
-private const val LEFT_CY = 11.6f
-private const val LEFT_STICK_TOUCH_U = 8.6f
-private const val LEFT_BANK_IN_U = 9.2f
-private const val LEFT_BANK_OUT_U = 14.0f
-private const val LEFT_BANK_FROM_DEG = -56f
-private const val LEFT_BANK_TO_DEG = 56f
-private const val LEFT_DOCK_W_U = 24.2f
-private const val LEFT_DOCK_H_U = 25.9f
-
-// Right dock (grid units from the dock's bottom-end corner): trackball wrapped by a 5-sector bank
-// running from the screen edge (upper right) round toward screen center.
-private const val RIGHT_CX = 12.0f
-private const val RIGHT_CY = 11.2f
-private const val RIGHT_BALL_TOUCH_U = 7.4f
-private const val RIGHT_BANK_IN_U = 8.2f
-private const val RIGHT_BANK_OUT_U = 13.0f
-private const val RIGHT_BANK_FROM_DEG = -44f
-private const val RIGHT_BANK_TO_DEG = 118f
-
-/** Quick-key index per right-bank sector (edge → center); the last sector is the wheel trigger. */
-private val RIGHT_BANK_SLOTS = intArrayOf(3, 0, 1, 2)
-private const val RIGHT_DOCK_W_U = 25.4f
-private const val RIGHT_DOCK_H_U = 24.6f
-private const val BANK_GAP_DP = 4f
 
 // Disc proportions as fractions of their touch box (stick ring 7.3u / knob 3.1u inside an 8.6u-radius box).
 private const val STICK_RING_FRAC = 0.424f

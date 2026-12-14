@@ -7,14 +7,12 @@ import java.util.concurrent.TimeUnit
 /** Talks to a session's wineserver from outside Wine. */
 internal object WineServer {
     /**
-     * Pre-starts `wineserver -p<lingerSeconds>` in the app process's cgroup before `:wine` starts.
+     * Pre-starts `wineserver -p<lingerSeconds>` inside the `:wine` process's `top-app` cgroup
+     * so registry/fsync initialization overlaps with driver startup while keeping `wineserver`
+     * on foreground cores and immune to Android `CachedAppOptimizer` cgroup freezing.
      *
-     * Because Android's `ActivityManager` calls `killProcessGroup()` on `:wine` the moment
-     * `wineandroid.drv` calls `_exit(0)` on desktop close, a `wineserver` spawned inside `:wine`
-     * gets `SIGKILL`ed before its 3-second linger timeout flushes dirty registry hives (`system.reg`
-     * / `user.reg`) to disk. Starting `wineserver` from the app process places it outside `:wine`'s
-     * cgroup so natural game/installer exits always flush registry state cleanly, while also
-     * overlapping registry/fsync initialization with `:wine` startup.
+     * Must ONLY be called from `:wine` (never the main app process, which drops to `oom_adj=900`
+     * / `cpuset:/background` and gets frozen by Android 14/15 during gameplay).
      */
     fun prewarm(spec: SessionSpec, lingerSeconds: Int = 3, timeoutSeconds: Long = 5): Boolean {
         if (!File(SessionSpec.LINKER).canExecute() || !File(spec.server).isFile) return false
@@ -32,6 +30,27 @@ internal object WineServer {
             process.waitFor(timeoutSeconds, TimeUnit.SECONDS).also { done -> if (!done) process.destroyForcibly() }
         } catch (e: Exception) {
             AmphoraLog.w("wineserver -p$lingerSeconds prewarm failed", e)
+            false
+        }
+    }
+
+    /**
+     * `wineserver -w`: waits up to [timeoutSeconds] for the prefix's `wineserver` to flush dirty
+     * registry hives and release its lock. Returns true if it exited cleanly within the timeout.
+     */
+    fun wait(spec: SessionSpec, timeoutSeconds: Long = 5): Boolean {
+        if (!File(SessionSpec.LINKER).canExecute() || !File(spec.server).isFile) return true
+        return try {
+            val process =
+                ProcessBuilder(SessionSpec.LINKER, spec.server, "-w")
+                    .directory(File(spec.prefixDir))
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(File(spec.logFile)))
+                    .apply { environment().putAll(spec.env) }
+                    .start()
+            process.waitFor(timeoutSeconds, TimeUnit.SECONDS).also { done -> if (!done) process.destroyForcibly() }
+        } catch (e: Exception) {
+            AmphoraLog.w("wineserver -w failed", e)
             false
         }
     }

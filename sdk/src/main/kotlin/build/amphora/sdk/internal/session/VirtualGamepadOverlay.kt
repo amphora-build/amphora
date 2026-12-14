@@ -4,10 +4,8 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -99,110 +97,138 @@ internal fun VirtualGamepadOverlay(
         fun u(units: Float): Dp = (units * unitDp).dp
 
         // Shoulders: triggers sit outboard (taller, rounder top like the real trigger), bumpers inboard.
-        Row(
-            modifier = Modifier.align(Alignment.TopStart).padding(top = u(7f)),
-            horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
-            verticalAlignment = Alignment.Top,
+        // Positioned individually (not in a Row) so hiding one shoulder never shifts its sibling.
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "lt",
+            Modifier.align(Alignment.TopStart).padding(top = u(7f)),
         ) {
-            TriggerButton("LT", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "lt")) { pressed ->
-                pad.setLeftTrigger(pressed)
-            }
-            BumperButton("LB", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "lb")) { pressed ->
-                pad.setButton(SessionGamepad.BTN_LB, pressed)
-            }
+            TriggerButton("LT", unitDp, palette) { pressed -> pad.setLeftTrigger(pressed) }
         }
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = u(7f)),
-            horizontalArrangement = Arrangement.spacedBy(u(SHOULDER_GAP_U)),
-            verticalAlignment = Alignment.Top,
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "lb",
+            Modifier.align(Alignment.TopStart).padding(start = u(SHOULDER_WIDTH_U + SHOULDER_GAP_U), top = u(7f)),
         ) {
-            BumperButton("RB", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "rb")) { pressed ->
-                pad.setButton(SessionGamepad.BTN_RB, pressed)
-            }
-            TriggerButton("RT", unitDp, palette, Modifier.layoutSlot(LayoutTarget.Gamepad, "rt")) { pressed ->
-                pad.setRightTrigger(pressed)
-            }
+            BumperButton("LB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_LB, pressed) }
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "rb",
+            Modifier.align(Alignment.TopEnd).padding(end = u(SHOULDER_WIDTH_U + SHOULDER_GAP_U), top = u(7f)),
+        ) {
+            BumperButton("RB", unitDp, palette) { pressed -> pad.setButton(SessionGamepad.BTN_RB, pressed) }
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "rt",
+            Modifier.align(Alignment.TopEnd).padding(top = u(7f)),
+        ) {
+            TriggerButton("RT", unitDp, palette) { pressed -> pad.setRightTrigger(pressed) }
         }
 
         // Left thumb arc: D-pad stacked cleanly above floating Left Analog Stick + L3
-        VirtualDpad(
-            palette = palette,
-            modifier = Modifier.align(
-                Alignment.BottomStart,
-            ).padding(start = u(3f), bottom = u(26.5f)).layoutSlot(LayoutTarget.Gamepad, "dpad"),
-            size = u(18f),
-            onDirection = { hx, hy -> pad.setHat(hx, hy) },
-        )
-        VirtualAnalogStick(
-            label = "L",
-            floating = true,
-            palette = palette,
-            modifier = Modifier.align(
-                Alignment.BottomStart,
-            ).padding(start = u(0.5f), bottom = u(0.5f)).layoutSlot(LayoutTarget.Gamepad, "lstick"),
-            size = u(24.5f),
-            labelDp = unitDp * 1.8f,
-            onVector = { nx, ny -> pad.setLeftStick(nx, ny) },
-        )
-        PillButton(
-            unitDp = unitDp,
-            palette = palette,
-            widthU = 6.4f,
-            modifier = Modifier.align(
-                Alignment.BottomStart,
-            ).padding(start = u(26f), bottom = u(2f)).layoutSlot(LayoutTarget.Gamepad, "l3"),
-            onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) },
-        ) { color -> PadLabel("L3", unitDp * 1.7f, color, palette) }
-
-        // Right thumb arc: ABXY diamond at natural right-thumb rest + Right Stick tucked diagonally inward + R3
-        AbxyDiamond(
-            unitDp = unitDp,
-            palette = palette,
-            modifier = Modifier.align(
-                Alignment.BottomEnd,
-            ).padding(end = u(1f), bottom = u(14f)).layoutSlot(LayoutTarget.Gamepad, "abxy"),
-            onButton = { bit, pressed -> pad.setButton(bit, pressed) },
-        )
-        VirtualAnalogStick(
-            label = "R",
-            floating = false,
-            palette = palette,
-            modifier = Modifier.align(
-                Alignment.BottomEnd,
-            ).padding(end = u(23.5f), bottom = u(0.5f)).layoutSlot(LayoutTarget.Gamepad, "rstick"),
-            size = u(21.5f),
-            labelDp = unitDp * 1.8f,
-            onVector = { nx, ny -> pad.setRightStick(nx, ny) },
-        )
-        PillButton(
-            unitDp = unitDp,
-            palette = palette,
-            widthU = 6.4f,
-            modifier = Modifier.align(
-                Alignment.BottomEnd,
-            ).padding(end = u(10f), bottom = u(2f)).layoutSlot(LayoutTarget.Gamepad, "r3"),
-            onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) },
-        ) { color -> PadLabel("R3", unitDp * 1.7f, color, palette) }
-
-        // Bottom-center system buttons drawn as the Xbox View / Menu glyphs instead of shouted words.
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = u(1.5f)),
-            horizontalArrangement = Arrangement.spacedBy(u(2.4f)),
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "dpad",
+            Modifier.align(Alignment.BottomStart).padding(start = u(3f), bottom = u(26.5f)),
+        ) {
+            VirtualDpad(
+                palette = palette,
+                size = u(18f),
+                onDirection = { hx, hy -> pad.setHat(hx, hy) },
+            )
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "lstick",
+            Modifier.align(Alignment.BottomStart).padding(start = u(0.5f), bottom = u(0.5f)),
+        ) {
+            VirtualAnalogStick(
+                label = "L",
+                floating = true,
+                palette = palette,
+                size = u(24.5f),
+                labelDp = unitDp * 1.8f,
+                onVector = { nx, ny -> pad.setLeftStick(nx, ny) },
+            )
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "l3",
+            Modifier.align(Alignment.BottomStart).padding(start = u(26f), bottom = u(2f)),
         ) {
             PillButton(
                 unitDp = unitDp,
                 palette = palette,
                 widthU = 6.4f,
-                modifier = Modifier.layoutSlot(LayoutTarget.Gamepad, "view"),
-                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) },
-            ) { color -> ViewGlyph(color, Modifier.size(u(2.6f))) }
+                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_L3, pressed) },
+            ) { color -> PadLabel("L3", unitDp * 1.7f, color, palette) }
+        }
+
+        // Right thumb arc: ABXY diamond at natural right-thumb rest + Right Stick tucked diagonally inward + R3
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "abxy",
+            Modifier.align(Alignment.BottomEnd).padding(end = u(1f), bottom = u(14f)),
+        ) {
+            AbxyDiamond(
+                unitDp = unitDp,
+                palette = palette,
+                onButton = { bit, pressed -> pad.setButton(bit, pressed) },
+            )
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "rstick",
+            Modifier.align(Alignment.BottomEnd).padding(end = u(23.5f), bottom = u(0.5f)),
+        ) {
+            VirtualAnalogStick(
+                label = "R",
+                floating = false,
+                palette = palette,
+                size = u(21.5f),
+                labelDp = unitDp * 1.8f,
+                onVector = { nx, ny -> pad.setRightStick(nx, ny) },
+            )
+        }
+        LayoutSlot(
+            LayoutTarget.Gamepad,
+            "r3",
+            Modifier.align(Alignment.BottomEnd).padding(end = u(10f), bottom = u(2f)),
+        ) {
             PillButton(
                 unitDp = unitDp,
                 palette = palette,
                 widthU = 6.4f,
-                modifier = Modifier.layoutSlot(LayoutTarget.Gamepad, "menu"),
-                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) },
-            ) { color -> MenuGlyph(color, Modifier.size(u(2.6f))) }
+                onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_R3, pressed) },
+            ) { color -> PadLabel("R3", unitDp * 1.7f, color, palette) }
+        }
+
+        // Bottom-center system buttons drawn as the Xbox View / Menu glyphs instead of shouted words.
+        // Anchored inside a fixed-width Box so hiding one pill never shifts its partner.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = u(1.5f))
+                .size(width = u(15.2f), height = u(4.8f)),
+        ) {
+            LayoutSlot(LayoutTarget.Gamepad, "view", Modifier.align(Alignment.CenterStart)) {
+                PillButton(
+                    unitDp = unitDp,
+                    palette = palette,
+                    widthU = 6.4f,
+                    onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_BACK, pressed) },
+                ) { color -> ViewGlyph(color, Modifier.size(u(2.6f))) }
+            }
+            LayoutSlot(LayoutTarget.Gamepad, "menu", Modifier.align(Alignment.CenterEnd)) {
+                PillButton(
+                    unitDp = unitDp,
+                    palette = palette,
+                    widthU = 6.4f,
+                    onPressed = { pressed -> pad.setButton(SessionGamepad.BTN_START, pressed) },
+                ) { color -> MenuGlyph(color, Modifier.size(u(2.6f))) }
+            }
         }
     }
 }

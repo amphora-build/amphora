@@ -83,6 +83,62 @@ class OverlayLayoutsTest {
         assertEquals(Rect(-25f, -25f, 125f, 125f), centered.drawn(SlotTransform(scale = 1.5f), density = 1f))
     }
 
+    @Test
+    fun `hidden flag encodes backwards-compatibly and toggles cleanly`() {
+        val mixed = mapOf(
+            "pad.l3" to SlotTransform(0f, 0f, 1f, hidden = true),
+            "pad.abxy" to SlotTransform(12f, -4f, 1.1f, hidden = false),
+            "kbm.wasd" to SlotTransform(-8f, 16f, 0.9f, hidden = true),
+        )
+        val encoded = OverlayLayouts.encode(mixed)
+        assertTrue(encoded.contains("pad.abxy:12.0:-4.0:1.1"))
+        assertTrue(encoded.contains("pad.l3:0.0:0.0:1.0:1"))
+        assertEquals(mixed, OverlayLayouts.decode(encoded))
+        assertTrue(OverlayLayouts.decode("pad.x:0:0:1:bad").isEmpty())
+
+        OverlayLayouts.attach(prefs)
+        OverlayLayouts.begin(LayoutTarget.Gamepad)
+        OverlayLayouts.toggleHidden("pad.l3")
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Gamepad).value["pad.l3"]?.hidden == true)
+        OverlayLayouts.toggleHidden("pad.l3")
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Gamepad).value.isEmpty())
+        OverlayLayouts.cancel()
+    }
+
+    @Test
+    fun `per-game layouts isolate edits, inherit global fallback, and preserve explicit reset`() {
+        // Global layout customized first.
+        OverlayLayouts.attach(prefs)
+        OverlayLayouts.begin(LayoutTarget.Kbm)
+        OverlayLayouts.move("kbm.wasd", 20f, -10f)
+        OverlayLayouts.save()
+
+        // Game A inherits global layout until saved independently.
+        OverlayLayouts.setGame("game-a")
+        assertEquals(SlotTransform(20f, -10f, 1f), OverlayLayouts.layout(LayoutTarget.Kbm).value["kbm.wasd"])
+
+        // Game A hides camera & moves quick dock without touching global or Game B.
+        OverlayLayouts.begin(LayoutTarget.Kbm)
+        OverlayLayouts.toggleHidden("kbm.camera")
+        OverlayLayouts.save()
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Kbm).value["kbm.camera"]?.hidden == true)
+
+        OverlayLayouts.setGame("game-b")
+        assertEquals(SlotTransform(20f, -10f, 1f), OverlayLayouts.layout(LayoutTarget.Kbm).value["kbm.wasd"])
+        assertNull(OverlayLayouts.layout(LayoutTarget.Kbm).value["kbm.camera"])
+
+        // Resetting Game B explicitly stores an empty override so it does NOT resurrect the global layout.
+        OverlayLayouts.begin(LayoutTarget.Kbm)
+        OverlayLayouts.reset()
+        OverlayLayouts.save()
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Kbm).value.isEmpty())
+
+        OverlayLayouts.setGame("game-a")
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Kbm).value["kbm.camera"]?.hidden == true)
+        OverlayLayouts.setGame("game-b")
+        assertTrue(OverlayLayouts.layout(LayoutTarget.Kbm).value.isEmpty())
+    }
+
     private class MapPreferences : SharedPreferences {
         private val data = linkedMapOf<String, Any?>()
 

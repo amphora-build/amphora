@@ -19,9 +19,9 @@ public sealed interface LaunchTarget {
         override val title: String get() = game.title
     }
 
-    /** A program that ships with Wine (cmd, notepad, winecfg…). */
-    public data class Tool(val tool: BuiltinTool) : LaunchTarget {
-        override val title: String get() = tool.title
+    /** A program that ships with Wine (cmd, notepad, winecfg…), optionally inside a specific [game]'s prefix. */
+    public data class Tool(val tool: BuiltinTool, val game: Game? = null) : LaunchTarget {
+        override val title: String get() = game?.let { "${tool.title} · ${it.title}" } ?: tool.title
     }
 }
 

@@ -72,12 +72,13 @@ internal class SessionPlanner(
         now: Long = System.currentTimeMillis(),
         extras: LaunchExtras = LaunchExtras.Empty,
     ): Plan {
-        val game = (target as? LaunchTarget.Play)?.game
-        val rawResolved = settings.resolve(game)
+        val playGame = (target as? LaunchTarget.Play)?.game
+        val scopeGame = playGame ?: (target as? LaunchTarget.Tool)?.game
+        val rawResolved = settings.resolve(scopeGame)
         val (resolved, gameModeNote) = applyAndroidGameModeDefaults(rawResolved, gameMode())
-        val prefixId = game?.prefixId ?: Game.DEFAULT_PREFIX
+        val prefixId = scopeGame?.prefixId ?: Game.DEFAULT_PREFIX
         val prefixDir = paths.prefix(prefixId)
-        val cacheDir = paths.gameCache(game?.id ?: TOOLS_CACHE)
+        val cacheDir = paths.gameCache(playGame?.id ?: TOOLS_CACHE)
         val mounts = drives()
         val display = screen()
         val hostHz = display.refreshHz.coerceIn(24, 240)
@@ -95,11 +96,11 @@ internal class SessionPlanner(
                     runtime,
                     prefixDir,
                     cacheDir,
-                    recordShaders = game != null,
+                    recordShaders = playGame != null,
                     selectedDriver = selectedDriver,
                     displayHz = effectiveDisplayHz,
                 ),
-                game?.detectedAppId,
+                playGame?.detectedAppId,
                 engineDllOverrides(runtime, prefixDir),
                 extraEnv = extras.env,
             )
@@ -108,7 +109,7 @@ internal class SessionPlanner(
         val appliedFixNotes = ArrayList<String>()
         if (gameModeNote != null) appliedFixNotes += gameModeNote
         val installScript =
-            game?.let {
+            playGame?.let {
                 InstallScriptParser.parseGameDir(
                     gameDir = it.directory,
                     exeDir = it.exeDirectory,
@@ -120,7 +121,7 @@ internal class SessionPlanner(
             appliedFixNotes += "installscript(reg=${installScriptRegistry.size})"
         }
         val matchingRules =
-            game?.let { settings.matchingFixes(it, config.steamAppId) }.orEmpty()
+            playGame?.let { settings.matchingFixes(it, config.steamAppId) }.orEmpty()
         val fixRegistryEntries = GameFixActions.toLaunchRegistryEntries(matchingRules)
         val fixIniPatches = matchingRules.flatMap { it.iniPatches }
         val command: List<String>
@@ -160,8 +161,9 @@ internal class SessionPlanner(
             }
             is LaunchTarget.Tool -> {
                 command = target.tool.command + extras.args
-                workingDir = extras.workingDirOverride ?: paths.home
-                title = context.sdkString(target.tool.titleRes, target.tool.title)
+                workingDir = extras.workingDirOverride ?: target.game?.directory ?: paths.home
+                val toolTitle = context.sdkString(target.tool.titleRes, target.tool.title)
+                title = target.game?.let { "$toolTitle · ${it.title}" } ?: toolTitle
             }
         }
         val id = sessionId(now, title)
@@ -170,7 +172,7 @@ internal class SessionPlanner(
             SessionSpec(
                 id = id,
                 title = title,
-                gameId = game?.id,
+                gameId = playGame?.id,
                 runtimeName = runtime.manifest.name,
                 loader = runtime.loader.path,
                 server = runtime.server.path,
@@ -191,10 +193,10 @@ internal class SessionPlanner(
                 preferVirtualGamepad = extras.preferVirtualGamepad &&
                     resolved[SettingsCatalog.KBM_PRESET].source == ValueSource.Default,
                 backgroundPause = config.backgroundPause,
-                iconPath = game?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
-                exePath = game?.exePath,
+                iconPath = playGame?.let { paths.cover(it.id).takeIf { f -> f.isFile && f.length() > 0L }?.path },
+                exePath = playGame?.exePath,
                 executableOverride = extras.executableOverride?.path,
-                auxiliary = extras.auxiliary,
+                auxiliary = extras.auxiliary || target is LaunchTarget.Tool,
                 logFile = paths.log(id).path,
                 recordFile = paths.currentSession.path,
                 lockFile = paths.sessionLock.path,

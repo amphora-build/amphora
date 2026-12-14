@@ -3,6 +3,7 @@ package build.amphora.sdk.internal.session
 import android.content.Context
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -86,13 +88,26 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(SessionMenuTab.Display) }
     var confirmEnd by remember { mutableStateOf(false) }
+    var editingKeymap by remember { mutableStateOf(false) }
+    var pickingSlot by remember { mutableStateOf<KbmBindingSlot?>(null) }
     val resumeFocus = remember { FocusRequester() }
     // Keys and a controller land on Resume; a finger that opened the menu parks no focus (and no
     // ring) anywhere. A touch-opened menu still gets it on its first key press.
     val keyInput = LocalInputModeManager.current.inputMode != InputMode.Touch
 
     LaunchedEffect(ui.menuOpen) {
-        if (!ui.menuOpen) confirmEnd = false
+        if (!ui.menuOpen) {
+            confirmEnd = false
+            editingKeymap = false
+            pickingSlot = null
+        }
+    }
+    BackHandler(enabled = ui.menuOpen && (pickingSlot != null || editingKeymap)) {
+        if (pickingSlot != null) {
+            pickingSlot = null
+        } else {
+            editingKeymap = false
+        }
     }
     LaunchedEffect(ui.menuOpen, keyInput) {
         if (ui.menuOpen && keyInput) runCatching { resumeFocus.requestFocus() }
@@ -118,36 +133,61 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
     ) {
         SessionHeader(ui = ui, telemetry = telemetry)
         Spacer(Modifier.height(14.dp))
-        Segmented(
-            options = SessionMenuTab.entries,
-            selected = activeTab,
-            onSelect = {
-                activeTab = it
-                confirmEnd = false
-            },
-            label = { tabLabel(context, it) },
-            modifier = Modifier.fillMaxWidth(),
-            stretch = true,
-        )
-        Spacer(Modifier.height(12.dp))
-        Hairline()
-        val bodyScroll = rememberScrollState()
-        // Each tab opens at its top, not at the previous tab's scroll position.
-        LaunchedEffect(activeTab) { bodyScroll.scrollTo(0) }
-        Column(
-            modifier =
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScrollEdgeFade(bodyScroll)
-                .verticalScroll(bodyScroll)
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
-            when (activeTab) {
-                SessionMenuTab.Display -> DisplayTab(ui = ui, actions = actions)
-                SessionMenuTab.Controls -> ControlsTab(ui = ui, actions = actions)
-                SessionMenuTab.Session -> SessionTab(ui = ui)
+        if (editingKeymap) {
+            KbmKeymapEditor(
+                ui = ui,
+                pickingSlot = pickingSlot,
+                onPickSlot = { pickingSlot = it },
+                onSetBinding = { slot, spec ->
+                    actions.setKbmBinding(slot.id, spec)
+                    pickingSlot = null
+                },
+                onResetAll = actions::resetKbmBindings,
+                onBack = {
+                    if (pickingSlot != null) {
+                        pickingSlot = null
+                    } else {
+                        editingKeymap = false
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        } else {
+            Segmented(
+                options = SessionMenuTab.entries,
+                selected = activeTab,
+                onSelect = {
+                    activeTab = it
+                    confirmEnd = false
+                },
+                label = { tabLabel(context, it) },
+                modifier = Modifier.fillMaxWidth(),
+                stretch = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            Hairline()
+            val bodyScroll = rememberScrollState()
+            // Each tab opens at its top, not at the previous tab's scroll position.
+            LaunchedEffect(activeTab) { bodyScroll.scrollTo(0) }
+            Column(
+                modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScrollEdgeFade(bodyScroll)
+                    .verticalScroll(bodyScroll)
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                when (activeTab) {
+                    SessionMenuTab.Display -> DisplayTab(ui = ui, actions = actions)
+                    SessionMenuTab.Controls -> ControlsTab(
+                        ui = ui,
+                        actions = actions,
+                        onEditKeymap = { editingKeymap = true },
+                    )
+                    SessionMenuTab.Session -> SessionTab(ui = ui)
+                }
             }
         }
         Hairline()
@@ -173,24 +213,50 @@ internal fun SessionMenu(ui: SessionUi, actions: OverlayActions) {
                 )
             }
         } else {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AmphoraButton(
-                    stringResource(R.string.amphora_btn_resume),
-                    onClick = actions::resume,
-                    kind = ButtonKind.Primary,
-                    icon = OverlayIcons.PlayArrow,
-                    modifier = Modifier.weight(1f).focusRequester(resumeFocus),
-                )
-                AmphoraButton(
-                    stringResource(R.string.amphora_btn_end_session),
-                    onClick = { confirmEnd = true },
-                    kind = ButtonKind.Danger,
-                    icon = OverlayIcons.PowerSettingsNew,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AmphoraButton(
+                        stringResource(R.string.amphora_btn_keyboard),
+                        onClick = actions::keyboard,
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        icon = OverlayIcons.Keyboard,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.amphora_btn_minimize),
+                        onClick = actions::minimize,
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        icon = OverlayIcons.Library,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AmphoraButton(
+                        stringResource(R.string.amphora_btn_resume),
+                        onClick = actions::resume,
+                        kind = ButtonKind.Primary,
+                        icon = OverlayIcons.PlayArrow,
+                        modifier = Modifier.weight(1f).focusRequester(resumeFocus),
+                    )
+                    AmphoraButton(
+                        stringResource(R.string.amphora_btn_end_session),
+                        onClick = { confirmEnd = true },
+                        kind = ButtonKind.Danger,
+                        icon = OverlayIcons.PowerSettingsNew,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -541,13 +607,13 @@ private fun hudLabel(context: Context, mode: HudMode): String = context.getStrin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
+private fun ControlsTab(ui: SessionUi, actions: OverlayActions, onEditKeymap: () -> Unit) {
     val context = LocalContext.current
     val colors = Amphora.colors
     val isChinese = rememberIsChinese()
     val padConnected = ui.physicalGamepads > 0
     val presetVisible = ui.overlayMode == VirtualOverlayMode.Kbm || (padConnected && ui.gamepadKbmActive)
-    val preset = KbmPresets.resolveOrDefault(ui.kbmPresetId)
+    val preset = ui.effectiveKbmPreset()
     val wheelCount = stringResource(R.string.amphora_menu_kbm_wheel_count, preset.radialSlots.size)
 
     QuickControlBlock(stringResource(R.string.amphora_menu_controls_screen)) {
@@ -592,6 +658,18 @@ private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
                         color = colors.textFaint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                    val customCount = ui.kbmOverrides.size
+                    AmphoraButton(
+                        text = if (customCount > 0) {
+                            stringResource(R.string.amphora_menu_kbm_customize_count, customCount)
+                        } else {
+                            stringResource(R.string.amphora_menu_kbm_customize)
+                        },
+                        onClick = onEditKeymap,
+                        kind = ButtonKind.Secondary,
+                        size = ButtonSize.Compact,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -760,6 +838,251 @@ private fun ControlsTab(ui: SessionUi, actions: OverlayActions) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     row.forEach { (label, send) -> QuickKeyCap(label, Modifier.weight(1f), send) }
+                }
+            }
+        }
+    }
+
+    Hairline()
+
+    var profileNoticeRes by remember { mutableStateOf<Int?>(null) }
+    var profileNoticeTone by remember { mutableStateOf(Tone.Ok) }
+    var profileNoticeSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(profileNoticeSeq) {
+        if (profileNoticeRes != null) {
+            delay(2_500L)
+            profileNoticeRes = null
+        }
+    }
+    QuickControlBlock(stringResource(R.string.amphora_menu_profile_share)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AmphoraButton(
+                    stringResource(R.string.amphora_menu_profile_copy),
+                    onClick = {
+                        val ok = actions.exportControlProfile()
+                        profileNoticeTone = if (ok) Tone.Ok else Tone.Warn
+                        profileNoticeRes =
+                            if (ok) R.string.amphora_menu_profile_copied else R.string.amphora_menu_profile_invalid
+                        profileNoticeSeq++
+                    },
+                    size = ButtonSize.Compact,
+                    modifier = Modifier.weight(1f),
+                )
+                AmphoraButton(
+                    stringResource(R.string.amphora_menu_profile_import),
+                    onClick = {
+                        val ok = actions.importControlProfile()
+                        profileNoticeTone = if (ok) Tone.Ok else Tone.Warn
+                        profileNoticeRes =
+                            if (ok) R.string.amphora_menu_profile_imported else R.string.amphora_menu_profile_invalid
+                        profileNoticeSeq++
+                    },
+                    size = ButtonSize.Compact,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            profileNoticeRes?.let { noticeRes ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusDot(profileNoticeTone)
+                    Text(
+                        text = stringResource(noticeRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (profileNoticeTone == Tone.Ok) colors.textMuted else colors.warn,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KbmKeymapEditor(
+    ui: SessionUi,
+    pickingSlot: KbmBindingSlot?,
+    onPickSlot: (KbmBindingSlot?) -> Unit,
+    onSetBinding: (KbmBindingSlot, String?) -> Unit,
+    onResetAll: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Amphora.colors
+    val isChinese = rememberIsChinese()
+    val preset = ui.effectiveKbmPreset()
+    val scroll = rememberScrollState()
+    LaunchedEffect(pickingSlot) { scroll.scrollTo(0) }
+
+    Column(modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AmphoraButton(
+                text = stringResource(R.string.amphora_btn_back),
+                onClick = onBack,
+                kind = ButtonKind.Ghost,
+                size = ButtonSize.Compact,
+            )
+            Text(
+                text = pickingSlot?.label(isChinese) ?: stringResource(R.string.amphora_menu_kbm_customize),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (pickingSlot != null && ui.kbmOverrides.containsKey(pickingSlot.id)) {
+                AmphoraButton(
+                    text = stringResource(R.string.amphora_menu_kbm_reset_slot),
+                    onClick = { onSetBinding(pickingSlot, null) },
+                    kind = ButtonKind.Ghost,
+                    size = ButtonSize.Compact,
+                )
+            } else if (pickingSlot == null && ui.kbmOverrides.isNotEmpty()) {
+                AmphoraButton(
+                    text = stringResource(R.string.amphora_menu_kbm_reset_all),
+                    onClick = onResetAll,
+                    kind = ButtonKind.Ghost,
+                    size = ButtonSize.Compact,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Hairline()
+        Column(
+            modifier =
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScrollEdgeFade(scroll)
+                .verticalScroll(scroll)
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (pickingSlot != null) {
+                KbmKeyPicker(
+                    currentSpec = ui.kbmOverrides[pickingSlot.id]
+                        ?: KbmBindings.actionOf(preset, pickingSlot)?.keyHint.orEmpty(),
+                    onPick = { spec -> onSetBinding(pickingSlot, spec) },
+                )
+            } else {
+                val groups = listOf(
+                    KbmSlotGroup.Screen to R.string.amphora_menu_kbm_group_screen,
+                    KbmSlotGroup.Radial to R.string.amphora_menu_kbm_group_radial,
+                    KbmSlotGroup.Gamepad to R.string.amphora_menu_kbm_group_gamepad,
+                )
+                groups.forEachIndexed { idx, (group, titleRes) ->
+                    if (idx > 0) Hairline()
+                    QuickControlBlock(stringResource(titleRes)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KbmBindingSlot.entries.filter { it.group == group }.forEach { slot ->
+                                val action = KbmBindings.actionOf(preset, slot) ?: return@forEach
+                                val customized = ui.kbmOverrides.containsKey(slot.id)
+                                val shape = MaterialTheme.shapes.small
+                                Row(
+                                    modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(shape)
+                                        .background(if (customized) colors.accentSoft else colors.surfaceSunken)
+                                        .border(
+                                            1.dp,
+                                            if (customized) colors.accent.copy(alpha = 0.5f) else colors.hairline,
+                                            shape,
+                                        )
+                                        .focusableClick(shape) { onPickSlot(slot) }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = slot.label(isChinese),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = action.keyHint,
+                                        style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = if (customized) colors.accent else colors.textMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KbmKeyPicker(currentSpec: String, onPick: (String) -> Unit) {
+    val colors = Amphora.colors
+    var modCtrl by remember(currentSpec) { mutableStateOf(false) }
+    var modShift by remember(currentSpec) { mutableStateOf(false) }
+    var modAlt by remember(currentSpec) { mutableStateOf(false) }
+
+    fun composeSpec(base: String): String {
+        val parts = ArrayList<String>(4)
+        if (modCtrl && !base.equals("Ctrl", ignoreCase = true)) parts += "Ctrl"
+        if (modShift && !base.equals("Shift", ignoreCase = true)) parts += "Shift"
+        if (modAlt && !base.equals("Alt", ignoreCase = true)) parts += "Alt"
+        parts += base
+        return parts.joinToString("+")
+    }
+
+    QuickControlBlock(stringResource(R.string.amphora_menu_kbm_modifiers)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Chip(label = "Ctrl+", selected = modCtrl, onClick = { modCtrl = !modCtrl })
+            Chip(label = "Shift+", selected = modShift, onClick = { modShift = !modShift })
+            Chip(label = "Alt+", selected = modAlt, onClick = { modAlt = !modAlt })
+        }
+        Text(
+            text = stringResource(R.string.amphora_menu_kbm_current, currentSpec),
+            style = Amphora.type.monoSmall,
+            color = colors.textFaint,
+        )
+    }
+
+    val sections = listOf(
+        R.string.amphora_menu_kbm_keys_common to KbmBindings.commonKeys,
+        R.string.amphora_menu_kbm_keys_function to KbmBindings.functionKeys,
+        R.string.amphora_menu_kbm_keys_letters to KbmBindings.letterKeys,
+        R.string.amphora_menu_kbm_keys_numbers to KbmBindings.numberAndSymbolKeys,
+    )
+    sections.forEach { (titleRes, keys) ->
+        QuickControlBlock(stringResource(titleRes)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                keys.forEach { choice ->
+                    val spec = composeSpec(choice.spec)
+                    val selected = spec.equals(currentSpec, ignoreCase = true)
+                    Chip(
+                        label = choice.label,
+                        selected = selected,
+                        onClick = { onPick(spec) },
+                    )
                 }
             }
         }

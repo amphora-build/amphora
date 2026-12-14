@@ -59,10 +59,20 @@ internal class SessionUxPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(KEY_TRACKPAD_GUIDE_SHOWN, DEFAULT_TRACKPAD_GUIDE_SHOWN)
         set(value) = prefs.edit { putBoolean(KEY_TRACKPAD_GUIDE_SHOWN, value) }
 
+    /** Whether a layout entry has been explicitly stored under [key] (including an explicit reset). */
+    fun hasLayout(key: String): Boolean = prefs.contains(key)
+
     /** A custom on-screen control layout ([OverlayLayouts] encoding) under [key], or null for the default. */
     fun layout(key: String): String? = prefs.getString(key, null)
 
-    fun setLayout(key: String, encoded: String) = prefs.edit {
+    fun setLayout(key: String, encoded: String, keepEmpty: Boolean = false) = prefs.edit {
+        if (encoded.isEmpty() && !keepEmpty) remove(key) else putString(key, encoded)
+    }
+
+    /** Custom KBM / gamepad-to-KBM keybinding overrides ([KbmBindings] encoding) under [key]. */
+    fun kbmBindings(key: String): String? = prefs.getString(key, null)
+
+    fun setKbmBindings(key: String, encoded: String) = prefs.edit {
         if (encoded.isEmpty()) remove(key) else putString(key, encoded)
     }
 

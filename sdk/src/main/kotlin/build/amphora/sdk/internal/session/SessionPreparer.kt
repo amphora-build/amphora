@@ -61,10 +61,12 @@ internal class SessionPreparer(
         val plan = planner.plan(target, installed, extras = extras)
         val spec = plan.spec
         val game = (target as? LaunchTarget.Play)?.game
+        val prefixGame = game ?: (target as? LaunchTarget.Tool)?.game
+        val prefixId = prefixGame?.prefixId ?: Game.DEFAULT_PREFIX
         logs.prune(LogStore.KEEP - 1)
         val prefixStartNs = System.nanoTime()
         prefixes.prepare(
-            id = game?.prefixId ?: Game.DEFAULT_PREFIX,
+            id = prefixId,
             runtime = installed,
             drives = plan.drives,
             windowsVersion = plan.config.windowsVersion,
@@ -83,7 +85,7 @@ internal class SessionPreparer(
                 paths.home.mkdirs()
                 paths.tmp.mkdirs()
                 paths.sessions.mkdirs()
-                planner.prepareCacheDir(plan, game?.prefixId ?: Game.DEFAULT_PREFIX)
+                planner.prepareCacheDir(plan, prefixId)
                 val shaderPrep = game?.let { shaders.beforeLaunch(plan, installed, it) { onStep(LaunchStep.Shaders) } }
                 ensureActive()
                 val prepMs = ((System.nanoTime() - prepStartNs) / 1_000_000L).coerceAtLeast(0L)
@@ -109,7 +111,6 @@ internal class SessionPreparer(
                 val log = SessionLog(File(finalSpec.logFile))
                 log.start()
                 log.header(finalSpec, plan.config, allWarnings, plan.redactedEnvKeys)
-                WineServer.prewarm(finalSpec)
                 if (plan.appliedFixNotes.isNotEmpty() || iniApplied > 0) {
                     val parts = buildList {
                         addAll(plan.appliedFixNotes)

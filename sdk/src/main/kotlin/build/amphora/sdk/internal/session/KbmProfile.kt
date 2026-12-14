@@ -255,6 +255,276 @@ internal object KbmPresets {
     fun resolveOrDefault(id: String?): KbmPreset = byId(id) ?: RtsBuilder
 }
 
+/** Category of a remappable KBM / gamepad-to-KBM slot. */
+internal enum class KbmSlotGroup { Screen, Radial, Gamepad }
+
+/** Every slot in a [KbmPreset] that players can rebind per game. */
+internal enum class KbmBindingSlot(val id: String, val group: KbmSlotGroup, val labelEn: String, val labelZh: String) {
+    LeftPrimary("left", KbmSlotGroup.Screen, "Left Primary", "左侧主键"),
+    Quick0("quick.0", KbmSlotGroup.Screen, "Quick Key 1", "右侧快捷 1"),
+    Quick1("quick.1", KbmSlotGroup.Screen, "Quick Key 2", "右侧快捷 2"),
+    Quick2("quick.2", KbmSlotGroup.Screen, "Quick Key 3", "右侧快捷 3"),
+    Quick3("quick.3", KbmSlotGroup.Screen, "Quick Key 4", "右侧快捷 4"),
+    Radial0("radial.0", KbmSlotGroup.Radial, "Wheel 1 (Top)", "轮盘 1（上）"),
+    Radial1("radial.1", KbmSlotGroup.Radial, "Wheel 2 (TR)", "轮盘 2（右上）"),
+    Radial2("radial.2", KbmSlotGroup.Radial, "Wheel 3 (Right)", "轮盘 3（右）"),
+    Radial3("radial.3", KbmSlotGroup.Radial, "Wheel 4 (BR)", "轮盘 4（右下）"),
+    Radial4("radial.4", KbmSlotGroup.Radial, "Wheel 5 (Bottom)", "轮盘 5（下）"),
+    Radial5("radial.5", KbmSlotGroup.Radial, "Wheel 6 (BL)", "轮盘 6（左下）"),
+    Radial6("radial.6", KbmSlotGroup.Radial, "Wheel 7 (Left)", "轮盘 7（左）"),
+    Radial7("radial.7", KbmSlotGroup.Radial, "Wheel 8 (TL)", "轮盘 8（左上）"),
+    PadA("pad.a", KbmSlotGroup.Gamepad, "Gamepad A", "手柄 A"),
+    PadB("pad.b", KbmSlotGroup.Gamepad, "Gamepad B", "手柄 B"),
+    PadX("pad.x", KbmSlotGroup.Gamepad, "Gamepad X", "手柄 X"),
+    PadY("pad.y", KbmSlotGroup.Gamepad, "Gamepad Y", "手柄 Y"),
+    PadLeft("pad.left", KbmSlotGroup.Gamepad, "D-Pad Left", "手柄方向左"),
+    PadRight("pad.right", KbmSlotGroup.Gamepad, "D-Pad Right", "手柄方向右"),
+    ;
+
+    fun label(isChinese: Boolean): String = if (isChinese) labelZh else labelEn
+
+    companion object {
+        private val byId = entries.associateBy { it.id }
+
+        fun of(id: String): KbmBindingSlot? = byId[id]
+    }
+}
+
+/** A selectable key target in the in-session keymap picker. */
+internal data class KbmKeyChoice(val spec: String, val label: String)
+
+/**
+ * Pure-JVM codec and resolver for per-game KBM & gamepad-to-KBM keybinding overrides.
+ *
+ * Encoded format: `slotId=KeySpec;slotId2=Ctrl+S`, where `KeySpec` is `+`-separated modifier(s)
+ * (`Ctrl`, `Shift`, `Alt`) plus a base key recognized by [WinVKey.parse].
+ */
+internal object KbmBindings {
+    val commonKeys: List<KbmKeyChoice> = listOf(
+        KbmKeyChoice("Space", "Space"),
+        KbmKeyChoice("Esc", "Esc"),
+        KbmKeyChoice("Tab", "Tab"),
+        KbmKeyChoice("Enter", "Enter"),
+        KbmKeyChoice("Back", "Bksp"),
+        KbmKeyChoice("Del", "Del"),
+        KbmKeyChoice("Up", "↑"),
+        KbmKeyChoice("Down", "↓"),
+        KbmKeyChoice("Left", "←"),
+        KbmKeyChoice("Right", "→"),
+        KbmKeyChoice("Home", "Home"),
+        KbmKeyChoice("End", "End"),
+        KbmKeyChoice("PgUp", "PgUp"),
+        KbmKeyChoice("PgDn", "PgDn"),
+        KbmKeyChoice("Shift", "Shift"),
+        KbmKeyChoice("Ctrl", "Ctrl"),
+        KbmKeyChoice("Alt", "Alt"),
+    )
+
+    val functionKeys: List<KbmKeyChoice> = (1..12).map { KbmKeyChoice("F$it", "F$it") }
+
+    val letterKeys: List<KbmKeyChoice> = ('A'..'Z').map { KbmKeyChoice(it.toString(), it.toString()) }
+
+    val numberAndSymbolKeys: List<KbmKeyChoice> =
+        ('0'..'9').map { KbmKeyChoice(it.toString(), it.toString()) } +
+            listOf(
+                KbmKeyChoice(",", ","),
+                KbmKeyChoice(".", "."),
+                KbmKeyChoice("-", "-"),
+                KbmKeyChoice("=", "="),
+                KbmKeyChoice("[", "["),
+                KbmKeyChoice("]", "]"),
+                KbmKeyChoice("`", "`"),
+            )
+
+    fun scopeKey(gameId: String?, presetId: String): String = "kbm_bind_${gameId ?: "global"}_$presetId"
+
+    fun encode(overrides: Map<String, String>): String = overrides.entries
+        .filter { (slot, spec) -> KbmBindingSlot.of(slot) != null && parseAction(spec) != null }
+        .sortedBy { it.key }
+        .joinToString(";") { (slot, spec) -> "$slot=$spec" }
+
+    fun decode(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        raw.split(';').forEach { entry ->
+            val eq = entry.indexOf('=')
+            if (eq <= 0 || eq >= entry.lastIndex) return@forEach
+            val slot = entry.substring(0, eq).trim()
+            val spec = entry.substring(eq + 1).trim()
+            if (KbmBindingSlot.of(slot) != null && parseAction(spec) != null) {
+                out[slot] = spec
+            }
+        }
+        return out
+    }
+
+    fun parseAction(keySpec: String): KbmKeyAction? {
+        val parts = keySpec.trim().split('+').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        val vkeys = ArrayList<Int>(parts.size)
+        val labels = ArrayList<String>(parts.size)
+        for (part in parts) {
+            val vk = WinVKey.parse(part) ?: return null
+            vkeys += WinVKey.normalize(vk)
+            labels += displayToken(part)
+        }
+        val hint = labels.joinToString("+")
+        val holdable = vkeys.size == 1 && (vkeys[0] == WinVKey.VK_SPACE || WinVKey.isModifier(vkeys[0]))
+        return KbmKeyAction(
+            vkeys = vkeys,
+            keyHint = hint,
+            labelEn = hint,
+            labelZh = hint,
+            holdable = holdable,
+        )
+    }
+
+    fun apply(base: KbmPreset, overrides: Map<String, String>): KbmPreset {
+        if (overrides.isEmpty()) return base
+        fun resolve(slot: KbmBindingSlot, fallback: KbmKeyAction): KbmKeyAction =
+            overrides[slot.id]?.let(::parseAction) ?: fallback
+
+        val quick = base.rightQuickKeys.mapIndexed { idx, action ->
+            val slot = when (idx) {
+                0 -> KbmBindingSlot.Quick0
+                1 -> KbmBindingSlot.Quick1
+                2 -> KbmBindingSlot.Quick2
+                3 -> KbmBindingSlot.Quick3
+                else -> null
+            }
+            if (slot != null) resolve(slot, action) else action
+        }
+        val radial = base.radialSlots.mapIndexed { idx, action ->
+            val slot = when (idx) {
+                0 -> KbmBindingSlot.Radial0
+                1 -> KbmBindingSlot.Radial1
+                2 -> KbmBindingSlot.Radial2
+                3 -> KbmBindingSlot.Radial3
+                4 -> KbmBindingSlot.Radial4
+                5 -> KbmBindingSlot.Radial5
+                6 -> KbmBindingSlot.Radial6
+                7 -> KbmBindingSlot.Radial7
+                else -> null
+            }
+            if (slot != null) resolve(slot, action) else action
+        }
+        return base.copy(
+            leftPrimary = resolve(KbmBindingSlot.LeftPrimary, base.leftPrimary),
+            rightQuickKeys = quick,
+            radialSlots = radial,
+            padA = resolve(KbmBindingSlot.PadA, base.padA),
+            padB = resolve(KbmBindingSlot.PadB, base.padB),
+            padX = resolve(KbmBindingSlot.PadX, base.padX),
+            padY = resolve(KbmBindingSlot.PadY, base.padY),
+            padDpadLeft = resolve(KbmBindingSlot.PadLeft, base.padDpadLeft),
+            padDpadRight = resolve(KbmBindingSlot.PadRight, base.padDpadRight),
+        )
+    }
+
+    fun actionOf(preset: KbmPreset, slot: KbmBindingSlot): KbmKeyAction? = when (slot) {
+        KbmBindingSlot.LeftPrimary -> preset.leftPrimary
+        KbmBindingSlot.Quick0 -> preset.rightQuickKeys.getOrNull(0)
+        KbmBindingSlot.Quick1 -> preset.rightQuickKeys.getOrNull(1)
+        KbmBindingSlot.Quick2 -> preset.rightQuickKeys.getOrNull(2)
+        KbmBindingSlot.Quick3 -> preset.rightQuickKeys.getOrNull(3)
+        KbmBindingSlot.Radial0 -> preset.radialSlots.getOrNull(0)
+        KbmBindingSlot.Radial1 -> preset.radialSlots.getOrNull(1)
+        KbmBindingSlot.Radial2 -> preset.radialSlots.getOrNull(2)
+        KbmBindingSlot.Radial3 -> preset.radialSlots.getOrNull(3)
+        KbmBindingSlot.Radial4 -> preset.radialSlots.getOrNull(4)
+        KbmBindingSlot.Radial5 -> preset.radialSlots.getOrNull(5)
+        KbmBindingSlot.Radial6 -> preset.radialSlots.getOrNull(6)
+        KbmBindingSlot.Radial7 -> preset.radialSlots.getOrNull(7)
+        KbmBindingSlot.PadA -> preset.padA
+        KbmBindingSlot.PadB -> preset.padB
+        KbmBindingSlot.PadX -> preset.padX
+        KbmBindingSlot.PadY -> preset.padY
+        KbmBindingSlot.PadLeft -> preset.padDpadLeft
+        KbmBindingSlot.PadRight -> preset.padDpadRight
+    }
+
+    private fun displayToken(raw: String): String = when (raw.uppercase()) {
+        "UP" -> "↑"
+        "DOWN" -> "↓"
+        "LEFT" -> "←"
+        "RIGHT" -> "→"
+        "BACK", "BACKSPACE" -> "Bksp"
+        "DEL", "DELETE" -> "Del"
+        "ESC", "ESCAPE" -> "Esc"
+        "RETURN", "ENTER" -> "Enter"
+        "SPACE" -> "Space"
+        "TAB" -> "Tab"
+        "CTRL", "LCTRL", "LEFT_CTRL" -> "Ctrl"
+        "SHIFT", "LSHIFT", "LEFT_SHIFT" -> "Shift"
+        "ALT", "LALT", "LEFT_ALT" -> "Alt"
+        "PGUP", "PAGE_UP" -> "PgUp"
+        "PGDN", "PAGE_DOWN" -> "PgDn"
+        "HOME" -> "Home"
+        "END" -> "End"
+        else -> if (raw.length == 1) raw.uppercase() else raw
+    }
+}
+
+/** Shareable per-game control profile bundling KBM preset, custom keybindings, and overlay layouts. */
+internal data class ControlProfile(
+    val presetId: String,
+    val kbmOverrides: Map<String, String>,
+    val kbmLayout: Map<String, SlotTransform>,
+    val gamepadLayout: Map<String, SlotTransform>,
+)
+
+/**
+ * Compact, human-readable text codec for copying and sharing control setups:
+ * `amphora-ctrl:v1|preset=<id>|keys=<KbmBindings>|kbm=<OverlayLayouts>|pad=<OverlayLayouts>`.
+ */
+internal object ControlProfileCodec {
+    const val HEADER = "amphora-ctrl:v1"
+
+    fun encode(profile: ControlProfile): String {
+        val parts = ArrayList<String>(5)
+        parts += HEADER
+        parts += "preset=${profile.presetId}"
+        val keys = KbmBindings.encode(profile.kbmOverrides)
+        if (keys.isNotEmpty()) parts += "keys=$keys"
+        val kbm = OverlayLayouts.encode(profile.kbmLayout)
+        if (kbm.isNotEmpty()) parts += "kbm=$kbm"
+        val pad = OverlayLayouts.encode(profile.gamepadLayout)
+        if (pad.isNotEmpty()) parts += "pad=$pad"
+        return parts.joinToString("|")
+    }
+
+    fun decode(raw: String?): ControlProfile? {
+        val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val line = text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith(HEADER) } ?: return null
+        val tokens = line.split('|')
+        if (tokens.firstOrNull() != HEADER) return null
+        var presetId: String? = null
+        var keysRaw: String? = null
+        var kbmRaw: String? = null
+        var padRaw: String? = null
+        for (i in 1 until tokens.size) {
+            val token = tokens[i]
+            val eq = token.indexOf('=')
+            if (eq <= 0) continue
+            val key = token.substring(0, eq).trim()
+            val value = token.substring(eq + 1).trim()
+            when (key) {
+                "preset" -> presetId = value
+                "keys" -> keysRaw = value
+                "kbm" -> kbmRaw = value
+                "pad" -> padRaw = value
+            }
+        }
+        val resolvedPreset = presetId?.let(KbmPresets::byId) ?: return null
+        return ControlProfile(
+            presetId = resolvedPreset.id,
+            kbmOverrides = KbmBindings.decode(keysRaw),
+            kbmLayout = OverlayLayouts.decode(kbmRaw),
+            gamepadLayout = OverlayLayouts.decode(padRaw),
+        )
+    }
+}
+
 /**
  * Pure-JVM radial menu sector math with L2 deadzone (neutral cancel zone) and angular
  * hysteresis (`±hysteresisDeg` sticky boundary) modeled on PadForge's `ReadWedge`.

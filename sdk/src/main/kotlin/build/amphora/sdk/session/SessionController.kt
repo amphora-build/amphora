@@ -258,7 +258,10 @@ public class SessionController internal constructor(
         val displayTitle =
             when (target) {
                 is LaunchTarget.Play -> target.game.title
-                is LaunchTarget.Tool -> context.sdkString(target.tool.titleRes, target.tool.title)
+                is LaunchTarget.Tool -> {
+                    val toolName = context.sdkString(target.tool.titleRes, target.tool.title)
+                    target.game?.let { "$toolName · ${it.title}" } ?: toolName
+                }
             }
         if (!launching.compareAndSet(null, SessionState.Launching(displayTitle))) {
             return LaunchResult.Failed(

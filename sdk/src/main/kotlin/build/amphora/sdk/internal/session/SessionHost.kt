@@ -165,7 +165,9 @@ internal data class SessionUi(
     val hudLocked: Boolean = false,
     val touchMode: TouchMode = TouchMode.Direct,
     val overlayMode: VirtualOverlayMode = VirtualOverlayMode.Off,
+    val overlayPeekHidden: Boolean = false,
     val kbmPresetId: String = KbmPresets.RTS_ID,
+    val kbmOverrides: Map<String, String> = emptyMap(),
     val gamepadKbmActive: Boolean = false,
     val cursorHidden: Boolean = false,
     val gamepadScale: GamepadScale = GamepadScale.Standard,
@@ -186,10 +188,13 @@ internal data class SessionUi(
     val virtualGamepad: Boolean get() = overlayMode == VirtualOverlayMode.Gamepad
     val overlayVisible: Boolean get() = stage != Stage.Running || menuOpen || trackpadGuideVisible
     val virtualGamepadVisible: Boolean
-        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible &&
+        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible && !overlayPeekHidden &&
             overlayMode == VirtualOverlayMode.Gamepad
     val kbmOverlayVisible: Boolean
-        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible && overlayMode == VirtualOverlayMode.Kbm
+        get() = stage == Stage.Running && !menuOpen && !trackpadGuideVisible && !overlayPeekHidden &&
+            overlayMode == VirtualOverlayMode.Kbm
+
+    fun effectiveKbmPreset(): KbmPreset = KbmBindings.apply(KbmPresets.resolveOrDefault(kbmPresetId), kbmOverrides)
 }
 
 /**
@@ -510,6 +515,11 @@ internal object SessionHost : WindowTree.Events {
         val syncStack = if (spec.env["WINEFSYNC"] == "0") "wineserver" else "Android fsync"
         val syncAudioStack = "$syncStack · AAudio"
         val uxPrefs = SessionUxPrefs.of(app)
+        OverlayLayouts.attach(uxPrefs, spec.gameId)
+        val initialKbmOverrides = KbmBindings.decode(
+            uxPrefs.kbmBindings(KbmBindings.scopeKey(spec.gameId, initialPreset.id)),
+        )
+        val effectiveInitialPreset = KbmBindings.apply(initialPreset, initialKbmOverrides)
         val menuHandleVisible = uxPrefs.menuHandleVisible
         val hudOpacity = uxPrefs.hudOpacity
         val hudLocked = uxPrefs.hudLocked
@@ -530,6 +540,7 @@ internal object SessionHost : WindowTree.Events {
                 hudLocked = hudLocked,
                 touchMode = touchMode,
                 kbmPresetId = initialPreset.id,
+                kbmOverrides = initialKbmOverrides,
                 gamepadKbmActive = wantGamepadKbm,
                 dpi = spec.dpi,
                 runtime = spec.runtimeName,
@@ -585,6 +596,7 @@ internal object SessionHost : WindowTree.Events {
             } catch (e: SecurityException) {
                 return@launch fail(strings.getString(R.string.amphora_err_load_driver, e.message ?: ""), e)
             }
+            val prewarmJob = scope.launch(Dispatchers.IO) { WineServer.prewarm(spec) }
             timeline.markDriverLoaded()
             val tree =
                 WindowTree(
@@ -604,7 +616,7 @@ internal object SessionHost : WindowTree.Events {
                     desktopHeight = desktop.height,
                     sink = gamepadKbmSink,
                     isCursorHidden = { _ui.value?.cursorHidden == true },
-                    preset = initialPreset,
+                    preset = effectiveInitialPreset,
                 )
             kbmEngine = engine
             kbmTicker = GamepadToKbmTicker { dt, nowMs -> engine.tick(dt, nowMs) }
@@ -671,8 +683,12 @@ internal object SessionHost : WindowTree.Events {
                 _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Kbm, kbmPresetId = explicitPreset.id) }
                 log.line("input: auto-enabled KBM overlay (preset=${explicitPreset.id}, no physical gamepad)")
             }
-            if (exiting || _ui.value?.stage == Stage.Ending || _ui.value?.stage == Stage.Failed) return@launch
+            if (exiting || _ui.value?.stage == Stage.Ending || _ui.value?.stage == Stage.Failed) {
+                prewarmJob.cancel()
+                return@launch
+            }
             stage(Stage.Launch)
+            prewarmJob.join()
 
             val process =
                 try {
@@ -716,15 +732,18 @@ internal object SessionHost : WindowTree.Events {
             fail(message, null)
             return
         }
-        // The driver exits the process when the desktop disconnects; this is the fallback.
-        delay(EXIT_GRACE_MS)
-        log?.line("still running ${EXIT_GRACE_MS}ms after wine exited; cleaning up and exiting")
-        spec?.let { s ->
+        // Wait for wineserver to flush dirty registry hives and exit cleanly before cleaning up.
+        val currentSpec = spec
+        val flushed = currentSpec?.let { s ->
+            withContext(Dispatchers.IO) { WineServer.wait(s, timeoutSeconds = SERVER_WAIT_TIMEOUT_S) }
+        } ?: true
+        if (!flushed) {
+            log?.line("wineserver still running ${SERVER_WAIT_TIMEOUT_S}s after wine exited; cleaning up and exiting")
             withContext(Dispatchers.IO) {
                 WineProcesses.sweep(
                     context = appContext,
-                    prefixRoot = File(s.prefixDir),
-                    runtimeRoot = runtimeRootOf(s),
+                    prefixRoot = File(currentSpec.prefixDir),
+                    runtimeRoot = runtimeRootOf(currentSpec),
                     log = log?.let { l -> { msg -> l.line(msg) } },
                 )
             }
@@ -904,7 +923,7 @@ internal object SessionHost : WindowTree.Events {
         _keyboardToggle.tryEmit(Unit)
     }
 
-    /** Actions shared by [VirtualKbmLeftDock] and [VirtualKbmRightDock]. */
+    /** Actions shared by the Virtual KBM docks. */
     val kbmOverlayActions: KbmOverlayActions =
         object : KbmOverlayActions {
             override fun onKeyDown(vkey: Int, source: String) {
@@ -1183,26 +1202,117 @@ internal object SessionHost : WindowTree.Events {
         when (mode) {
             VirtualOverlayMode.Gamepad -> {
                 if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
-                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad) }
+                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad, overlayPeekHidden = false) }
                 } else {
-                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+                    _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off, overlayPeekHidden = false) }
                 }
             }
             VirtualOverlayMode.Kbm -> {
-                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Kbm) }
+                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Kbm, overlayPeekHidden = false) }
             }
             VirtualOverlayMode.Off -> {
-                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off) }
+                _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off, overlayPeekHidden = false) }
             }
         }
     }
 
+    /** Temporarily hides or restores the active virtual overlay without changing saved layouts. */
+    @MainThread
+    fun toggleOverlayPeek() {
+        val current = _ui.value ?: return
+        if (current.overlayMode == VirtualOverlayMode.Off) return
+        setOverlayPeekHidden(!current.overlayPeekHidden)
+    }
+
+    @MainThread
+    fun setOverlayPeekHidden(hidden: Boolean) {
+        val current = _ui.value ?: return
+        if (current.overlayPeekHidden == hidden) return
+        if (hidden && current.overlayMode == VirtualOverlayMode.Kbm) {
+            kbmOverlayActions.onReleaseOverlay()
+            _radialMenu.value = null
+        }
+        _ui.update { it?.copy(overlayPeekHidden = hidden) }
+    }
+
     @MainThread
     fun setKbmPreset(presetId: String) {
-        val preset = KbmPresets.resolveOrDefault(presetId)
-        tree?.setRtsCameraButton(preset.cameraDragButton)
-        kbmEngine?.setPreset(preset)
-        _ui.update { it?.copy(kbmPresetId = preset.id) }
+        val base = KbmPresets.resolveOrDefault(presetId)
+        val gameId = _ui.value?.gameId
+        val overrides = appContext?.let { ctx ->
+            KbmBindings.decode(SessionUxPrefs.of(ctx).kbmBindings(KbmBindings.scopeKey(gameId, base.id)))
+        }.orEmpty()
+        val effective = KbmBindings.apply(base, overrides)
+        tree?.setRtsCameraButton(effective.cameraDragButton)
+        kbmEngine?.setPreset(effective)
+        _ui.update { it?.copy(kbmPresetId = base.id, kbmOverrides = overrides) }
+    }
+
+    @MainThread
+    fun setKbmBinding(slotId: String, keySpec: String?) {
+        val ui = _ui.value ?: return
+        if (KbmBindingSlot.of(slotId) == null) return
+        val nextOverrides = LinkedHashMap(ui.kbmOverrides)
+        if (keySpec.isNullOrBlank()) {
+            nextOverrides.remove(slotId)
+        } else {
+            if (KbmBindings.parseAction(keySpec) == null) return
+            nextOverrides[slotId] = keySpec
+        }
+        val base = KbmPresets.resolveOrDefault(ui.kbmPresetId)
+        val effective = KbmBindings.apply(base, nextOverrides)
+        appContext?.let { ctx ->
+            SessionUxPrefs.of(ctx).setKbmBindings(
+                KbmBindings.scopeKey(ui.gameId, base.id),
+                KbmBindings.encode(nextOverrides),
+            )
+        }
+        kbmEngine?.setPreset(effective)
+        _ui.update { it?.copy(kbmOverrides = nextOverrides) }
+    }
+
+    @MainThread
+    fun resetKbmBindings() {
+        val ui = _ui.value ?: return
+        val base = KbmPresets.resolveOrDefault(ui.kbmPresetId)
+        appContext?.let { ctx ->
+            SessionUxPrefs.of(ctx).setKbmBindings(KbmBindings.scopeKey(ui.gameId, base.id), "")
+        }
+        kbmEngine?.setPreset(base)
+        _ui.update { it?.copy(kbmOverrides = emptyMap()) }
+    }
+
+    @MainThread
+    fun exportControlProfile(): String? {
+        val ui = _ui.value ?: return null
+        return ControlProfileCodec.encode(
+            ControlProfile(
+                presetId = ui.kbmPresetId,
+                kbmOverrides = ui.kbmOverrides,
+                kbmLayout = OverlayLayouts.layout(LayoutTarget.Kbm).value,
+                gamepadLayout = OverlayLayouts.layout(LayoutTarget.Gamepad).value,
+            ),
+        )
+    }
+
+    @MainThread
+    fun importControlProfile(raw: String): Boolean {
+        val ui = _ui.value ?: return false
+        val profile = ControlProfileCodec.decode(raw) ?: return false
+        val base = KbmPresets.resolveOrDefault(profile.presetId)
+        val effective = KbmBindings.apply(base, profile.kbmOverrides)
+        appContext?.let { ctx ->
+            SessionUxPrefs.of(ctx).setKbmBindings(
+                KbmBindings.scopeKey(ui.gameId, base.id),
+                KbmBindings.encode(profile.kbmOverrides),
+            )
+        }
+        OverlayLayouts.replaceLayout(LayoutTarget.Kbm, profile.kbmLayout)
+        OverlayLayouts.replaceLayout(LayoutTarget.Gamepad, profile.gamepadLayout)
+        tree?.setRtsCameraButton(effective.cameraDragButton)
+        kbmEngine?.setPreset(effective)
+        _ui.update { it?.copy(kbmPresetId = base.id, kbmOverrides = profile.kbmOverrides) }
+        return true
     }
 
     @MainThread
@@ -1332,16 +1442,18 @@ internal object SessionHost : WindowTree.Events {
             }
             backgroundPauseJob?.join()
             withContext(Dispatchers.IO) { WineServer.kill(spec) }
-            delay(EXIT_GRACE_MS)
-            log?.line("still running ${EXIT_GRACE_MS}ms after wineserver -k; forcing cleanup")
-            withContext(Dispatchers.IO) {
-                WineServer.kill(spec, timeoutSeconds = FORCE_KILL_SERVER_TIMEOUT_S, force = true)
-                WineProcesses.sweep(
-                    context = appContext,
-                    prefixRoot = File(spec.prefixDir),
-                    runtimeRoot = runtimeRootOf(spec),
-                    log = log?.let { l -> { msg -> l.line(msg) } },
-                )
+            val flushed = withContext(Dispatchers.IO) { WineServer.wait(spec, timeoutSeconds = SERVER_KILL_WAIT_S) }
+            if (!flushed) {
+                log?.line("still running ${SERVER_KILL_WAIT_S}s after wineserver -k; forcing cleanup")
+                withContext(Dispatchers.IO) {
+                    WineServer.kill(spec, timeoutSeconds = FORCE_KILL_SERVER_TIMEOUT_S, force = true)
+                    WineProcesses.sweep(
+                        context = appContext,
+                        prefixRoot = File(spec.prefixDir),
+                        runtimeRoot = runtimeRootOf(spec),
+                        log = log?.let { l -> { msg -> l.line(msg) } },
+                    )
+                }
             }
             exit()
         }
@@ -1470,7 +1582,8 @@ internal object SessionHost : WindowTree.Events {
     private const val CONTENT_SETTLE_GDI_FALLBACK_MS = 1_500L
     private const val CONTENT_SETTLE_3D_MS = 420L
     private const val CONTENT_SETTLE_3D_NATIVE_MS = 20_000L
-    private const val EXIT_GRACE_MS = 4_000L
+    private const val SERVER_WAIT_TIMEOUT_S = 5L
+    private const val SERVER_KILL_WAIT_S = 4L
     private const val EXIT_HANDOFF_TIMEOUT_MS = 400L
     private const val EXIT_KILL_DELAY_MS = 280L
     private const val END_VEIL_TIMEOUT_MS = 1_600L

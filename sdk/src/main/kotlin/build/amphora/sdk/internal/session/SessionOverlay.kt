@@ -49,6 +49,8 @@ import build.amphora.ui.theme.Amphora
 internal interface OverlayActions {
     fun resume()
 
+    fun minimize()
+
     fun keyboard()
 
     fun end()
@@ -75,6 +77,14 @@ internal interface OverlayActions {
     fun setOverlayMode(mode: VirtualOverlayMode)
 
     fun setKbmPreset(presetId: String)
+
+    fun setKbmBinding(slotId: String, keySpec: String?)
+
+    fun resetKbmBindings()
+
+    fun exportControlProfile(): Boolean
+
+    fun importControlProfile(): Boolean
 
     fun setGamepadKbmActive(enabled: Boolean)
 

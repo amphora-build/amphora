@@ -64,13 +64,13 @@ internal fun OverlayLayoutEditor(target: LayoutTarget) {
     val bounds by OverlayLayouts.bounds.collectAsStateWithLifecycle()
     val layout by OverlayLayouts.layout(target).collectAsStateWithLifecycle()
     val selected by OverlayLayouts.selected.collectAsStateWithLifecycle()
-    val gridColor = Color.White.copy(alpha = 0.05f)
+    val gridColor = Color.White.copy(alpha = 0.06f)
     // Bottom edge of the editor bar in window px: handles are kept below it while dragging.
     val barBottom = remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.26f))
+            .background(Color.Black.copy(alpha = 0.08f))
             .drawBehind {
                 val step = 32.dp.toPx()
                 var x = step
@@ -92,12 +92,22 @@ internal fun OverlayLayoutEditor(target: LayoutTarget) {
         bounds.filterKeys { it.startsWith(target.idPrefix) }.forEach { (id, slot) ->
             key(id) {
                 val transform = layout[id] ?: SlotTransform()
-                SlotHandle(id, slot.drawn(transform, density), selected == id, transform.scale, area)
+                SlotHandle(
+                    id = id,
+                    rect = slot.drawn(transform, density),
+                    selected = selected == id,
+                    scale = transform.scale,
+                    hidden = transform.hidden,
+                    area = area,
+                )
             }
         }
+        val selectedTransform = selected?.let { layout[it] ?: SlotTransform() }
         EditorBar(
-            selectedScale = selected?.let { layout[it]?.scale ?: 1f },
+            selectedScale = selectedTransform?.scale,
+            selectedHidden = selectedTransform?.hidden,
             onStep = { step -> selected?.let { OverlayLayouts.stepScale(it, step) } },
+            onToggleHidden = { selected?.let(OverlayLayouts::toggleHidden) },
             narrow = maxWidth < 600.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -107,11 +117,19 @@ internal fun OverlayLayoutEditor(target: LayoutTarget) {
 }
 
 @Composable
-private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float, area: () -> Rect) {
+private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float, hidden: Boolean, area: () -> Rect) {
     val colors = Amphora.colors
     val density = LocalDensity.current
-    val stroke = if (selected) colors.accent else Color.White.copy(alpha = 0.62f)
-    val fill = if (selected) colors.accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f)
+    val stroke = when {
+        selected -> colors.accent
+        hidden -> Color.White.copy(alpha = 0.36f)
+        else -> Color.White.copy(alpha = 0.62f)
+    }
+    val fill = when {
+        selected -> colors.accent.copy(alpha = 0.14f)
+        hidden -> Color.Black.copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.04f)
+    }
     // The gesture outlives recompositions; it reads the box as currently drawn.
     val currentRect by rememberUpdatedState(rect)
     Box(
@@ -149,8 +167,13 @@ private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float, 
             },
     ) {
         if (selected) {
+            val badgeText = if (hidden) {
+                "${(scale * 100).roundToInt()}% · ${stringResource(R.string.amphora_layout_hidden_badge)}"
+            } else {
+                "${(scale * 100).roundToInt()}%"
+            }
             Text(
-                "${(scale * 100).roundToInt()}%",
+                badgeText,
                 style = Amphora.type.monoSmall,
                 color = colors.canvas,
                 modifier = Modifier
@@ -159,24 +182,41 @@ private fun SlotHandle(id: String, rect: Rect, selected: Boolean, scale: Float, 
                     .background(colors.accent, RoundedCornerShape(6.dp))
                     .padding(horizontal = 6.dp, vertical = 1.dp),
             )
+        } else if (hidden) {
+            Text(
+                stringResource(R.string.amphora_layout_hidden_badge),
+                style = Amphora.type.monoSmall,
+                color = colors.textMuted,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(colors.surfaceRaised.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
         }
     }
 }
 
 /**
- * Title, size steps, reset, cancel and save. It swallows taps on its own background so a miss
- * between its buttons never deselects the control being tuned; narrow portrait windows stack the
- * title over wrapping buttons so Cancel and Save always fit.
+ * Title, size steps, hide/show toggle, reset, cancel and save. It swallows taps on its own
+ * background so a miss between its buttons never deselects the control being tuned; narrow
+ * portrait windows stack the title over wrapping buttons so Cancel and Save always fit.
  */
 @Composable
-private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, narrow: Boolean, modifier: Modifier = Modifier) {
+private fun EditorBar(
+    selectedScale: Float?,
+    selectedHidden: Boolean?,
+    onStep: (Float) -> Unit,
+    onToggleHidden: () -> Unit,
+    narrow: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.large
     val barModifier =
         modifier
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(top = 12.dp, start = 12.dp, end = 12.dp)
-            .widthIn(max = 760.dp)
+            .widthIn(max = 840.dp)
             .background(colors.surfaceRaised.copy(alpha = 0.94f), shape)
             .border(1.dp, colors.hairlineStrong, shape)
             .pointerInput(Unit) { detectTapGestures {} }
@@ -210,6 +250,19 @@ private fun EditorBar(selectedScale: Float?, onStep: (Float) -> Unit, narrow: Bo
                 )
                 AmphoraButton("+", onClick = { onStep(STEP) }, size = ButtonSize.Compact)
             }
+            AmphoraButton(
+                stringResource(
+                    if (selectedHidden ==
+                        true
+                    ) {
+                        R.string.amphora_layout_show
+                    } else {
+                        R.string.amphora_layout_hide
+                    },
+                ),
+                onClick = onToggleHidden,
+                size = ButtonSize.Compact,
+            )
         }
         AmphoraButton(
             stringResource(R.string.amphora_layout_reset),

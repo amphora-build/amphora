@@ -470,6 +470,17 @@ class SessionPlannerTest {
     }
 
     @Test
+    fun `LaunchTarget Tool scoped to a game uses its prefix and folder without crediting play time`() = runTest {
+        val g = game(prefixId = "pfx-custom")
+        val plan = planner().plan(LaunchTarget.Tool(BuiltinTool.Regedit, g), runtime, NOW)
+        assertEquals(paths.prefix("pfx-custom").path, plan.spec.prefixDir)
+        assertEquals(g.directory.path, plan.spec.workingDir)
+        assertEquals(null, plan.spec.gameId)
+        assertTrue(plan.spec.auxiliary)
+        assertTrue(plan.spec.title.contains(g.title))
+    }
+
+    @Test
     fun `emits TZ, WINE_ANDROID_DISPLAY_HZ honoring frame cap, and native d3dcompiler_47 override`() = runTest {
         val recipe = recipe(Component.Wine)
         val repo = SettingsRepository(store, recipe)

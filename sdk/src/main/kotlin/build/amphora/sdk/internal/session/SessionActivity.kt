@@ -2,6 +2,8 @@ package build.amphora.sdk.internal.session
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -20,22 +22,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
@@ -57,6 +68,7 @@ import build.amphora.ui.components.AmphoraHaptics
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.AmphoraTheme
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,9 +86,12 @@ internal class SessionActivity : ComponentActivity() {
     private lateinit var perfHudHost: LockableHudLayout
     private lateinit var perfHudView: ComposeView
     private lateinit var gamepadLayer: ComposeView
-    private lateinit var kbmLeftDock: ComposeView
-    private lateinit var kbmRightDock: ComposeView
+    private lateinit var kbmWasdDock: ComposeView
+    private lateinit var kbmModsDock: ComposeView
+    private lateinit var kbmCameraDock: ComposeView
+    private lateinit var kbmQuickDock: ComposeView
     private lateinit var layoutEditor: ComposeView
+    private lateinit var menuHandleHost: DraggableHandleLayout
     private lateinit var menuHandle: ComposeView
     private lateinit var overlayHost: OverlayHostLayout
     private lateinit var overlay: ComposeView
@@ -131,7 +146,7 @@ internal class SessionActivity : ComponentActivity() {
 
         surface = SurfaceHost(this)
         uxPrefs = SessionUxPrefs.of(this)
-        OverlayLayouts.attach(uxPrefs)
+        OverlayLayouts.attach(uxPrefs, SessionHost.ui.value?.gameId ?: spec?.gameId)
         hudXFraction = uxPrefs.hudXFraction
         hudYFraction = uxPrefs.hudYFraction
         // Layer 1: Non-interactive full-screen hints and trackpad virtual cursor.
@@ -209,11 +224,30 @@ internal class SessionActivity : ComponentActivity() {
                 }
             }
 
-        // Layer 2b: Self-sized edge-docked Virtual KBM controls (left WASD + 3-state Shift/Ctrl,
-        // right quick keys + Camera Orbit pad + Radial Menu trigger). Separate WRAP_CONTENT edge
-        // views let Android FrameLayout splitMotionEvents route center-screen fingers straight to
-        // the underlying Wine surface simultaneously while holding left/right edge controls.
-        kbmLeftDock =
+        // Layer 2b: Four independent WRAP_CONTENT Virtual KBM docks (WASD stick, modifiers strip,
+        // camera trackball, quick-keys + radial wheel). Separate WRAP_CONTENT views let Android
+        // FrameLayout splitMotionEvents route center-screen touches straight to the Wine surface
+        // simultaneously while holding any dock, and let each module move, scale, or hide solo.
+        kbmWasdDock =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                isVisible = false
+                setContent {
+                    val ui by SessionHost.ui.collectAsStateWithLifecycle()
+                    val currentUi = ui
+                    if (currentUi?.kbmOverlayVisible == true) {
+                        AmphoraTheme {
+                            VirtualKbmWasdDock(
+                                presetId = currentUi.kbmPresetId,
+                                scaleFactor = currentUi.gamepadScale.factor,
+                                surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
+                                actions = SessionHost.kbmOverlayActions,
+                            )
+                        }
+                    }
+                }
+            }
+        kbmModsDock =
             ComposeView(this).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
                 isVisible = false
@@ -223,8 +257,8 @@ internal class SessionActivity : ComponentActivity() {
                     val currentUi = ui
                     if (currentUi?.kbmOverlayVisible == true) {
                         AmphoraTheme {
-                            VirtualKbmLeftDock(
-                                preset = KbmPresets.resolveOrDefault(currentUi.kbmPresetId),
+                            VirtualKbmModsDock(
+                                preset = currentUi.effectiveKbmPreset(),
                                 scaleFactor = currentUi.gamepadScale.factor,
                                 surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
                                 modifierLatches = latches,
@@ -234,7 +268,7 @@ internal class SessionActivity : ComponentActivity() {
                     }
                 }
             }
-        kbmRightDock =
+        kbmCameraDock =
             ComposeView(this).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
                 isVisible = false
@@ -243,8 +277,27 @@ internal class SessionActivity : ComponentActivity() {
                     val currentUi = ui
                     if (currentUi?.kbmOverlayVisible == true) {
                         AmphoraTheme {
-                            VirtualKbmRightDock(
-                                preset = KbmPresets.resolveOrDefault(currentUi.kbmPresetId),
+                            VirtualKbmCameraDock(
+                                preset = currentUi.effectiveKbmPreset(),
+                                scaleFactor = currentUi.gamepadScale.factor,
+                                surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
+                                actions = SessionHost.kbmOverlayActions,
+                            )
+                        }
+                    }
+                }
+            }
+        kbmQuickDock =
+            ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                isVisible = false
+                setContent {
+                    val ui by SessionHost.ui.collectAsStateWithLifecycle()
+                    val currentUi = ui
+                    if (currentUi?.kbmOverlayVisible == true) {
+                        AmphoraTheme {
+                            VirtualKbmQuickDock(
+                                preset = currentUi.effectiveKbmPreset(),
                                 scaleFactor = currentUi.gamepadScale.factor,
                                 surfaceAlpha = currentUi.gamepadOpacity.surfaceAlpha,
                                 actions = SessionHost.kbmOverlayActions,
@@ -264,49 +317,83 @@ internal class SessionActivity : ComponentActivity() {
                     editing?.let { target -> AmphoraTheme { OverlayLayoutEditor(target) } }
                 }
             }
-        attachKbmDockLayout(kbmLeftDock, KBM_LEFT_SLOT, pivotRight = false)
-        attachKbmDockLayout(kbmRightDock, KBM_RIGHT_SLOT, pivotRight = true)
+        attachKbmDockLayout(kbmWasdDock, KBM_WASD_SLOT, pivotRight = false)
+        attachKbmDockLayout(kbmModsDock, KBM_MODS_SLOT, pivotRight = false)
+        attachKbmDockLayout(kbmCameraDock, KBM_CAMERA_SLOT, pivotRight = true)
+        attachKbmDockLayout(kbmQuickDock, KBM_QUICK_SLOT, pivotRight = true)
 
-        // Layer 2.5: Draggable, auto-dimming top-edge pull handle (independent small touch view
-        // so Layer 1 stays 100% touch-passthrough while giving touch users a clear, thumb-safe trigger).
+        // Layer 2.5: Draggable, auto-dimming top-edge quick pill. When a virtual overlay is active
+        // it offers 1-tap Menu, direct Live Reposition, and temporary Peek-Hide; otherwise it stays
+        // a slim drag/menu handle. Wrapped in DraggableHandleLayout so horizontal drag slides the
+        // pill along the top edge while taps route cleanly to each Compose button.
         menuHandleFraction = uxPrefs.menuHandleFraction
         menuHandle =
             ComposeView(this).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-                isVisible = false
-                contentDescription = getString(R.string.amphora_menu_handle_desc)
-                isClickable = true
-                setOnClickListener { SessionHost.toggleMenu() }
                 setContent {
+                    val ui by SessionHost.ui.collectAsStateWithLifecycle()
                     AmphoraTheme {
-                        val colors = Amphora.colors
-                        Box(
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.displayCutout)
-                                .size(width = 80.dp, height = 40.dp)
-                                .padding(top = 14.dp),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(width = 50.dp, height = 10.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.canvas.copy(alpha = 0.42f))
-                                    .border(0.5.dp, colors.hairlineStrong.copy(alpha = 0.55f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(width = 34.dp, height = 3.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.text.copy(alpha = 0.62f)),
-                                )
-                            }
-                        }
+                        TopQuickPill(
+                            hasOverlay = ui != null && ui?.overlayMode != VirtualOverlayMode.Off,
+                            peekHidden = ui?.overlayPeekHidden == true,
+                            onMenu = {
+                                AmphoraHaptics.tick(menuHandleHost)
+                                SessionHost.toggleMenu()
+                            },
+                            onEditLayout = {
+                                AmphoraHaptics.tick(menuHandleHost)
+                                actions.editOverlayLayout()
+                            },
+                            onTogglePeek = {
+                                AmphoraHaptics.tick(menuHandleHost)
+                                SessionHost.toggleOverlayPeek()
+                                wakeMenuHandleAndScheduleDim()
+                            },
+                        )
                     }
                 }
             }
-        attachMenuHandleGestures()
+        menuHandleHost =
+            DraggableHandleLayout(
+                context = this,
+                onWake = {
+                    menuHandleDimJob?.cancel()
+                    menuHandleHost.animate().cancel()
+                    menuHandleHost.animate().alpha(1f).setStartDelay(0L).setDuration(HANDLE_WAKE_MS).start()
+                },
+                onDragStart = {
+                    AmphoraHaptics.tick(menuHandleHost)
+                    menuHandleHost.animate()
+                        .scaleX(HANDLE_DRAG_SCALE)
+                        .scaleY(HANDLE_DRAG_SCALE)
+                        .setDuration(90L)
+                        .start()
+                },
+                onDrag = { rawTx ->
+                    val maxOffset = maxMenuHandleOffset()
+                    menuHandleHost.translationX = rawTx.coerceIn(-maxOffset, maxOffset)
+                },
+                onDragEnd = { dragged ->
+                    menuHandleHost.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    if (dragged) {
+                        val maxOffset = maxMenuHandleOffset()
+                        menuHandleFraction =
+                            if (maxOffset > 0f) {
+                                (menuHandleHost.translationX / (2f * maxOffset) + 0.5f).coerceIn(0f, 1f)
+                            } else {
+                                0.5f
+                            }
+                        uxPrefs.menuHandleFraction = menuHandleFraction
+                    }
+                    scheduleMenuHandleDim()
+                },
+            ).apply {
+                isVisible = false
+                addView(menuHandle, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+                    if ((right - left) != (oldRight - oldLeft)) applyMenuHandlePosition()
+                }
+            }
 
         // Layer 3: Modal overlay (BootScreen, SessionMenu, EndingScreen).
         overlay =
@@ -348,22 +435,31 @@ internal class SessionActivity : ComponentActivity() {
         )
         root.addView(gamepadLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(
-            kbmLeftDock,
+            kbmWasdDock,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START),
         )
         root.addView(
-            kbmRightDock,
+            kbmModsDock,
+            FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START),
+        )
+        root.addView(
+            kbmCameraDock,
+            FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
+        )
+        root.addView(
+            kbmQuickDock,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
         )
         root.addView(layoutEditor, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(
-            menuHandle,
+            menuHandleHost,
             FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL),
         )
         root.addView(overlayHost, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyMenuHandlePosition()
             applyPerfHudPosition(animate = false)
+            updateKbmDockMargins()
         }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
@@ -373,6 +469,7 @@ internal class SessionActivity : ComponentActivity() {
             safeInsetRight = safe.right
             safeInsetBottom = safe.bottom
             applyPerfHudPosition(animate = false)
+            updateKbmDockMargins()
             val visible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
             if (imeVisible && !visible) keyboardClosed()
             imeVisible = visible
@@ -405,8 +502,7 @@ internal class SessionActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             OverlayLayouts.layout(LayoutTarget.Kbm).collect { layout ->
-                applyKbmDockLayout(kbmLeftDock, layout[KBM_LEFT_SLOT])
-                applyKbmDockLayout(kbmRightDock, layout[KBM_RIGHT_SLOT])
+                syncKbmDocks(SessionHost.ui.value, layout)
             }
         }
         lifecycleScope.launch {
@@ -426,6 +522,17 @@ internal class SessionActivity : ComponentActivity() {
     private val actions =
         object : OverlayActions {
             override fun resume() = SessionHost.closeMenu()
+
+            override fun minimize() {
+                SessionHost.closeMenu()
+                if (isTaskRoot) {
+                    packageManager.getLaunchIntentForPackage(packageName)?.let { home ->
+                        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        runCatching { startActivity(home) }
+                    }
+                }
+                finish()
+            }
 
             override fun keyboard() {
                 SessionHost.closeMenu()
@@ -469,6 +576,25 @@ internal class SessionActivity : ComponentActivity() {
 
             override fun setKbmPreset(presetId: String) = SessionHost.setKbmPreset(presetId)
 
+            override fun setKbmBinding(slotId: String, keySpec: String?) = SessionHost.setKbmBinding(slotId, keySpec)
+
+            override fun resetKbmBindings() = SessionHost.resetKbmBindings()
+
+            override fun exportControlProfile(): Boolean {
+                val encoded = SessionHost.exportControlProfile() ?: return false
+                val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
+                clipboard.setPrimaryClip(ClipData.newPlainText("Amphora Control Profile", encoded))
+                return true
+            }
+
+            override fun importControlProfile(): Boolean {
+                val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
+                val clip = clipboard.primaryClip ?: return false
+                if (clip.itemCount <= 0) return false
+                val raw = clip.getItemAt(0)?.coerceToText(this@SessionActivity)?.toString() ?: return false
+                return SessionHost.importControlProfile(raw)
+            }
+
             override fun setGamepadKbmActive(enabled: Boolean) = SessionHost.setGamepadKbmActive(enabled)
 
             override fun setGamepadScale(scale: GamepadScale) = SessionHost.setGamepadScale(scale)
@@ -482,7 +608,8 @@ internal class SessionActivity : ComponentActivity() {
                     VirtualOverlayMode.Kbm -> LayoutTarget.Kbm
                     VirtualOverlayMode.Off -> return
                 }
-                SessionHost.closeMenu()
+                if (ui.overlayPeekHidden) SessionHost.setOverlayPeekHidden(false)
+                if (ui.menuOpen) SessionHost.closeMenu()
                 OverlayLayouts.begin(target)
             }
 
@@ -669,27 +796,22 @@ internal class SessionActivity : ComponentActivity() {
             gamepadLayer.isVisible = padVisible
             if (hudVisible) perfHudHost.post { applyPerfHudPosition(animate = true) }
         }
-        val kbmVisible = ui?.kbmOverlayVisible == true && activeFloodColor == null
-        if (kbmLeftDock.isVisible != kbmVisible) {
-            kbmLeftDock.isVisible = kbmVisible
-        }
-        if (kbmRightDock.isVisible != kbmVisible) {
-            kbmRightDock.isVisible = kbmVisible
-        }
+        updateKbmDockMargins(ui?.gamepadScale?.factor ?: 1f)
+        syncKbmDocks(ui, OverlayLayouts.layout(LayoutTarget.Kbm).value)
         val handleVisible = ui?.stage == Stage.Running && !visible && ui.menuHandleVisible && editing == null
-        if (menuHandle.isVisible != handleVisible) {
+        if (menuHandleHost.isVisible != handleVisible) {
             if (handleVisible) {
                 menuHandleDimJob?.cancel()
-                menuHandle.animate().cancel()
-                menuHandle.alpha = 0f
-                menuHandle.scaleX = 1f
-                menuHandle.scaleY = 1f
-                menuHandle.isVisible = true
-                menuHandle.post { applyMenuHandlePosition() }
+                menuHandleHost.animate().cancel()
+                menuHandleHost.alpha = 0f
+                menuHandleHost.scaleX = 1f
+                menuHandleHost.scaleY = 1f
+                menuHandleHost.isVisible = true
+                menuHandleHost.post { applyMenuHandlePosition() }
                 val startDelay = if (leavingBoot) HANDLE_AFTER_REVEAL_MS else 0L
                 // After the boot reveal, the handle waits until the game has the screen to itself,
                 // then automatically dims so it stays out of the way during gameplay.
-                menuHandle.animate()
+                menuHandleHost.animate()
                     .alpha(1f)
                     .setStartDelay(startDelay)
                     .setDuration(HANDLE_FADE_MS)
@@ -698,8 +820,8 @@ internal class SessionActivity : ComponentActivity() {
             } else {
                 menuHandleDimJob?.cancel()
                 menuHandleDimJob = null
-                menuHandle.animate().cancel()
-                menuHandle.isVisible = false
+                menuHandleHost.animate().cancel()
+                menuHandleHost.isVisible = false
             }
         }
         syncPointerCapture()
@@ -712,6 +834,7 @@ internal class SessionActivity : ComponentActivity() {
      */
     private fun attachKbmDockLayout(dock: ComposeView, slot: String, pivotRight: Boolean) {
         dock.addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+            if (right <= left || bottom <= top) return@addOnLayoutChangeListener
             view.pivotX = if (pivotRight) (right - left).toFloat() else 0f
             view.pivotY = (bottom - top).toFloat()
             OverlayLayouts.reportBounds(
@@ -723,6 +846,60 @@ internal class SessionActivity : ComponentActivity() {
                 ),
             )
         }
+    }
+
+    private fun syncKbmDocks(ui: SessionUi?, layout: Map<String, SlotTransform>) {
+        if (!::kbmWasdDock.isInitialized) return
+        val kbmVisible = ui?.kbmOverlayVisible == true && activeFloodColor == null
+        val editingKbm = OverlayLayouts.editing.value == LayoutTarget.Kbm
+        val docks = listOf(
+            kbmWasdDock to KBM_WASD_SLOT,
+            kbmModsDock to KBM_MODS_SLOT,
+            kbmCameraDock to KBM_CAMERA_SLOT,
+            kbmQuickDock to KBM_QUICK_SLOT,
+        )
+        for ((dock, slot) in docks) {
+            val transform = layout[slot]
+            val hidden = transform?.hidden == true
+            val show = kbmVisible && (editingKbm || !hidden)
+            if (dock.isVisible != show) dock.isVisible = show
+            dock.alpha = if (editingKbm && hidden) OverlayLayouts.HIDDEN_PREVIEW_ALPHA else 1f
+            applyKbmDockLayout(dock, transform)
+        }
+    }
+
+    private fun updateKbmDockMargins(scaleFactor: Float = SessionHost.ui.value?.gamepadScale?.factor ?: 1f) {
+        if (!::rootView.isInitialized || !::kbmWasdDock.isInitialized || rootView.height <= 0) return
+        val density = resources.displayMetrics.density
+        val safeHeightDp = (rootView.height - safeInsetTop - safeInsetBottom) / density
+        val unitDp = gamepadUnitDp(safeHeightDp, scaleFactor)
+        val edgePadPx = (KBM_DOCK_EDGE_PAD_DP * density).roundToInt()
+        val bottomPadPx = (KBM_DOCK_BOTTOM_PAD_DP * density).roundToInt()
+        val stackGapPx = (KBM_DOCK_STACK_GAP_U * unitDp * density).roundToInt()
+        val wasdPx = (KBM_WASD_SIZE_U * unitDp * density).roundToInt()
+        val cameraPx = (KBM_CAMERA_SIZE_U * unitDp * density).roundToInt()
+
+        setDockMargins(kbmWasdDock, left = safeInsetLeft + edgePadPx, bottom = safeInsetBottom + bottomPadPx)
+        setDockMargins(
+            kbmModsDock,
+            left = safeInsetLeft + edgePadPx,
+            bottom = safeInsetBottom + bottomPadPx + wasdPx + stackGapPx,
+        )
+        setDockMargins(kbmCameraDock, right = safeInsetRight + edgePadPx, bottom = safeInsetBottom + bottomPadPx)
+        setDockMargins(
+            kbmQuickDock,
+            right = safeInsetRight + edgePadPx,
+            bottom = safeInsetBottom + bottomPadPx + cameraPx + stackGapPx,
+        )
+    }
+
+    private fun setDockMargins(dock: ComposeView, left: Int = 0, right: Int = 0, bottom: Int = 0) {
+        val lp = dock.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.leftMargin == left && lp.rightMargin == right && lp.bottomMargin == bottom) return
+        lp.leftMargin = left
+        lp.rightMargin = right
+        lp.bottomMargin = bottom
+        dock.layoutParams = lp
     }
 
     private fun applyKbmDockLayout(dock: ComposeView, transform: SlotTransform?) {
@@ -875,79 +1052,26 @@ internal class SessionActivity : ComponentActivity() {
         else -> HudCorner.BottomRight
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachMenuHandleGestures() {
-        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-        var downRawX = 0f
-        var downRawY = 0f
-        var startTranslationX = 0f
-        var dragging = false
-        menuHandle.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    startTranslationX = view.translationX
-                    dragging = false
-                    menuHandleDimJob?.cancel()
-                    view.animate().cancel()
-                    view.animate().alpha(1f).setStartDelay(0L).setDuration(HANDLE_WAKE_MS).start()
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    if (!dragging && hypot(dx, dy) >= touchSlop) {
-                        dragging = true
-                        AmphoraHaptics.tick(view)
-                        view.animate().scaleX(HANDLE_DRAG_SCALE).scaleY(HANDLE_DRAG_SCALE).setDuration(90L).start()
-                    }
-                    if (dragging) {
-                        val maxOffset = maxMenuHandleOffset()
-                        view.translationX = (startTranslationX + dx).coerceIn(-maxOffset, maxOffset)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
-                    if (dragging) {
-                        val maxOffset = maxMenuHandleOffset()
-                        menuHandleFraction =
-                            if (maxOffset > 0f) {
-                                (view.translationX / (2f * maxOffset) + 0.5f).coerceIn(0f, 1f)
-                            } else {
-                                0.5f
-                            }
-                        uxPrefs.menuHandleFraction = menuHandleFraction
-                        scheduleMenuHandleDim()
-                    } else {
-                        AmphoraHaptics.tick(view)
-                        view.performClick()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
-                    scheduleMenuHandleDim()
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
     private fun maxMenuHandleOffset(): Float {
-        if (!::rootView.isInitialized || !::menuHandle.isInitialized) return 0f
+        if (!::rootView.isInitialized || !::menuHandleHost.isInitialized) return 0f
         val rootWidth = rootView.width
-        val handleWidth = menuHandle.width.takeIf { it > 0 } ?: (80f * resources.displayMetrics.density).toInt()
+        val handleWidth = menuHandleHost.width.takeIf { it > 0 } ?: (80f * resources.displayMetrics.density).toInt()
         val edgeMarginPx = HANDLE_EDGE_MARGIN_DP * resources.displayMetrics.density
         return ((rootWidth - handleWidth) / 2f - edgeMarginPx).coerceAtLeast(0f)
     }
 
     private fun applyMenuHandlePosition() {
-        if (!::menuHandle.isInitialized) return
+        if (!::menuHandleHost.isInitialized) return
         val maxOffset = maxMenuHandleOffset()
-        menuHandle.translationX = (menuHandleFraction - 0.5f) * 2f * maxOffset
+        menuHandleHost.translationX = (menuHandleFraction - 0.5f) * 2f * maxOffset
+    }
+
+    private fun wakeMenuHandleAndScheduleDim() {
+        if (!::menuHandleHost.isInitialized || !menuHandleHost.isVisible) return
+        menuHandleDimJob?.cancel()
+        menuHandleHost.animate().cancel()
+        menuHandleHost.animate().alpha(1f).setStartDelay(0L).setDuration(HANDLE_WAKE_MS).start()
+        scheduleMenuHandleDim()
     }
 
     private fun scheduleMenuHandleDim(delayMs: Long = HANDLE_IDLE_DIM_DELAY_MS) {
@@ -955,9 +1079,11 @@ internal class SessionActivity : ComponentActivity() {
         menuHandleDimJob =
             lifecycleScope.launch {
                 delay(delayMs)
-                if (::menuHandle.isInitialized && menuHandle.isVisible) {
-                    menuHandle.animate()
-                        .alpha(HANDLE_DIM_ALPHA)
+                if (::menuHandleHost.isInitialized && menuHandleHost.isVisible) {
+                    val targetAlpha =
+                        if (SessionHost.ui.value?.overlayPeekHidden == true) HANDLE_PEEK_DIM_ALPHA else HANDLE_DIM_ALPHA
+                    menuHandleHost.animate()
+                        .alpha(targetAlpha)
                         .setStartDelay(0L)
                         .setDuration(HANDLE_DIM_FADE_MS)
                         .start()
@@ -1015,6 +1141,7 @@ internal class SessionActivity : ComponentActivity() {
         private const val HANDLE_IDLE_DIM_DELAY_MS = 2_500L
         private const val HANDLE_DIM_FADE_MS = 600L
         private const val HANDLE_DIM_ALPHA = 0.22f
+        private const val HANDLE_PEEK_DIM_ALPHA = 0.62f
         private const val HANDLE_DRAG_SCALE = 1.08f
         private const val HANDLE_EDGE_MARGIN_DP = 32f
         private const val HUD_EDGE_MARGIN_DP = 12f
@@ -1102,5 +1229,185 @@ private class OverlayHostLayout(context: Context) : FrameLayout(context) {
         if (interceptTouches) super.onInterceptTouchEvent(ev) else false
 }
 
-private const val KBM_LEFT_SLOT = "kbm.left"
-private const val KBM_RIGHT_SLOT = "kbm.right"
+private const val KBM_WASD_SLOT = "kbm.wasd"
+private const val KBM_MODS_SLOT = "kbm.mods"
+private const val KBM_CAMERA_SLOT = "kbm.camera"
+private const val KBM_QUICK_SLOT = "kbm.quick"
+
+/**
+ * Top-edge floating pill: slim menu handle when no virtual overlay is active, or a 3-action
+ * capsule (`Menu` · `Live Reposition` · `Temporary Peek-Hide`) while virtual gamepad or KBM is on.
+ */
+@Composable
+private fun TopQuickPill(
+    hasOverlay: Boolean,
+    peekHidden: Boolean,
+    onMenu: () -> Unit,
+    onEditLayout: () -> Unit,
+    onTogglePeek: () -> Unit,
+) {
+    val colors = Amphora.colors
+    if (!hasOverlay) {
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .size(width = 80.dp, height = 40.dp)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClickLabel = stringResource(R.string.amphora_menu_handle_desc),
+                    onClick = onMenu,
+                )
+                .padding(top = 14.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 50.dp, height = 10.dp)
+                    .clip(CircleShape)
+                    .background(colors.canvas.copy(alpha = 0.42f))
+                    .border(0.5.dp, colors.hairlineStrong.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 34.dp, height = 3.dp)
+                        .clip(CircleShape)
+                        .background(colors.text.copy(alpha = 0.62f)),
+                )
+            }
+        }
+        return
+    }
+
+    Box(
+        Modifier
+            .windowInsetsPadding(WindowInsets.displayCutout)
+            .padding(top = 8.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(30.dp)
+                .clip(CircleShape)
+                .background(colors.canvas.copy(alpha = 0.54f))
+                .border(
+                    0.5.dp,
+                    if (peekHidden) colors.accent.copy(alpha = 0.72f) else colors.hairlineStrong.copy(alpha = 0.60f),
+                    CircleShape,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TopPillIcon(
+                icon = OverlayIcons.Menu,
+                contentDescription = stringResource(R.string.amphora_menu_handle_desc),
+                tint = colors.text.copy(alpha = 0.86f),
+                onClick = onMenu,
+            )
+            Box(Modifier.size(width = 1.dp, height = 13.dp).background(colors.hairlineStrong.copy(alpha = 0.45f)))
+            TopPillIcon(
+                icon = OverlayIcons.OpenWith,
+                contentDescription = stringResource(R.string.amphora_handle_layout_desc),
+                tint = colors.text.copy(alpha = 0.86f),
+                onClick = onEditLayout,
+            )
+            Box(Modifier.size(width = 1.dp, height = 13.dp).background(colors.hairlineStrong.copy(alpha = 0.45f)))
+            TopPillIcon(
+                icon = if (peekHidden) OverlayIcons.VisibilityOff else OverlayIcons.Visibility,
+                contentDescription = stringResource(
+                    if (peekHidden) R.string.amphora_handle_peek_show_desc else R.string.amphora_handle_peek_hide_desc,
+                ),
+                tint = if (peekHidden) colors.accent else colors.text.copy(alpha = 0.86f),
+                onClick = onTogglePeek,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopPillIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(width = 38.dp, height = 30.dp)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+/**
+ * Container for the top quick pill that lets taps pass cleanly to its Compose buttons while
+ * intercepting horizontal drags past `touchSlop` so the pill slides freely along the top edge.
+ */
+@SuppressLint("ViewConstructor")
+private class DraggableHandleLayout(
+    context: Context,
+    private val onWake: () -> Unit,
+    private val onDragStart: () -> Unit,
+    private val onDrag: (Float) -> Unit,
+    private val onDragEnd: (dragged: Boolean) -> Unit,
+) : FrameLayout(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startTx = 0f
+    private var dragging = false
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                startTx = translationX
+                dragging = false
+                onWake()
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
+                if (!dragging && hypot(dx, dy) >= touchSlop) {
+                    dragging = true
+                    onDragStart()
+                    return true
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!dragging) onDragEnd(false)
+                return false
+            }
+            else -> return false
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) onDrag(startTx + (ev.rawX - downRawX))
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val wasDragging = dragging
+                dragging = false
+                onDragEnd(wasDragging)
+                return true
+            }
+            else -> return super.onTouchEvent(ev)
+        }
+    }
+}

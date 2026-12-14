@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:20d05519ce78b198b2c57c9d8406879c172e515176eadc6e4322168876f8ec92
+sha256:5c566cdefa0c95c27465a278872c85b18001737695994de758e31bdee2ad1522
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -1681,14 +1681,17 @@ public final class build.amphora.sdk.session.LaunchTarget$Play implements build.
 }
 public final class build.amphora.sdk.session.LaunchTarget$Tool implements build.amphora.sdk.session.LaunchTarget {
   public boolean equals(java.lang.Object);
-  public build.amphora.sdk.session.LaunchTarget$Tool(build.amphora.sdk.library.BuiltinTool);
+  public build.amphora.sdk.session.LaunchTarget$Tool(build.amphora.sdk.library.BuiltinTool, build.amphora.sdk.library.Game);
+  public build.amphora.sdk.session.LaunchTarget$Tool(build.amphora.sdk.library.BuiltinTool, build.amphora.sdk.library.Game, int, kotlin.jvm.internal.DefaultConstructorMarker);
   public final build.amphora.sdk.library.BuiltinTool component1();
   public final build.amphora.sdk.library.BuiltinTool getTool();
-  public final build.amphora.sdk.session.LaunchTarget$Tool copy(build.amphora.sdk.library.BuiltinTool);
+  public final build.amphora.sdk.library.Game component2();
+  public final build.amphora.sdk.library.Game getGame();
+  public final build.amphora.sdk.session.LaunchTarget$Tool copy(build.amphora.sdk.library.BuiltinTool, build.amphora.sdk.library.Game);
   public int hashCode();
   public java.lang.String getTitle();
   public java.lang.String toString();
-  public static build.amphora.sdk.session.LaunchTarget$Tool copy$default(build.amphora.sdk.session.LaunchTarget$Tool, build.amphora.sdk.library.BuiltinTool, int, java.lang.Object);
+  public static build.amphora.sdk.session.LaunchTarget$Tool copy$default(build.amphora.sdk.session.LaunchTarget$Tool, build.amphora.sdk.library.BuiltinTool, build.amphora.sdk.library.Game, int, java.lang.Object);
 }
 public final class build.amphora.sdk.session.LiveSession {
   public boolean equals(java.lang.Object);
