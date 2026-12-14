@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create or update (e.g. ci-test-assets-v2)"
+        description: "Release tag to create or update (e.g. ci-test-assets-v4)"
         type: string
         required: true
-        default: "ci-test-assets-v2"
+        default: "ci-test-assets-v4"
 
 permissions:
   contents: write
@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           STAGE="$RUNNER_TEMP/stage"
           OUT="$RUNNER_TEMP/out"
-          mkdir -p "$STAGE"/{x86,vk,media,audio,cow,font,bench/sync} "$OUT"
+          mkdir -p "$STAGE"/{x86,vk,media,audio,cow,font,tls,dns,input,crash,keyedmutex,winetests,bench/sync} "$OUT"
 
           # Isolate Vulkan headers so system Linux stdint.h never shadows mingw headers.
           VK_INC="$RUNNER_TEMP/vkinc"
@@ -88,6 +88,27 @@ jobs:
           x86_64-w64-mingw32-clang -O2 -Wall         -o "$STAGE/bench/sync/fsyncstress64.exe" tools/synctest/fsyncstress.c
           x86_64-w64-mingw32-clang -O2 -Wall         -o "$STAGE/bench/sync/p0test64.exe"      tools/synctest/p0test.c
 
+          # TLS, DNS, input, ARM64EC SEH crash, and DX11 dual-device KeyedMutex probes
+          x86_64-w64-mingw32-clang -O2 -Wall -o "$STAGE/tls/tlstest64.exe"   tools/tlstest/tlstest.c -lbcrypt -lwinhttp
+          i686-w64-mingw32-clang   -O2 -Wall -o "$STAGE/tls/tlstest32.exe"   tools/tlstest/tlstest.c -lbcrypt -lwinhttp
+          x86_64-w64-mingw32-clang -O2 -Wall -o "$STAGE/dns/dnstest64.exe"   tools/dnstest/dnstest.c -lws2_32 -liphlpapi -ldnsapi
+          i686-w64-mingw32-clang   -O2 -Wall -o "$STAGE/dns/dnstest32.exe"   tools/dnstest/dnstest.c -lws2_32 -liphlpapi -ldnsapi
+          x86_64-w64-mingw32-clang -O2 -Wall -o "$STAGE/input/inputtest64.exe" tools/inputtest/inputtest.c -luser32 -ldinput8 -ldxguid -lxinput -lole32
+          i686-w64-mingw32-clang   -O2 -Wall -o "$STAGE/input/inputtest32.exe" tools/inputtest/inputtest.c -luser32 -ldinput8 -ldxguid -lxinput -lole32
+          x86_64-w64-mingw32-clang -O2 -Wall -Werror -o "$STAGE/crash/crash64.exe" tools/crashtest/crashtest.c -ld3d11 -ldxgi
+          i686-w64-mingw32-clang   -O2 -Wall -Werror -o "$STAGE/crash/crash32.exe" tools/crashtest/crashtest.c -ld3d11 -ldxgi
+          x86_64-w64-mingw32-clang -O2 -Wall -Werror -o "$STAGE/keyedmutex/keyedmutex64.exe" tools/keyedmutex/keyedmutex.c -ld3d11 -ldxgi -ldxguid -luuid
+
+          # Upstream Wine standalone ntdll unwind test (pinned to recipe.json Wine commit)
+          WINE_COMMIT="$(python3 -c 'import json; print(json.load(open("sdk/src/main/assets/amphora/recipe.json"))["components"]["wine"]["commit"])')"
+          WINE_SRC="$RUNNER_TEMP/proton-wine"
+          git init -q "$WINE_SRC"
+          git -C "$WINE_SRC" remote add origin https://github.com/amphora-build/proton-wine.git
+          git -C "$WINE_SRC" fetch --depth=1 origin "$WINE_COMMIT"
+          git -C "$WINE_SRC" checkout -q FETCH_HEAD
+          WINE_SRC="$WINE_SRC" bash tools/winetests/build.sh
+          cp tools/winetests/out/ntdll_unwind64.exe "$STAGE/winetests/ntdll_unwind64.exe"
+
           TAG="${{ inputs.tag }}"
           TARBALL="${TAG}.tar.gz"
           tar --sort=name --mtime='@1764720000' --owner=0 --group=0 --numeric-owner \
@@ -109,6 +130,8 @@ jobs:
           - \`audio/audiotest{64,32}.exe\`
           - \`cow/cowtest64.exe\`
           - \`font/fonttest64.exe\`
+          - \`tls/tlstest{64,32}.exe\`, \`dns/dnstest{64,32}.exe\`, \`input/inputtest{64,32}.exe\`
+          - \`crash/crash{64,32}.exe\`, \`keyedmutex/keyedmutex64.exe\`, \`winetests/ntdll_unwind64.exe\`
           - \`bench/sync/{fsyncstress64,p0test64}.exe\`"
 
           if gh release view "$TAG" >/dev/null 2>&1; then

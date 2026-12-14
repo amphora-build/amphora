@@ -68,7 +68,7 @@ internal class ShaderUploadJobService : JobService() {
                     reschedule = outcome.retryable
                     request.logFilePath?.let { path ->
                         val file = File(path)
-                        if (file.parentFile?.isDirectory == true) {
+                        if (file.isFile) {
                             runCatching {
                                 SessionLog(file).line(
                                     "shader-cache upload (job): status=${outcome.status} " +

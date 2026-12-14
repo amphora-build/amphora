@@ -10,6 +10,7 @@ local.properties
 *.exe
 .kotlin/
 tools/mediatest/out/
+tools/winetests/out/
 
 # Python bytecode
 __pycache__/

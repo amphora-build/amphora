@@ -428,6 +428,7 @@ one() {
     fsyncstress) program fsyncstress bench/sync/fsyncstress64.exe "" exits ;;
     p0test) program p0test bench/sync/p0test64.exe "" exits ;;
     keyedmutex64) program keyedmutex64 keyedmutex/keyedmutex64.exe "--rounds ${KEYEDMUTEX_ROUNDS:-20}" exits ;;
+    ntdll-unwind64) winetest_one ntdll-unwind64 winetests/ntdll_unwind64.exe unwind ;;
     crash64) crash_test crash64 crash/crash64.exe ;;
     crash32) crash_test crash32 crash/crash32.exe ;;
     crash64-ec) crash_test crash64-ec crash/crash64.exe "--mode ec-av" ;;
@@ -440,7 +441,7 @@ one() {
 
 is_batchable() {
   case "$1" in
-    vk-arm64|vk-x64|vk-x86|audio64|audio32|media64|media32|tls64|tls32|dns64|dns32|fsyncstress|p0test|keyedmutex64) return 0 ;;
+    vk-arm64|vk-x64|vk-x86|audio64|audio32|media64|media32|tls64|tls32|dns64|dns32|fsyncstress|p0test|keyedmutex64|ntdll-unwind64) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -462,8 +463,42 @@ batch_cmd_for() {
     fsyncstress) echo "D:\\Download\\amphora-test\\bench\\sync\\fsyncstress64.exe --log $log" ;;
     p0test) echo "D:\\Download\\amphora-test\\bench\\sync\\p0test64.exe --log $log" ;;
     keyedmutex64) echo "D:\\Download\\amphora-test\\keyedmutex\\keyedmutex64.exe --rounds ${KEYEDMUTEX_ROUNDS:-20} --log $log" ;;
+    ntdll-unwind64) echo "D:\\Download\\amphora-test\\winetests\\ntdll_unwind64.exe unwind > $log 2>&1" ;;
     *) return 1 ;;
   esac
+}
+
+# Run a single upstream Wine test binary inside a dedicated console session.
+winetest_one() {
+  local name="$1" rel_exe="$2" suite="$3"
+  local t0 win_cache log_win log_rel status_file script_file script status_line rc summary
+  t0="$(now)"
+  win_cache='Z:\data\user\0\build.amphora\cache'
+  log_rel="cache/smoke-wt-${name}.log"
+  log_win="${win_cache}\\smoke-wt-${name}.log"
+  status_file="cache/smoke-wt-${name}.status"
+  script_file="cache/smoke-wt-${name}.cmd"
+  script="@echo off"$'\r\n'"set WINETEST_PLATFORM=wine"$'\r\n'"D:\\Download\\amphora-test\\${rel_exe//\//\\} ${suite} > ${log_win} 2>&1"$'\r\n'">${win_cache}\\smoke-wt-${name}.status echo DONE rc=%ERRORLEVEL%"$'\r\n'
+  adb -s "$S" shell "run-as build.amphora sh -c 'rm -f $log_rel $status_file $script_file'"
+  printf '%s' "$script" | adb -s "$S" shell "run-as build.amphora sh -c 'cat > $script_file'"
+  if ! "$RUN" tool console "cmd /c ${win_cache}\\smoke-wt-${name}.cmd" >/dev/null 2>&1; then
+    report "$name" "$t0" fail "winetest start failed"
+    return
+  fi
+  if "$RUN" wait-line "$status_file" '^DONE rc=' 45; then
+    status_line="$("$RUN" cat "$status_file" 2>/dev/null | tr -d '\r' | tail -n 1)"
+    rc="${status_line##*rc=}"
+    summary="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E 'tests executed' | tail -n 1)"
+    "$RUN" end
+    if [ "$rc" = "0" ] && [[ "$summary" == *"0 failures"* ]] && [[ "$summary" != *": 0 tests executed"* ]]; then
+      report "$name" "$t0" ok "$summary"
+    else
+      report "$name" "$t0" fail "${summary:-no summary} (rc=${rc:-?})"
+    fi
+  else
+    "$RUN" end
+    report "$name" "$t0" fail "winetest timed out"
+  fi
 }
 
 # Run stateless probes sequentially inside one shared default-prefix Wine session.
@@ -478,7 +513,7 @@ batch_probes() {
   local win_cache='Z:\data\user\0\build.amphora\cache'
   local status_file='cache/smoke-batch.status'
   local script_file='cache/smoke-batch.cmd'
-  local script="@echo off"
+  local script="@echo off"$'\r\n'"set WINETEST_PLATFORM=wine"
   local name log_win cmd_line
 
   adb -s "$S" shell "run-as build.amphora sh -c 'rm -f $status_file $script_file cache/smoke-batch-*.log'"
@@ -541,6 +576,16 @@ batch_probes() {
     if "$RUN" wait-line "$status_file" "^DONE ${name} " 45; then
       status_line="$("$RUN" cat "$status_file" 2>/dev/null | tr -d '\r' | grep -E "^DONE ${name} " | tail -n 1)"
       rc="${status_line##*rc=}"
+      if [[ "$name" == ntdll-* || "$name" == kernel32-* || "$name" == win32u-* ]]; then
+        verdict="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E 'tests executed' | tail -n 1)"
+        if [ "$rc" = "0" ] && [[ "$verdict" == *"0 failures"* ]] && [[ "$verdict" != *": 0 tests executed"* ]]; then
+          report "$name" "$t0" ok "$verdict [batch]"
+        else
+          report "$name" "$t0" fail "${verdict:-no winetest summary} (rc=${rc:-?}) [batch]"
+        fi
+        idx=$((idx + 1))
+        continue
+      fi
       verdict="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E '^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)' | tail -n 1)"
       case "$verdict" in
         PASS*|"RESULT PASS"*)
@@ -577,7 +622,7 @@ case "${1:-}" in
   full)
     tests=(hello64 hello32 vk-arm64 vk-x64 vk-x86)
     for bits in 64 32; do for api in vk gl dx7 dx8 dx9 dx10 dx11 dx12; do tests+=("aio$bits-$api"); done; done
-    tests+=(presentwait64 presentwait32 audio64 audio32 media64 media32 tls64 tls32 dns64 dns32 input64 input32 font cow maps winver fsyncstress p0test keyedmutex64 crash64 crash32 crash64-ec crash64-d3d11) ;;
+    tests+=(presentwait64 presentwait32 audio64 audio32 media64 media32 tls64 tls32 dns64 dns32 input64 input32 font cow maps winver fsyncstress p0test keyedmutex64 ntdll-unwind64 crash64 crash32 crash64-ec crash64-d3d11) ;;
   -h|--help) sed -n '2,16p' "$0" >&2; exit 2 ;;
   *) tests=("$@") ;;
 esac

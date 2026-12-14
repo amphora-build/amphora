@@ -40,7 +40,8 @@ public open class PluginException(
                     pluginError(PluginError.CODE_UNKNOWN, e.message.orEmpty())
                 } else {
                     val (code, retryable, message) = match.destructured
-                    pluginError(code.toInt(), message, retryable = retryable == "1")
+                    val parsedCode = code.toIntOrNull() ?: PluginError.CODE_UNKNOWN
+                    pluginError(parsedCode, message, retryable = retryable == "1")
                 }
             return PluginException(error, e)
         }

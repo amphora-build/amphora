@@ -99,7 +99,7 @@ internal class PluginStore(val dir: File) {
             setAside(file, e)
         } catch (e: IOException) {
             Log.e(TAG, "cannot read ${file.name}", e)
-            null
+            throw e
         }
     }
 

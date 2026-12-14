@@ -589,6 +589,31 @@ class WineRegistryTest {
         }
     }
 
+    @Test
+    fun `applyLaunchEntries skips empty value without creating empty section`() {
+        val dir = java.nio.file.Files.createTempDirectory("amphora-reg-empty-entry").toFile()
+        try {
+            val userReg = java.io.File(dir, WineRegistry.REG_USER)
+            userReg.writeText("WINE REGISTRY Version 2\n")
+            val warnings =
+                WineRegistry.applyLaunchEntries(
+                    dir,
+                    listOf(
+                        build.amphora.sdk.session.LaunchRegistryEntry(
+                            hive = build.amphora.sdk.session.RegistryHive.HKCU,
+                            keyPath = "Software\\TestVendor\\EmptyVal",
+                            valueName = "MissingData",
+                        ),
+                    ),
+                )
+            assertEquals(1, warnings.size)
+            val parsed = WineRegistry.parse(userReg.readText())
+            assertNull(section(parsed, "Software\\TestVendor\\EmptyVal"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun section(file: RegistryFile, path: String) =
         file.sections.find { it.components.joinToString("\\").equals(path, ignoreCase = true) }
 

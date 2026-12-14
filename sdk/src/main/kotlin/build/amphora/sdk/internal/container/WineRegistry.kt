@@ -430,11 +430,9 @@ internal object WineRegistry {
                 warnings += "Skipped ambiguous registry value: ${entry.hive}\\${entry.keyPath}\\${entry.valueName}"
                 continue
             }
-            val sections = byHive.getOrPut(entry.hive) { LinkedHashMap() }
-            val section = sections.getOrPut(normalize(components)) { RegistrySection(components) }
             val valueName = entry.valueName
-            if (valueName != null) {
-                val regVal =
+            val regVal =
+                if (valueName != null) {
                     when {
                         entry.stringValue != null -> stringValue(entry.stringValue)
                         entry.dwordValue != null -> dwordValue(entry.dwordValue)
@@ -443,6 +441,12 @@ internal object WineRegistry {
                             continue
                         }
                     }
+                } else {
+                    null
+                }
+            val sections = byHive.getOrPut(entry.hive) { LinkedHashMap() }
+            val section = sections.getOrPut(normalize(components)) { RegistrySection(components) }
+            if (valueName != null && regVal != null) {
                 section.put(valueName, regVal)
             }
         }

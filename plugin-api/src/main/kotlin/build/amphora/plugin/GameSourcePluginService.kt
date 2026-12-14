@@ -9,7 +9,9 @@ import android.os.RemoteException
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Base class of a plugin's exported bound service (declare it with
@@ -148,6 +150,10 @@ public abstract class GameSourcePluginService : Service() {
     final override fun onBind(intent: Intent): IBinder = binder
 
     override fun onDestroy() {
+        val active = synchronized(watches) {
+            watches.values.toList().also { watches.clear() }
+        }
+        active.forEach(::unlink)
         if (artworkExecutor.isInitialized()) artworkExecutor.value.shutdownNow()
         super.onDestroy()
     }
@@ -156,7 +162,15 @@ public abstract class GameSourcePluginService : Service() {
 
     private val artworkExecutor: Lazy<ExecutorService> =
         lazy {
-            Executors.newCachedThreadPool { r -> Thread(r, "amphora-plugin-artwork").apply { isDaemon = true } }
+            ThreadPoolExecutor(
+                4,
+                4,
+                30L,
+                TimeUnit.SECONDS,
+                LinkedBlockingQueue(64),
+                { r -> Thread(r, "amphora-plugin-artwork").apply { isDaemon = true } },
+                ThreadPoolExecutor.AbortPolicy(),
+            ).apply { allowCoreThreadTimeOut(true) }
         }
 
     private val watches = HashMap<Pair<Int, String>, Watch>()

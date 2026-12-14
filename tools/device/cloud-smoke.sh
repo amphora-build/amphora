@@ -39,14 +39,15 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Default cloud test set: 31-test zero-internet regression matrix (x86 translation,
+# Default cloud test set: 33-test zero-internet regression matrix (x86 translation,
 # winver switching, D13 COW, CJK fonts, H6 maps cleanliness, D16 fsync stress, ARM64EC P0,
-# 64/32-bit Media Foundation + wmvcore decoding, 3-arch Vulkan offscreen,
+# 64/32-bit audio & Media Foundation + wmvcore decoding, 3-arch Vulkan offscreen,
 # VK_KHR_present_wait{,2}, and AIO vk/gl/dx7-dx12 x 64/32-bit).
 if [ "${#TESTS[@]}" -eq 0 ] || [ "${TESTS[0]}" = "cloud" ] || [ "${TESTS[0]}" = "full" ]; then
   TESTS=(
     hello64 hello32 winver
     cow font maps fsyncstress p0test
+    audio64 audio32
     media64 media32
     vk-arm64 vk-x64 vk-x86
     presentwait64 presentwait32

@@ -650,6 +650,8 @@ public class PluginHost internal constructor(
             try {
                 session.prepareLaunch(request, runtimeBroker, sessionBroker)
             } catch (e: Throwable) {
+                runtimeBroker.revoke()
+                sessionBroker.revoke()
                 withContext(NonCancellable + io) { runCatching { deleteTree(sessionDir) } }
                 throw e
             } finally {
@@ -668,6 +670,12 @@ public class PluginHost internal constructor(
                 }
             } catch (e: Throwable) {
                 withContext(NonCancellable + io) { runCatching { deleteTree(sessionDir) } }
+                if (e is SecurityException || e is IllegalArgumentException) {
+                    throw PluginException(
+                        pluginError(PluginError.CODE_CORRUPT, e.message ?: "Invalid plugin launch plan"),
+                        e,
+                    )
+                }
                 throw e
             }
         return PreparedPluginLaunch(

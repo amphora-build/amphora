@@ -1,5 +1,6 @@
 package build.amphora.debug
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -16,6 +17,7 @@ import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,36 +47,50 @@ import kotlinx.coroutines.launch
  */
 class RunActivity : ComponentActivity() {
     private var finishOnStop = false
+    private var activeJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(commandIntent: Intent) {
         val sdk = AmphoraSdk.get(this)
+        finishOnStop = false
+        activeJob?.cancel()
         // The activity stays until the session's own activity is up: an app without one may not start it.
-        lifecycleScope.launch {
-            val outcome =
-                try {
-                    sdk.sessions.end()
-                    when {
-                        intent.hasExtra("end") -> "ended"
-                        intent.hasExtra("install") -> installRuntime(sdk)
-                        intent.hasExtra("remove") -> remove(sdk)
-                        intent.hasExtra("tool") -> runTool(sdk)
-                        else -> run(sdk)
+        activeJob =
+            lifecycleScope.launch {
+                val outcome =
+                    try {
+                        sdk.sessions.end()
+                        when {
+                            commandIntent.hasExtra("end") -> "ended"
+                            commandIntent.hasExtra("install") -> installRuntime(sdk)
+                            commandIntent.hasExtra("remove") -> remove(sdk, commandIntent)
+                            commandIntent.hasExtra("tool") -> runTool(sdk, commandIntent)
+                            else -> run(sdk, commandIntent)
+                        }
+                    } catch (e: IllegalStateException) {
+                        "failed: ${e.message}"
+                    } catch (e: IOException) {
+                        "failed: ${e.message ?: e.javaClass.simpleName}"
                     }
-                } catch (e: IllegalStateException) {
-                    "failed: ${e.message}"
-                } catch (e: IOException) {
-                    "failed: ${e.message ?: e.javaClass.simpleName}"
+                Log.i(TAG, outcome)
+                // Finishing while SessionActivity's new-task transition is still in flight can
+                // hand focus back to the launcher on Android 15; wait until we are stopped.
+                if (outcome.startsWith("started ") && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    finishOnStop = true
+                } else {
+                    finish()
                 }
-            Log.i(TAG, outcome)
-            // Finishing while SessionActivity's new-task transition is still in flight can
-            // hand focus back to the launcher on Android 15; wait until we are stopped.
-            if (outcome.startsWith("started ") && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                finishOnStop = true
-            } else {
-                finish()
             }
-        }
     }
 
     override fun onStop() {
@@ -85,8 +101,8 @@ class RunActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun run(sdk: AmphoraSdk): String {
-        val exe = File(intent.getStringExtra("exe") ?: error("no exe"))
+    private suspend fun run(sdk: AmphoraSdk, commandIntent: Intent): String {
+        val exe = File(commandIntent.getStringExtra("exe") ?: error("no exe"))
         check(
             sdk.runtime.state.first {
                 it !is RuntimeState.Checking
@@ -99,7 +115,7 @@ class RunActivity : ComponentActivity() {
                 is AddResult.AlreadyAdded -> added.game
                 is AddResult.Rejected -> error("${exe.path}: ${added.reason}")
             }
-        applySettings(sdk, game)
+        applySettings(sdk, game, commandIntent)
         return when (val result = sdk.sessions.launch(LaunchTarget.Play(game))) {
             is LaunchResult.Started -> "started ${result.sessionId}" + result.warnings.joinToString("") { " ($it)" }
             is LaunchResult.Busy -> "failed: ${result.session.title} is still running"
@@ -108,8 +124,8 @@ class RunActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun runTool(sdk: AmphoraSdk): String {
-        val toolName = intent.getStringExtra("tool").orEmpty()
+    private suspend fun runTool(sdk: AmphoraSdk, commandIntent: Intent): String {
+        val toolName = commandIntent.getStringExtra("tool").orEmpty()
         val tool =
             BuiltinTool.entries.firstOrNull { it.name.equals(toolName, ignoreCase = true) }
                 ?: error("unknown tool: $toolName")
@@ -118,7 +134,7 @@ class RunActivity : ComponentActivity() {
                 it !is RuntimeState.Checking
             } is RuntimeState.Ready,
         ) { "the runtime is not installed" }
-        val extras = LaunchExtras(args = splitArgs(intent.getStringExtra("args")))
+        val extras = LaunchExtras(args = splitArgs(commandIntent.getStringExtra("args")))
         return when (val result = sdk.sessions.launch(LaunchTarget.Tool(tool), extras = extras)) {
             is LaunchResult.Started -> "started ${result.sessionId}" + result.warnings.joinToString("") { " ($it)" }
             is LaunchResult.Busy -> "failed: ${result.session.title} is still running"
@@ -163,19 +179,19 @@ class RunActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun remove(sdk: AmphoraSdk): String {
-        val path = File(intent.getStringExtra("remove").orEmpty()).canonicalPath
+    private suspend fun remove(sdk: AmphoraSdk, commandIntent: Intent): String {
+        val path = File(commandIntent.getStringExtra("remove").orEmpty()).canonicalPath
         val game = sdk.library.games.filterNotNull().first().firstOrNull { it.exePath == path }
             ?: error("$path is not in the library")
         sdk.library.remove(game.id)?.let { error(it) }
         return "removed"
     }
 
-    private suspend fun applySettings(sdk: AmphoraSdk, game: Game) {
+    private suspend fun applySettings(sdk: AmphoraSdk, game: Game, commandIntent: Intent) {
         sdk.settings.resetGame(game)
         val values = LinkedHashMap<String, String>()
-        intent.getStringExtra("args")?.takeIf { it.isNotEmpty() }?.let { values[SettingsCatalog.ARGS] = it }
-        for (pair in intent.getStringExtra("set").orEmpty().split('|').filter { it.isNotEmpty() }) {
+        commandIntent.getStringExtra("args")?.takeIf { it.isNotEmpty() }?.let { values[SettingsCatalog.ARGS] = it }
+        for (pair in commandIntent.getStringExtra("set").orEmpty().split('|').filter { it.isNotEmpty() }) {
             val (id, value) = pair.split('=', limit = 2).takeIf { it.size == 2 } ?: error("not id=value: $pair")
             values[id] = value
         }

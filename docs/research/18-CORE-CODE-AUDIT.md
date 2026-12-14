@@ -212,4 +212,7 @@
 - **第一批 + SDK-1/SDK-2（✅ 已完成并过全量门禁）**：DC-1 `HostApprovals` + UI、SDK #4 `NonCancellable` 结案、DC-2① `.part` 截断/清理、depotcore #7 `depotfromapp`、PH-1 + N1 保留 env 与语法校验、PH-2 拒重 `installId`、SDK #6 ASCII header 与熔断隔离、SDK-1 `exit()` 锁与幂等、SDK-2 单调 `stage()` 与先赋值后销毁。
 - **第二批（✅ 全部完成并通过全量门禁）**：`:sdk` #3/#5/#7/#8/#9（含 P2 #10 meta 上限，`amphora` `a10c78f`）、`:plugin-host` #3/#4/#6/#7（`amphora` `9ed6399`）、`depotcore` #4/#5/#6/#8/#9（`depotcore` `5ceeba4`）。
 - **第三批（✅ 已合入、CI 发布并通过 Y700 `smoke.sh full` 41/41 PASS 回归）**：`amphora/exp-11.0-20261123b` 已整理为 26+2 共 28 个清晰分层 commit（旧基线留存标签 `archive/exp-11.0-20261123b-pre-reorg`），含 N2 / #5 / PW-1 / PW-2 / PW-3 / #6 / #7 / #9 / #10 / #12 全部加固，由 `amphora-engine` `f1d175c` CI 编译发布 `amphora-wine-11.0-7026335d367c-fex-727948a-gfx-bdbb31e8` 并钉入 `recipe.json` `2026.12-m3.25`，Y700 实机 `smoke.sh full` **41/41 PASS（0 failed，185 s）**。
-- **第四批（⏳ P2 积压）**：DC-2② `doneChunks` 改 `offset` 键、DC-3 `SteamChunkCodec` 上限、plugin-host #5/#8、SDK/proton 其余 P2。
+- **第四批（✅ Kotlin 侧 P2 已于 2026-12-14 收口）**：
+  - `amphora-steam`：`HostFileBroker` 读写锁 + 符号链接保护（#5）、`PluginException` 溢出防崩溃 + `PluginSession` 空页/防 `TransactionTooLargeException` 误杀 + `PluginHost` 取消先吊销 Broker + `GameSourcePluginService` 有界线程池与 `onDestroy` 清理 + `PluginStore` 不吞瞬时 `IOException`（#8/#9/#10/#11）、`ShaderUploadJobService` 不复活已删日志（#10）、`WineRegistry.applyLaunchEntries` 跳过空值不建空节（#11）。
+  - `depotcore`（`211ac25`）：DC-2② `doneChunks` 改 `"${offset}:$cidHex"` 键、DC-3 `SteamChunkCodec` 64 MiB 解压上限、DC #10 `SteamPicsCache` + `picsGetChangesSince` 增量失效、DC #11 `SteamRuntimeProvisioner` EOF/损坏 DLL 清理 + `SteamLaunchPreparer` 共享写锁 + `SteamCryptoInit` 正式版关 Debug 日志 + `LocalDirectoryFileSink` 防 `..` 逃逸 + `@Volatile pendingGuardCode`。
+  - 其余 4 项 `proton-wine` C 侧低危 P2（#11–#14）留待下次 runtime 版本窗口随上游补丁一并评估。

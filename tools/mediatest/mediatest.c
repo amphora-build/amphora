@@ -17,8 +17,10 @@
 #include <objbase.h>
 #include <mfapi.h>
 #include <mfidl.h>
+#include <mfobjects.h>
 #include <mfreadwrite.h>
 #include <mferror.h>
+#include <d3d11.h>
 #include <wmsdkidl.h>
 #include <math.h>
 #include <stdarg.h>
@@ -332,6 +334,98 @@ static void test_wmvcore_sync_reader(const wchar_t *dir, const wchar_t *filename
     IWMSyncReader_Release(reader);
 }
 
+typedef HRESULT (WINAPI *PFN_MFCreateDXGIDeviceManager)(UINT *, IMFDXGIDeviceManager **);
+typedef HRESULT (WINAPI *PFN_D3D11CreateDevice)(
+        IDXGIAdapter *, D3D_DRIVER_TYPE, HMODULE, UINT,
+        const D3D_FEATURE_LEVEL *, UINT, UINT,
+        ID3D11Device **, D3D_FEATURE_LEVEL *, ID3D11DeviceContext **);
+
+static void test_dxgi_device_manager(void)
+{
+    HMODULE mfplat = LoadLibraryW(L"mfplat.dll");
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    PFN_MFCreateDXGIDeviceManager pCreateMgr =
+        mfplat ? (PFN_MFCreateDXGIDeviceManager)GetProcAddress(mfplat, "MFCreateDXGIDeviceManager") : NULL;
+    PFN_D3D11CreateDevice pD3D11CreateDevice =
+        d3d11 ? (PFN_D3D11CreateDevice)GetProcAddress(d3d11, "D3D11CreateDevice") : NULL;
+    IMFDXGIDeviceManager *mgr = NULL;
+    ID3D11Device *dev1 = NULL, *dev2 = NULL, *locked = NULL;
+    ID3D11DeviceContext *ctx1 = NULL, *ctx2 = NULL;
+    UINT token = 0;
+    HANDLE hdev = NULL;
+    HRESULT hr;
+    char msg[128];
+
+    check(pCreateMgr != NULL && pD3D11CreateDevice != NULL, "dxgi_mgr.load",
+          pCreateMgr ? "MFCreateDXGIDeviceManager+D3D11CreateDevice ok" : "missing export");
+    if (!pCreateMgr || !pD3D11CreateDevice)
+        goto cleanup;
+
+    hr = pCreateMgr(&token, &mgr);
+    snprintf(msg, sizeof(msg), "hr=0x%08lx token=%u", (unsigned long)hr, token);
+    check(SUCCEEDED(hr) && mgr != NULL, "dxgi_mgr.create", msg);
+    if (FAILED(hr) || !mgr)
+        goto cleanup;
+
+    hr = pD3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+                            D3D11_SDK_VERSION, &dev1, NULL, &ctx1);
+    snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+    check(SUCCEEDED(hr) && dev1 != NULL, "dxgi_mgr.d3d11_create", msg);
+    if (FAILED(hr) || !dev1)
+        goto cleanup;
+
+    hr = IMFDXGIDeviceManager_ResetDevice(mgr, (IUnknown *)dev1, token);
+    snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+    check(SUCCEEDED(hr), "dxgi_mgr.reset", msg);
+
+    hr = IMFDXGIDeviceManager_OpenDeviceHandle(mgr, &hdev);
+    snprintf(msg, sizeof(msg), "hr=0x%08lx h=%p", (unsigned long)hr, hdev);
+    check(SUCCEEDED(hr) && hdev != NULL, "dxgi_mgr.open_handle", msg);
+    if (SUCCEEDED(hr) && hdev)
+    {
+        hr = IMFDXGIDeviceManager_TestDevice(mgr, hdev);
+        snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+        check(hr == S_OK, "dxgi_mgr.test_ok", msg);
+
+        hr = IMFDXGIDeviceManager_LockDevice(mgr, hdev, &IID_ID3D11Device, (void **)&locked, TRUE);
+        snprintf(msg, sizeof(msg), "hr=0x%08lx same=%d", (unsigned long)hr, locked == dev1);
+        check(SUCCEEDED(hr) && locked != NULL, "dxgi_mgr.lock", msg);
+        if (locked)
+        {
+            ID3D11Device_Release(locked);
+            locked = NULL;
+        }
+        hr = IMFDXGIDeviceManager_UnlockDevice(mgr, hdev, FALSE);
+        snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+        check(SUCCEEDED(hr), "dxgi_mgr.unlock", msg);
+
+        if (SUCCEEDED(pD3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+                                         D3D11_SDK_VERSION, &dev2, NULL, &ctx2)) && dev2)
+        {
+            hr = IMFDXGIDeviceManager_ResetDevice(mgr, (IUnknown *)dev2, token);
+            snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+            check(SUCCEEDED(hr), "dxgi_mgr.reset2", msg);
+
+            hr = IMFDXGIDeviceManager_TestDevice(mgr, hdev);
+            snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+            check(hr == MF_E_DXGI_NEW_VIDEO_DEVICE, "dxgi_mgr.test_invalidated", msg);
+        }
+
+        hr = IMFDXGIDeviceManager_CloseDeviceHandle(mgr, hdev);
+        snprintf(msg, sizeof(msg), "hr=0x%08lx", (unsigned long)hr);
+        check(SUCCEEDED(hr), "dxgi_mgr.close_handle", msg);
+    }
+
+cleanup:
+    if (ctx2) ID3D11DeviceContext_Release(ctx2);
+    if (dev2) ID3D11Device_Release(dev2);
+    if (ctx1) ID3D11DeviceContext_Release(ctx1);
+    if (dev1) ID3D11Device_Release(dev1);
+    if (mgr) IMFDXGIDeviceManager_Release(mgr);
+    if (d3d11) FreeLibrary(d3d11);
+    if (mfplat) FreeLibrary(mfplat);
+}
+
 int main(int argc, char **argv)
 {
     wchar_t dir[MAX_PATH];
@@ -381,6 +475,7 @@ int main(int argc, char **argv)
         test_mf_source_reader(dir, L"wmv_wma.wmv", "wmv_wmv2", 1, 0);
         test_mf_source_reader(dir, L"test.mp3", "mp3_audio", 0, 1);
         test_wmvcore_sync_reader(dir, L"wmv_wma.wmv");
+        test_dxgi_device_manager();
         MFShutdown();
     }
 

@@ -2,6 +2,7 @@ package build.amphora.plugin.host
 
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.TransactionTooLargeException
 import build.amphora.plugin.Capability
 import build.amphora.plugin.CatalogFeed
 import build.amphora.plugin.CatalogPage
@@ -77,12 +78,13 @@ public class PluginSession internal constructor(
     ): CatalogPage {
         requireCapability(Capability.CATALOG)
         val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
-        val page = dataCall { it.listGames(pageToken, size) }
-        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+        val page: CatalogPage? = dataCall { it.listGames(pageToken, size) }
+        if (page == null ||
+            page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
             ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
         ) {
             throw PluginException(
-                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized catalog page"),
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an invalid or oversized catalog page"),
             )
         }
         return page
@@ -118,12 +120,13 @@ public class PluginSession internal constructor(
     ): CatalogPage {
         requireCapability(Capability.FEEDS)
         val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
-        val page = dataCall { it.listFeedGames(feedId, pageToken, size) }
-        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+        val page: CatalogPage? = dataCall { it.listFeedGames(feedId, pageToken, size) }
+        if (page == null ||
+            page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
             ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
         ) {
             throw PluginException(
-                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized feed page"),
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an invalid or oversized feed page"),
             )
         }
         return page
@@ -140,12 +143,13 @@ public class PluginSession internal constructor(
     ): CatalogPage {
         requireCapability(Capability.SEARCH)
         val size = pageSize.coerceIn(1, PluginContract.MAX_PAGE_SIZE)
-        val page = dataCall { it.searchGames(query, pageToken, size) }
-        if (page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
+        val page: CatalogPage? = dataCall { it.searchGames(query, pageToken, size) }
+        if (page == null ||
+            page.games.orEmpty().size > PluginContract.MAX_PAGE_SIZE ||
             ParcelSize.catalogPage(page) > PluginContract.MAX_PAGE_BYTES
         ) {
             throw PluginException(
-                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an oversized search page"),
+                pluginError(PluginError.CODE_CORRUPT, "The plugin returned an invalid or oversized search page"),
             )
         }
         return page
@@ -234,6 +238,12 @@ public class PluginSession internal constructor(
             when (e) {
                 is CancellationException -> throw e
                 is PluginException -> throw e
+                is TransactionTooLargeException -> {
+                    throw PluginException(
+                        pluginError(PluginError.CODE_CORRUPT, "Plugin IPC response too large", retryable = false),
+                        e,
+                    )
+                }
                 is RemoteException -> {
                     onDead(this)
                     throw PluginException(
@@ -254,6 +264,11 @@ public class PluginSession internal constructor(
         throw e
     } catch (e: PluginException) {
         throw e
+    } catch (e: TransactionTooLargeException) {
+        throw PluginException(
+            pluginError(PluginError.CODE_CORRUPT, "Plugin IPC response too large", retryable = false),
+            e,
+        )
     } catch (e: RemoteException) {
         // DeadObjectException and friends: the plugin process is gone.
         onDead(this)

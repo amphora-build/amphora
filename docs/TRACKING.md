@@ -4,6 +4,26 @@
 
 ## 当前状态（2026-12-14）
 
+- **Wave 4 — 上游 Wine 测试接入、Batch 4 P2 全收口、`RunActivity` 竞态修复与 Y700 商业基线（2026-12-14）**：
+  - **上游 Wine 测试与探针增强**：
+    - 新增 `tools/winetests/build.sh`（基于 `llvm-mingw` + `proton-wine` 源码树免编译树直编独立测试，不向 `amphora-steam` vendor 上游源码）：Y700 实测 `ntdll_unwind64.exe`（`dlls/ntdll/tests/unwind.c`）**487,544 项 ARM64EC/x86_64 展开测试 `0 failures`（`rc=0`，批内 1.5 s）**，已接入 `smoke.sh`（`ntdll-unwind64` 入 `full`，45 项）与 `ci-test-assets.yml`（预备 `v4` 并补齐 `tls`/`dns`/`input`/`crash`/`keyedmutex`/`winetests`）；`cloud-smoke.sh` 立即启用 `ci-test-assets-v3` 已有二进制的 `audio64`/`audio32`（31 → 33 项）。实测其余候选上游测试：`ntdll_virtual64` 撞 Wine 跨进程 `NtMapViewOfSection` `STATUS_SHARING_VIOLATION` 触发测试本身无符号下溢（不入自动门禁）；`kernel32_sync64` 运行超 60 s 并暴露 4 处 fsync/mutex 差异（`sync.c:300,330,393,397`，记入后续 Wine 观察项）。
+    - `tools/mediatest/mediatest.c` 新增 `test_dxgi_device_manager()`（覆盖 `MFCreateDXGIDeviceManager` / `ResetDevice` / `OpenDeviceHandle` / `TestDevice` / `LockDevice` / `UnlockDevice` / 二次 `ResetDevice` `MF_E_DXGI_NEW_VIDEO_DEVICE` / `CloseDeviceHandle`），Y700 实机 `media64`（1.5 s）与 `media32`（0.4 s）双双 **29/29 PASS**。
+    - `amphora-engine/scripts/runtime.sh`（`0443ea9`）在 `llvm-strip --strip-all` 后新增核心 ARM64X/ARM64EC DLL（`ntdll`/`kernelbase`/`libarm64ecfex`/`d3d11`/`dxgi`/`d3d12`）非空 `ExceptionTableSize`（`.pdata`）门禁；同步 `amphora-engine/AGENTS.md`（`e57a8a1`）补记 GCP `amphora-builder`（`c3-standard-22`）。
+  - **Batch 4 P2 全面收口（[`18-CORE-CODE-AUDIT.md`](research/18-CORE-CODE-AUDIT.md)）**：
+    - `depotcore`（`211ac25`）：`SteamDepotDownloader` 多块续传改 `"${offset}:$cidHex"` 防重复全零块跳写、`SteamChunkCodec` 强制 64 MiB 解压上限与 ZIP 炸弹防护、`SteamPicsCache` + `SteamCatalogRepository` 接入 `picsGetChangesSince` 增量失效、`SteamRuntimeProvisioner` 修 `n < 0` EOF/校验失败清损坏 DLL/重定向断连、`SteamLaunchPreparer` 共享写锁、`SteamCryptoInit` 正式版关 Debug 日志、`LocalDirectoryFileSink` 拒 `..` 路径逃逸、`SteamSetupActivity` `@Volatile`；全模块单测绿。
+    - `amphora-steam`：`PluginException` `code.toIntOrNull()` 防溢出、`PluginSession` 判空页与 `TransactionTooLargeException` 不误杀会话、`PluginHost.prepareLaunch` 异常先吊销 Broker 再删 `sessionDir` 并将路径/校验异常映射为 `CODE_CORRUPT`、`GameSourcePluginService` 有界 `artworkExecutor` 与 `onDestroy` 清理 `watches`、`PluginStore` 遇瞬时 `IOException` 不静默置空、`ShaderUploadJobService` 仅追加仍存在的日志文件、`WineRegistry.applyLaunchEntries` 跳过空值不建空节；并修复 `app/src/debug` `RunActivity` 缺 `configChanges`/`singleTop`/`onNewIntent` 导致横竖屏切换取消 `lifecycleScope`（`Job was cancelled`）的连续测试竞态。
+  - **Y700 `HA262AAH` 实机 `smoke.sh full` 与 7 款商业游戏基线（`2026.12-m3.29`）**：
+    - `smoke.sh full`（44 项，修复 `RunActivity` 前）：41/44 一次过（含全部 16 项 AIO DX7–DX12/GL/VK、4 项 crash、presentwait、input64/32、cow、font、maps、winver）；失败 3 项中 `hello32` 由上述 `RunActivity` 重建竞态导致、`tls64`/`fsyncstress` 为长批内瞬时超时，单独复测 `hello64 hello32 tls64 fsyncstress` **4/4 PASS（19 s）**；`ntdll-unwind64 + media64 + keyedmutex64` 批测 **3/3 PASS（6 s）**。
+    - 商业游戏基线（全量固定 `m3.29` 官方纯 CI runtime）：
+      | 游戏 | 引擎 / 架构 | 启动与帧率实测 | `:err:` | 结论 / 备注 |
+      |---|---|---|---|---|
+      | 《酒鬼女神的酒诡》（PUKEY） | UE5 64 / DX11 | 装 VC++ 14.52 后默认启动器直拉 Shipping | 0 | **可玩**：零 VC++/GameInput 弹窗，视频正常 |
+      | ULTRAKILL | Unity 64 / DX11 | `totalToRunning=4925ms`、`119.0 fps`（`low1=55.1`、`746 presents`） | 0 | **可玩** |
+      | OpenRA (Red Alert) | .NET/Mono | `totalToRunning=5147ms`、`119.8 fps`（`low1=77.2`、`642 presents`） | 0 | **可玩** |
+      | Fallout Shelter | Unity 64 / DX11 | `totalToRunning=3137ms`、`107.5 fps`（`p50=8.33ms`、`587 presents`） | 0 | **可玩** |
+      | Factorio Demo | 自研 64 / DX11 | `totalToRunning=2095ms`、`windowToFirst3d=16ms`、`15 presents` | 0 | **可启动 / 加载中**（14 s 窗内正加载贴图） |
+      | Binding of Isaac | 32-bit OpenGL | `totalToRunning=1797ms`、`windowToFirst3d=24ms`、`0 presents` | 0 | **需插件模式**：裸 `run.sh start` 绕过 Vapor `prepareLaunch` |
+      | SF6 Benchmark | RE Engine 64 / DX12 | 冷启准备超 `run.sh` 75 s 握手上限 | — | **未达首帧**：64 MB exe + DX12 预热超时待专项剖析 |
 - **Wave 1–3 稳定性、测试门禁、事务化 OTA 与 UE5 VC++ / 注册表落盘根治（2026-12-14）**：
   - **测试门禁与 CI 加固（`7a35245` / `amphora-engine` `c65aa1c`）**：`smoke.sh` 批量探针强制校验 `rc=%ERRORLEVEL%` 并合入 `keyedmutex64`、`crash64-ec`（入 `quick`，9 项）与 `crash64-d3d11`（识别 ARM64EC `no unwind progress` 有界退出）；`FramePacingTracker` / `SessionRecord` / `SessionFinalizer` 输出原始 `amphora: presents total=<N>`，`MultiGameMatrixTest` 与 `UnityAndOsuMatrixTest` 补齐 `StateFlow` 活跃收集、`last.id == sid` 终态匹配与 3D 标题 `presents > 0` 门禁，`ItchPluginEndToEndTest` 取消静默跳过并强制断言 `reachedDesktop`；`android.yml` 接入 `tools/mcp` Python 单测；`amphora-engine/ci/open-recipe-pr.py` 改为 `GIT_CONFIG` `extraheader` 鉴权并先 fetch 远程分支再 `--force-with-lease`，补 2 项浅克隆真实仓库单测并接入 `lint.yml`。
   - **事务化 Runtime OTA 与全量存储/升级接缝收口（`c05fd22`）**：`RuntimeManager.applyUpdate()` 改为先在独立目录完成下载/校验/解压再通过 `RuntimeChannelSync` 单文件原子封装 `p1.active.json` 切换 `activeRecipe`（失败/取消/并发会话启动保持原运行中版本 `Ready` 且保留 N-1 槽）；`rollback()` 清理被替代的 OTA 目录并按需自动重装内置版；APK 追平 `refresh()` 自动回收孤儿 OTA 目录，`uninstall()` 清 `templates/` 并重算 `availableUpdate`；`SignedChannelStore` 附 `?sha=` 并在 409/摘要不匹配时重试一次；修复 `MonoManager` 空 provider 回退、`remove()`、`addon-downloads/mono/` 隔离与 `linkMono(null)` 清 `.amphora/mono`；修复 `SystemScreen`/`AppUi` 组合期写状态；补齐 `GameFixSync` APK 升级防旧缓存降级（`v1.bundled-stamp`）、`ShaderCacheSync` `cloud.scope`（`bucket:exeSha256`）变更清理、`GameBackup` 跳过 `.amphora-*`/恢复后 `PrefixStore.repairUserdata()` + `resetGame()` + 启动清 staging、`PluginHost.uninstallManagedGame` 先原子移入 `.uninstall-*` 再删库防孤儿大目录，以及 `GameArtworkStore` 随删除/启动回收孤儿封面。

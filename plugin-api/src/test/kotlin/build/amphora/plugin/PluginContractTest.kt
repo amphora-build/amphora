@@ -88,5 +88,10 @@ class PluginContractTest {
         val foreign = PluginException.fromRemote(IllegalArgumentException("bad")).error
         assertEquals(PluginError.CODE_UNKNOWN, foreign.code)
         assertEquals("bad", foreign.userMessage)
+
+        val overflow = PluginException.fromRemote(IllegalStateException("[plugin-error:999999999999:1] big")).error
+        assertEquals(PluginError.CODE_UNKNOWN, overflow.code)
+        assertEquals("big", overflow.userMessage)
+        assertTrue(overflow.retryable)
     }
 }

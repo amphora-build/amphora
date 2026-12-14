@@ -5,8 +5,10 @@
         <!-- Debug builds only: lets a test script start a session with adb (tools/device/run.sh). -->
         <activity
             android:name=".debug.RunActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
+            android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
