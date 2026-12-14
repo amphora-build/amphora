@@ -30,6 +30,11 @@
     - **Codex (GPT-6.3) + Devin (Opus 5.5) + 监督子 Agent 交叉评审与门禁加固**：
       - `amphora-steam`：`CloudMatrixTest.kt` 取消非 Adreno `vk-suite`/`Heaven` 静默跳过，改为同步等 `SessionState.Idle` 落盘并强制校验 `presents > 0` 且无 `device reset`/`VK_ERROR_DEVICE_LOST`；`tools/device/smoke.sh` 的 `crash64-ec`/`crash64-d3d11` 强制校验最终 `target=` 且见 `no unwind progress` 即 FAIL（Y700 实测 `2/2 PASS`）；`tools/device/ftl-matrix.sh` 新增 `nonqc`（`tokay` API 36 + `e1s` API 36）、修 `--pacing --suite` 状态残留及 JUnit `<skipped>/<error>` 汇总。
       - 待下次 `m3.31` 远端 GCP 发版时一并推入的底座修复（已本地提交并通过复审与 lint）：`wine-arm64ec` `dlls/win32u/vulkan.c`（`has_VK_KHR_external_memory_win32` + fail-closed、name-only `if/else` 句柄修复、import 失败 `close(fd)`）；`amphora-engine`（`build.yml` 重型正则补 `elements/wine/`、`d3d.sh` 哈希入指纹、`scripts/check-arm64ec-unwind.py` 强制 9 个图形 ARM64EC DLL 100% 展开覆盖并已在 `m3.30` 9/9 成品实测 `uncovered=0`）。
+    - **Vapor 商业作安装链修复与补测（2026-12-15）**：
+      - **Dead Cells（`588650`）安装失败修复**：`depotcore` `SteamDepotDownloader` 对所有 `ACCESS_DENIED` depot 在仍有可用 depot 时跳过（不再只限带 DLC 标记），`VaporSourcePolicy` 仅在全部 base depot 均确认无公开 key 时灰显；非 Steam package 的 For Press depot `1046441` 被跳过，零售包 `588651`+`588654` 正常安装。
+      - **Portal（`400`）缺 `hl2.exe` 修复**：`SteamCmdInfoParser` 与 `SteamAppInfoParser` 不再跳过 `systemdefined` base depot（Valve Source 标题 401/402 等），仅跳过 `sharedinstall`；`VaporDepotSelection` 保留 401+402 后正确解析 `bin/hl2.exe`。
+      - **depot key 来源扩充**：`DepotKeyIndex.production` 串联 `api.993499094.xyz/depotkeys.json` → `SteamAutoCracks/ManifestHub` / `steamtools-games/ManifestHub3` `depotkeys.json` → `steamtools.games/api/files/{appid}/key`（`VdfDepotKeyParser` 解析 key.vdf/config.vdf），24 h 缓存、5 min 失败退避；Y700 实测缓存落盘 18.6 MB + 16.0 MB。
+      - **Y700 `HA262AAH` 复测（`2026.12-m3.30`）**：`Dead Cells`（2.15 GB / 126 文件）153.3 s 安装 → `deadcells.exe` **108.1 fps**（`presents=2627`、`first3d=36 ms`、`0 err`）；`Portal`（4.10 GB / 1662 文件，含 Windows 引擎 402）→ `hl2.exe` **52.3 fps**（`presents=1161`、`first3d=1467 ms`、`0 err`）。同批此前已通过 `Vampire Survivors`（115 fps）、`Lethal Company`（73 fps）、`Hollow Knight`（117 fps）。
 - **Wave 5 — Y700 扩展游戏矩阵、Vapor 6 款端到端与 `depotcore` PE 头架构修复、GCP FTL Galaxy S24（Adreno 750）纯净 `m3.29` 验收（2026-12-14）**：
   - **Y700 `HA262AAH` 本地扩展矩阵（8 款，官方纯净 `2026.12-m3.29`）**：
     - `Cave Story`（`Doukutsu.exe`，32 位 DDraw→Zink）：**50.0 fps**（`low1=29.1`、`432 presents`、`0 err`）
