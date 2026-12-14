@@ -65,6 +65,10 @@ class PluginArtworkCache(
         return decoded
     }
 
+    /** The disk tier's raw bytes, never plugin IPC: lets the library keep its own copy of a cover. */
+    suspend fun peekOrDiskBytes(pluginId: String, sourceGameId: String): ByteArray? =
+        withContext(Dispatchers.IO) { readFromDisk(pluginId, sourceGameId, nowMs()) }
+
     /**
      * Resolves artwork for ([pluginId], [sourceGameId]): memory -> disk -> [fetchBytes].
      */

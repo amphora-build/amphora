@@ -68,6 +68,7 @@ internal data class GameArtworkMeta(
     val autoFetchedAtMs: Long = 0L,
     val negativeUntilMs: Long = 0L,
     val pluginStageFetchedAtMs: Long = 0L,
+    val pluginCoverFetchedAtMs: Long = 0L,
 )
 
 /**
@@ -303,8 +304,8 @@ internal class GameArtworkStore(
 
     /**
      * Triggers silent background enrichment for missing `cover` / `hero` / `logo` slots:
-     * - Plugin-managed games fetch `"hero"` and `"logo"` via plugin IPC (and fill any still-missing
-     *   slots via `artwork.amphora.build` when enabled).
+     * - Plugin-managed games keep a copy of the store `"cover"` and fetch `"hero"` and `"logo"` via
+     *   plugin IPC (and fill any still-missing slots via `artwork.amphora.build` when enabled).
      * - Local games extract L0 directory/PE fingerprints and query `artwork.amphora.build` silently,
      *   persisting a 14-day negative cache on miss and never overwriting custom artwork.
      */
@@ -438,11 +439,31 @@ internal class GameArtworkStore(
         val meta = readMeta(game.id) ?: GameArtworkMeta()
         val hasHero = File(dir, ArtworkSlot.Hero.customFile).isFile || File(dir, ArtworkSlot.Hero.autoFile).isFile
         val hasLogo = File(dir, ArtworkSlot.Logo.customFile).isFile || File(dir, ArtworkSlot.Logo.autoFile).isFile
-        if (hasHero && hasLogo) return
-        if (meta.pluginStageFetchedAtMs > 0L && nowMs() - meta.pluginStageFetchedAtMs < PLUGIN_STAGE_RETRY_MS) return
+        val hasCover = File(dir, ArtworkSlot.Cover.customFile).isFile || File(dir, ArtworkSlot.Cover.autoFile).isFile
+        val now = nowMs()
+        // The catalog's cover cache expires, so the card keeps its own copy of the store cover.
+        val wantsCover = !hasCover &&
+            (meta.pluginCoverFetchedAtMs == 0L || now - meta.pluginCoverFetchedAtMs >= PLUGIN_STAGE_RETRY_MS)
+        val wantsStage = !(hasHero && hasLogo) &&
+            (meta.pluginStageFetchedAtMs == 0L || now - meta.pluginStageFetchedAtMs >= PLUGIN_STAGE_RETRY_MS)
+        if (!wantsCover && !wantsStage) return
 
         var changed = false
         val session = runCatching { plugins().connect(store.pluginId) }.getOrNull()
+        if (session != null && wantsCover) {
+            val bytes = pluginArtwork.peekOrDiskBytes(store.pluginId, store.sourceGameId)?.takeIf(::isDecodable)
+                ?: fetchPluginArtBytes(session, store.sourceGameId, ArtworkKind.COVER)
+            bytes?.let {
+                dir.mkdirs()
+                atomicWrite(File(dir, ArtworkSlot.Cover.autoFile), it)
+                changed = true
+            }
+        }
+        if (!wantsStage) {
+            writeMeta(game.id, meta.copy(pluginCoverFetchedAtMs = now))
+            if (changed) invalidate(game.id)
+            return
+        }
         if (session != null) {
             if (!hasHero) {
                 fetchPluginArtBytes(session, store.sourceGameId, ArtworkKind.HERO)?.let { bytes ->
@@ -490,7 +511,13 @@ internal class GameArtworkStore(
             }
         }
 
-        writeMeta(game.id, meta.copy(pluginStageFetchedAtMs = nowMs()))
+        writeMeta(
+            game.id,
+            meta.copy(
+                pluginStageFetchedAtMs = now,
+                pluginCoverFetchedAtMs = if (wantsCover) now else meta.pluginCoverFetchedAtMs,
+            ),
+        )
         if (changed) invalidate(game.id)
     }
 
