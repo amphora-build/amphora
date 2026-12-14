@@ -23,6 +23,7 @@ import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -98,7 +99,14 @@ class UnityAndOsuMatrixTest {
                 unzipTo(yargZip, yargDir)
             }
             assertTrue("Missing ${yargExe.path}", yargExe.isFile)
-            results += runTitle("yarg-unity6-dx11", yargExe, renderMs = 20_000L, shotName = "01_yarg.png")
+            results +=
+                runTitle(
+                    name = "yarg-unity6-dx11",
+                    exe = yargExe,
+                    renderMs = 20_000L,
+                    shotName = "01_yarg.png",
+                    requirePresents = true,
+                )
             // Copy Unity Player.log if present so any early exit is diagnosable from FTL artifacts.
             File(context.filesDir, "amphora/prefixes")
                 .walkTopDown()
@@ -113,7 +121,14 @@ class UnityAndOsuMatrixTest {
             val osuDir = File(context.filesDir, "games/osu").apply { mkdirs() }
             val osuExe = File(osuDir, "osu!install.exe")
             osuSrc.copyTo(osuExe, overwrite = true)
-            val osuReport = runTitle("osu-dotnet4-mono", osuExe, renderMs = 15_000L, shotName = "02_osu_mono.png")
+            val osuReport =
+                runTitle(
+                    name = "osu-dotnet4-mono",
+                    exe = osuExe,
+                    renderMs = 15_000L,
+                    shotName = "02_osu_mono.png",
+                    requirePresents = false,
+                )
             results += osuReport
             assertNotEquals(
                 "osu! must not hit MissingMono with Wine Mono 10.4.1 installed",
@@ -140,76 +155,101 @@ class UnityAndOsuMatrixTest {
         assertTrue("One or more titles failed: $results", results.all { it.ok })
     }
 
-    private fun runTitle(name: String, exe: File, renderMs: Long, shotName: String): TitleReport {
+    private fun runTitle(
+        name: String,
+        exe: File,
+        renderMs: Long,
+        shotName: String,
+        requirePresents: Boolean,
+    ): TitleReport {
         val t0 = SystemClock.elapsedRealtime()
         return runBlocking {
-            sdk.sessions.end()
-            sdk.library.games.filterNotNull().first()
-            val game =
-                when (val added = sdk.library.add(exe)) {
-                    is AddResult.Added -> added.game
-                    is AddResult.AlreadyAdded -> added.game
-                    is AddResult.Rejected -> error("Add $name failed: ${added.reason}")
+            val collector = launch { sdk.sessions.state.collect {} }
+            try {
+                sdk.sessions.end()
+                sdk.library.games.filterNotNull().first()
+                val game =
+                    when (val added = sdk.library.add(exe)) {
+                        is AddResult.Added -> added.game
+                        is AddResult.AlreadyAdded -> added.game
+                        is AddResult.Rejected -> error("Add $name failed: ${added.reason}")
+                    }
+                val launched = sdk.sessions.launch(LaunchTarget.Play(game))
+                if (launched !is LaunchResult.Started) {
+                    return@runBlocking TitleReport(name = name, ok = false, detail = "launch: $launched")
                 }
-            val launched = sdk.sessions.launch(LaunchTarget.Play(game))
-            if (launched !is LaunchResult.Started) {
-                return@runBlocking TitleReport(name = name, ok = false, detail = "launch: $launched")
+                val sid = launched.sessionId
+                var reachedRunning = false
+                val deadline = SystemClock.elapsedRealtime() + 60_000L
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val st = sdk.sessions.state.value
+                    if (st is SessionState.Live && st.session.id == sid && st.session.phase == SessionPhase.Running) {
+                        reachedRunning = true
+                        break
+                    }
+                    if (st is SessionState.Idle && st.last?.id == sid) break
+                    delay(250L)
+                }
+                if (reachedRunning) {
+                    delay(renderMs)
+                    device.takeScreenshot(File(outDir, shotName))
+                }
+                sdk.sessions.end()
+                val ended: EndedSession? =
+                    withTimeout(20_000L) {
+                        (
+                            sdk.sessions.state.first {
+                                it is SessionState.Idle && it.last?.id == sid
+                            } as SessionState.Idle
+                            )
+                            .last
+                    }
+                val logFile = sdk.logs.file(sid)
+                val logText =
+                    if (logFile.isFile) {
+                        logFile.copyTo(File(logsDir, "$name-session.log"), overwrite = true)
+                        logFile.readText()
+                    } else {
+                        ""
+                    }
+                val pacingLine = logText.lineSequence().lastOrNull { it.contains("amphora: pacing ") }.orEmpty()
+                val frames = Regex("""frames=(\d+)""").find(pacingLine)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val presentsLine = logText.lineSequence().lastOrNull { it.contains("amphora: presents ") }.orEmpty()
+                val presents =
+                    Regex("""total=(\d+)""").find(presentsLine)?.groupValues?.get(1)?.toLongOrNull()
+                        ?: frames.toLong()
+                val avgFps =
+                    Regex("""avgFps=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val p50Ms = Regex("""p50Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val p99Ms = Regex("""p99Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val sawMissingMono = logText.contains("Wine Mono is not installed", ignoreCase = true)
+                val aliveSeconds = ended?.seconds ?: 0L
+                val ok =
+                    reachedRunning &&
+                        ended != null &&
+                        ended.problem == null &&
+                        (!requirePresents || presents > 0L) &&
+                        !sawMissingMono &&
+                        (ended.problem != SessionProblem.MissingMono)
+                TitleReport(
+                    name = name,
+                    ok = ok,
+                    wallMs = SystemClock.elapsedRealtime() - t0,
+                    aliveSeconds = aliveSeconds,
+                    presents = presents,
+                    frames = frames,
+                    avgFps = avgFps,
+                    p50Ms = p50Ms,
+                    p99Ms = p99Ms,
+                    sawMissingMonoLog = sawMissingMono,
+                    problem = ended?.problem?.toString(),
+                    detail =
+                    "running=$reachedRunning aliveS=$aliveSeconds presents=$presents " +
+                        "frames=$frames avgFps=$avgFps",
+                )
+            } finally {
+                collector.cancel()
             }
-            val sid = launched.sessionId
-            var reachedRunning = false
-            val deadline = SystemClock.elapsedRealtime() + 60_000L
-            while (SystemClock.elapsedRealtime() < deadline) {
-                val st = sdk.sessions.state.value
-                if (st is SessionState.Live && st.session.id == sid && st.session.phase == SessionPhase.Running) {
-                    reachedRunning = true
-                    break
-                }
-                if (st is SessionState.Idle && st.last?.id == sid) break
-                delay(250L)
-            }
-            if (reachedRunning) {
-                delay(renderMs)
-                device.takeScreenshot(File(outDir, shotName))
-            }
-            sdk.sessions.end()
-            val ended: EndedSession? =
-                withTimeout(20_000L) {
-                    (sdk.sessions.state.first { it is SessionState.Idle } as SessionState.Idle).last
-                }
-            val logFile = sdk.logs.file(sid)
-            val logText =
-                if (logFile.isFile) {
-                    logFile.copyTo(File(logsDir, "$name-session.log"), overwrite = true)
-                    logFile.readText()
-                } else {
-                    ""
-                }
-            val pacingLine = logText.lineSequence().lastOrNull { it.contains("amphora: pacing ") }.orEmpty()
-            val frames = Regex("""frames=(\d+)""").find(pacingLine)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val avgFps = Regex("""avgFps=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val p50Ms = Regex("""p50Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val p99Ms = Regex("""p99Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val sawMissingMono = logText.contains("Wine Mono is not installed", ignoreCase = true)
-            val aliveSeconds = ended?.seconds ?: 0L
-            val ok =
-                reachedRunning &&
-                    ended != null &&
-                    ended.problem == null &&
-                    !sawMissingMono &&
-                    (ended.problem != SessionProblem.MissingMono)
-            TitleReport(
-                name = name,
-                ok = ok,
-                wallMs = SystemClock.elapsedRealtime() - t0,
-                aliveSeconds = aliveSeconds,
-                frames = frames,
-                avgFps = avgFps,
-                p50Ms = p50Ms,
-                p99Ms = p99Ms,
-                sawMissingMonoLog = sawMissingMono,
-                problem = ended?.problem?.toString(),
-                detail = "running=$reachedRunning aliveS=$aliveSeconds frames=$frames avgFps=$avgFps",
-            )
         }
     }
 
@@ -240,6 +280,7 @@ class UnityAndOsuMatrixTest {
         val ok: Boolean,
         val wallMs: Long = 0L,
         val aliveSeconds: Long = 0L,
+        val presents: Long = 0L,
         val frames: Int = 0,
         val avgFps: Double = 0.0,
         val p50Ms: Double = 0.0,

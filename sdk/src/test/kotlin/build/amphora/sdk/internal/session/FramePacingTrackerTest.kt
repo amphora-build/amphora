@@ -213,5 +213,20 @@ class FramePacingTrackerTest {
         tracker.recordBattery(0L, null, null, onAc = false)
         assertTrue(tracker.version > v1)
         assertEquals(10_000_000L, tracker.lastPresentNs)
+        assertEquals(2L, tracker.totalPresents)
+    }
+
+    @Test
+    fun `totalPresents counts warmup and post-gap frames even when summary is null`() {
+        val tracker = FramePacingTracker(warmupFrames = 30, maxGapNs = 500_000_000L)
+        tracker.recordPresent(100_000_000L)
+        tracker.recordPresent(116_000_000L)
+        // Non-monotonic timestamp is ignored.
+        tracker.recordPresent(116_000_000L)
+        tracker.recordPresent(110_000_000L)
+        // Post-gap frame (>500ms) still counts as a present.
+        tracker.recordPresent(900_000_000L)
+        assertNull(tracker.summary())
+        assertEquals(3L, tracker.totalPresents)
     }
 }

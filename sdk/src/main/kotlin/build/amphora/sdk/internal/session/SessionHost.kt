@@ -1425,6 +1425,7 @@ internal object SessionHost : WindowTree.Events {
                 System.currentTimeMillis(),
                 phase,
                 desktopSize,
+                presents = pacing.totalPresents,
                 pacing = pacingSummaryLine(),
                 diagnostics = diagnostics?.summaryLines().orEmpty(),
             )

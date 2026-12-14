@@ -168,33 +168,33 @@ class ItchPluginEndToEndTest {
 
         sdk.runtime.refresh()
         val runtime = withTimeout(RUNTIME_CHECK_MS) { sdk.runtime.state.first { it !is RuntimeState.Checking } }
-        if (runtime is RuntimeState.Ready) {
-            sdk.sessions.end()
-            sdk.sessions.state.first { it is SessionState.Idle }
-            val launched = sdk.sessions.launch(LaunchTarget.Play(game))
-            assertTrue("launch: $launched", launched is LaunchResult.Started)
-            val sessionId = (launched as LaunchResult.Started).sessionId
-            val settled =
-                withTimeout(SESSION_TIMEOUT_MS) {
-                    sdk.sessions.state.first { state ->
-                        (
-                            state is SessionState.Live && state.session.id == sessionId &&
-                                state.session.phase == SessionPhase.Running
-                            ) ||
-                            (state is SessionState.Idle && state.last?.id == sessionId)
-                    }
+        assumeTrue("Runtime must be Ready to verify Wine launch (was $runtime)", runtime is RuntimeState.Ready)
+        sdk.sessions.end()
+        sdk.sessions.state.first { it is SessionState.Idle }
+        val launched = sdk.sessions.launch(LaunchTarget.Play(game))
+        assertTrue("launch: $launched", launched is LaunchResult.Started)
+        val sessionId = (launched as LaunchResult.Started).sessionId
+        val settled =
+            withTimeout(SESSION_TIMEOUT_MS) {
+                sdk.sessions.state.first { state ->
+                    (
+                        state is SessionState.Live && state.session.id == sessionId &&
+                            state.session.phase == SessionPhase.Running
+                        ) ||
+                        (state is SessionState.Idle && state.last?.id == sessionId)
                 }
-            if (settled is SessionState.Live) sdk.sessions.end()
-            val ended =
-                withTimeout(SESSION_TIMEOUT_MS) {
-                    sdk.sessions.state
-                        .map { state -> (state as? SessionState.Idle)?.last?.takeIf { it.id == sessionId } }
-                        .filterNotNull()
-                        .first()
-                }
-            Log.i(TAG, "Wine session $sessionId ended: desktop=${ended.reachedDesktop} problem=${ended.problem}")
-            assertNull("session ended with ${ended.problem}; log ${ended.logFile}", ended.problem)
-        }
+            }
+        if (settled is SessionState.Live) sdk.sessions.end()
+        val ended =
+            withTimeout(SESSION_TIMEOUT_MS) {
+                sdk.sessions.state
+                    .map { state -> (state as? SessionState.Idle)?.last?.takeIf { it.id == sessionId } }
+                    .filterNotNull()
+                    .first()
+            }
+        Log.i(TAG, "Wine session $sessionId ended: desktop=${ended.reachedDesktop} problem=${ended.problem}")
+        assertTrue("session never reached desktop; log ${ended.logFile}", ended.reachedDesktop)
+        assertNull("session ended with ${ended.problem}; log ${ended.logFile}", ended.problem)
 
         // 5. Uninstall & FORGET.
         val gameDir = done.gameDir

@@ -44,6 +44,9 @@ jobs:
       - name: Per-game fixes catalog
         run: python3 tools/sync-fixes.py --check
 
+      - name: Python unit tests
+        run: python3 -m unittest discover -s tools/mcp -p 'test_*.py'
+
       # Guard :sdk public API surface against accidental drift (update intentionally via tools/check-sdk-api.sh --update).
       - name: SDK API surface
         run: tools/check-sdk-api.sh

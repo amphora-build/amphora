@@ -95,6 +95,8 @@ internal data class SessionRecord(
     val phase: SessionPhase,
     /** "1280x720" once the desktop exists. */
     val desktop: String? = null,
+    /** Total accepted native 3D presents seen in this session (even when shorter than pacing warmup). */
+    val presents: Long = 0L,
     /** Latest [FramePacingTracker] summary line; the app process logs it once the session has ended. */
     val pacing: String? = null,
     /** Latest [SessionDiagnostics] summary lines; the app process logs them once the session has ended. */

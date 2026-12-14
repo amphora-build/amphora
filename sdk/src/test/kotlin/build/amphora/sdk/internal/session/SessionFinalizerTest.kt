@@ -91,6 +91,7 @@ class SessionFinalizerTest {
         assertTrue("end marker logged", endedIdx >= 0)
         assertEquals("amphora: $PACING", log[endedIdx + 1])
         assertEquals("amphora: $DIAG_CAP", log[endedIdx + 2])
+        assertEquals("amphora: presents total=1530", log[endedIdx + 3])
     }
 
     @Test
@@ -355,6 +356,7 @@ class SessionFinalizerTest {
         lastSeen = 16_000L,
         phase = SessionPhase.Running,
         desktop = desktop,
+        presents = 1530L,
         pacing = PACING,
         diagnostics = listOf(DIAG_CAP),
     )

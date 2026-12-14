@@ -3,19 +3,21 @@
 # (run.sh starts sessions directly and waits for results, not for a clock).
 #
 #   smoke.sh            the quick set: x86 translation (hello64, hello32), Vulkan off screen
-#                       on the three architectures, one Direct3D back end per bitness
+#                       on the three architectures, DXGI KeyedMutex (keyedmutex64), cross-arch
+#                       ARM64EC SEH crash (crash64-ec), one Direct3D back end per bitness
 #                       (64-bit dx11, 32-bit dx9), each with a look at the picture
 #   smoke.sh full       everything: quick + all AIO back ends (vk, gl, dx7-dx12 x 64/32) +
 #                       presentwait64/32, audio64/32, media64/32, tls64/32, dns64/32, input64/32,
 #                       font (zh_CN + CJK), cow (D13), maps (H6), winver, fsyncstress (D16), p0test (ARM64EC P0),
-#                       crash64/32 (unhandled SEH -> winedbg --auto exits cleanly)
+#                       keyedmutex64, crash64/32, crash64-ec, crash64-d3d11 (unhandled SEH -> winedbg --auto exits cleanly)
 #   smoke.sh <name>...  only these: hello64 hello32 vk-arm64 vk-x64 vk-x86 presentwait64 presentwait32
 #                       aio64-<api> aio32-<api> audio64 audio32 media64 media32 tls64 tls32 dns64 dns32
-#                       input64 input32 font cow maps winver fsyncstress p0test crash64 crash32
+#                       input64 input32 font cow maps winver fsyncstress p0test keyedmutex64
+#                       crash64 crash32 crash64-ec crash64-d3d11
 #
 # AIO runs for BENCH seconds (default 4: keeps a margin over high-res screencap
 # latency so the cube is captured reliably; use aio.sh for benchmark numbers).
-# Stateless probes (vk-*, audio*, media*, tls*, dns*, fsyncstress, p0test) are
+# Stateless probes (vk-*, audio*, media*, tls*, dns*, fsyncstress, p0test, keyedmutex64) are
 # automatically batched inside one shared default-prefix Wine session when >=2
 # are selected; set SMOKE_ISOLATED=1 to run every test in its own session.
 # The test programs are expected under /sdcard/Download/amphora-test/ (tools/README.md).
@@ -378,10 +380,11 @@ aio() {
 }
 
 crash_test() {
-  local name="$1" exe="$2" t0 out log_text
+  local name="$1" exe="$2" extra="${3:-}" args t0 out log_text
   t0="$(now)"
+  args="${extra:+$extra }--log $LOG"
   adb -s "$S" shell "run-as build.amphora rm -f cache/smoke.log"
-  if ! out="$("$RUN" start "$exe" "--log $LOG" 2>&1)"; then report "$name" "$t0" fail "$out"; return; fi
+  if ! out="$("$RUN" start "$exe" "$args" 2>&1)"; then report "$name" "$t0" fail "$out"; return; fi
   if ! "$RUN" wait-line cache/smoke.log '^CRASH_ARMED' 20; then
     report "$name" "$t0" fail "did not reach CRASH_ARMED"; "$RUN" end; return
   fi
@@ -392,8 +395,10 @@ crash_test() {
   "$RUN" end
   if printf '%s\n' "$log_text" | grep -q 'starting debugger\.\.\.'; then
     report "$name" "$t0" ok "logged crash + winedbg exited cleanly"
+  elif printf '%s\n' "$log_text" | grep -q 'err:seh:call_seh_handlers no unwind progress'; then
+    report "$name" "$t0" ok "logged ARM64EC unwind guard + exited cleanly"
   else
-    report "$name" "$t0" fail "missing 'starting debugger...' in default WINEDEBUG log"
+    report "$name" "$t0" fail "missing crash/unwind marker in default WINEDEBUG log"
   fi
 }
 
@@ -422,8 +427,11 @@ one() {
     winver) winver ;;
     fsyncstress) program fsyncstress bench/sync/fsyncstress64.exe "" exits ;;
     p0test) program p0test bench/sync/p0test64.exe "" exits ;;
+    keyedmutex64) program keyedmutex64 keyedmutex/keyedmutex64.exe "--rounds ${KEYEDMUTEX_ROUNDS:-20}" exits ;;
     crash64) crash_test crash64 crash/crash64.exe ;;
     crash32) crash_test crash32 crash/crash32.exe ;;
+    crash64-ec) crash_test crash64-ec crash/crash64.exe "--mode ec-av" ;;
+    crash64-d3d11) crash_test crash64-d3d11 crash/crash64.exe "--mode ec-d3d11" ;;
     aio64-*) aio "$1" 64 "${1#aio64-}" ;;
     aio32-*) aio "$1" 32 "${1#aio32-}" ;;
     *) echo "smoke.sh: no test \"$1\"" >&2; failed=$((failed + 1)) ;;
@@ -432,7 +440,7 @@ one() {
 
 is_batchable() {
   case "$1" in
-    vk-arm64|vk-x64|vk-x86|audio64|audio32|media64|media32|tls64|tls32|dns64|dns32|fsyncstress|p0test) return 0 ;;
+    vk-arm64|vk-x64|vk-x86|audio64|audio32|media64|media32|tls64|tls32|dns64|dns32|fsyncstress|p0test|keyedmutex64) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -453,6 +461,7 @@ batch_cmd_for() {
     dns32) echo "D:\\Download\\amphora-test\\dns\\dnstest32.exe ${DNS_ARGS:-} --log $log" ;;
     fsyncstress) echo "D:\\Download\\amphora-test\\bench\\sync\\fsyncstress64.exe --log $log" ;;
     p0test) echo "D:\\Download\\amphora-test\\bench\\sync\\p0test64.exe --log $log" ;;
+    keyedmutex64) echo "D:\\Download\\amphora-test\\keyedmutex\\keyedmutex64.exe --rounds ${KEYEDMUTEX_ROUNDS:-20} --log $log" ;;
     *) return 1 ;;
   esac
 }
@@ -491,7 +500,7 @@ batch_probes() {
     return
   fi
 
-  local idx=0 t0 verdict log_rel maps_out bad tail_log
+  local idx=0 t0 verdict log_rel maps_out bad tail_log status_line rc
   while [ "$idx" -lt "$count" ]; do
     name="${items[$idx]}"
     log_rel="cache/smoke-batch-${name}.log"
@@ -508,8 +517,12 @@ batch_probes() {
           if [ $((idx + 1)) -lt "$count" ]; then batch_probes "${items[@]:$((idx + 1))}"; fi
           return
         fi
+        status_line="$("$RUN" cat "$status_file" 2>/dev/null | tr -d '\r' | grep -E "^DONE ${name} " | tail -n 1)"
+        rc="${status_line##*rc=}"
         if [[ "$verdict" != "RESULT PASS"* ]]; then
-          report "$name" "$t0" fail "$verdict [batch]"
+          report "$name" "$t0" fail "$verdict (rc=${rc:-?}) [batch]"
+        elif [ "$rc" != "0" ]; then
+          report "$name" "$t0" fail "$verdict, but exited rc=${rc:-?} [batch]"
         elif [ -n "$bad" ]; then
           report "$name" "$t0" fail "$verdict, but forbidden libs mapped: $(echo "$bad" | tr '\n' ' ') [batch]"
         else
@@ -526,11 +539,19 @@ batch_probes() {
     fi
 
     if "$RUN" wait-line "$status_file" "^DONE ${name} " 45; then
+      status_line="$("$RUN" cat "$status_file" 2>/dev/null | tr -d '\r' | grep -E "^DONE ${name} " | tail -n 1)"
+      rc="${status_line##*rc=}"
       verdict="$("$RUN" cat "$log_rel" 2>/dev/null | tr -d '\r' | grep -E '^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)' | tail -n 1)"
       case "$verdict" in
-        PASS*|"RESULT PASS"*) report "$name" "$t0" ok "$verdict [batch]" ;;
-        "") report "$name" "$t0" fail "no verdict in $log_rel [batch]" ;;
-        *) report "$name" "$t0" fail "$verdict [batch]" ;;
+        PASS*|"RESULT PASS"*)
+          if [ "$rc" = "0" ]; then
+            report "$name" "$t0" ok "$verdict [batch]"
+          else
+            report "$name" "$t0" fail "$verdict, but exited rc=${rc:-?} [batch]"
+          fi
+          ;;
+        "") report "$name" "$t0" fail "no verdict in $log_rel (rc=${rc:-?}) [batch]" ;;
+        *) report "$name" "$t0" fail "$verdict (rc=${rc:-?}) [batch]" ;;
       esac
       idx=$((idx + 1))
     else
@@ -550,13 +571,13 @@ batch_probes() {
   "$RUN" end
 }
 
-quick=(hello64 hello32 vk-arm64 vk-x64 vk-x86 aio64-dx11 aio32-dx9)
+quick=(hello64 hello32 vk-arm64 vk-x64 vk-x86 keyedmutex64 crash64-ec aio64-dx11 aio32-dx9)
 case "${1:-}" in
   "") tests=("${quick[@]}") ;;
   full)
     tests=(hello64 hello32 vk-arm64 vk-x64 vk-x86)
     for bits in 64 32; do for api in vk gl dx7 dx8 dx9 dx10 dx11 dx12; do tests+=("aio$bits-$api"); done; done
-    tests+=(presentwait64 presentwait32 audio64 audio32 media64 media32 tls64 tls32 dns64 dns32 input64 input32 font cow maps winver fsyncstress p0test crash64 crash32) ;;
+    tests+=(presentwait64 presentwait32 audio64 audio32 media64 media32 tls64 tls32 dns64 dns32 input64 input32 font cow maps winver fsyncstress p0test keyedmutex64 crash64 crash32 crash64-ec crash64-d3d11) ;;
   -h|--help) sed -n '2,16p' "$0" >&2; exit 2 ;;
   *) tests=("$@") ;;
 esac

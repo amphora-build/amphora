@@ -101,6 +101,10 @@ internal class FramePacingTracker(
     var version: Long = 0L
         private set
 
+    /** Total number of accepted 3D presents seen (including warmup and post-gap frames). */
+    var totalPresents: Long = 0L
+        private set
+
     /** Timestamp of the newest 3D present seen, or 0 before the first. */
     val lastPresentNs: Long get() = if (hasLast) lastNs else 0L
 
@@ -108,10 +112,12 @@ internal class FramePacingTracker(
         if (!hasLast) {
             lastNs = timestampNs
             hasLast = true
+            totalPresents++
             return
         }
         val deltaNs = timestampNs - lastNs
         if (deltaNs <= 0L) return
+        totalPresents++
         lastNs = timestampNs
         if (deltaNs >= 50_000_000L) {
             stallEndNs[stallHead] = timestampNs

@@ -23,6 +23,7 @@ import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -156,78 +157,100 @@ class MultiGameMatrixTest {
         assertTrue("One or more matrix entries failed: $entries", entries.all { it.ok })
     }
 
-    private fun runGameCase(name: String, exe: File, renderMs: Long, shotName: String): GameEntryReport {
+    private fun runGameCase(
+        name: String,
+        exe: File,
+        renderMs: Long,
+        shotName: String,
+        requirePresents: Boolean = true,
+    ): GameEntryReport {
         val t0 = SystemClock.elapsedRealtime()
         return runBlocking {
-            sdk.sessions.end()
-            sdk.library.games.filterNotNull().first()
-            val game =
-                when (val added = sdk.library.add(exe)) {
-                    is AddResult.Added -> added.game
-                    is AddResult.AlreadyAdded -> added.game
-                    is AddResult.Rejected -> error("Add $name failed: ${added.reason}")
+            val collector = launch { sdk.sessions.state.collect {} }
+            try {
+                sdk.sessions.end()
+                sdk.library.games.filterNotNull().first()
+                val game =
+                    when (val added = sdk.library.add(exe)) {
+                        is AddResult.Added -> added.game
+                        is AddResult.AlreadyAdded -> added.game
+                        is AddResult.Rejected -> error("Add $name failed: ${added.reason}")
+                    }
+                val launchResult = sdk.sessions.launch(LaunchTarget.Play(game))
+                if (launchResult !is LaunchResult.Started) {
+                    return@runBlocking GameEntryReport(name = name, ok = false, detail = "launch: $launchResult")
                 }
-            val launchResult = sdk.sessions.launch(LaunchTarget.Play(game))
-            if (launchResult !is LaunchResult.Started) {
-                return@runBlocking GameEntryReport(name = name, ok = false, detail = "launch: $launchResult")
-            }
-            val sid = launchResult.sessionId
-            var reachedRunning = false
-            val deadline = SystemClock.elapsedRealtime() + 60_000L
-            while (SystemClock.elapsedRealtime() < deadline) {
-                val st = sdk.sessions.state.value
-                if (st is SessionState.Live && st.session.id == sid && st.session.phase == SessionPhase.Running) {
-                    reachedRunning = true
-                    break
+                val sid = launchResult.sessionId
+                var reachedRunning = false
+                val deadline = SystemClock.elapsedRealtime() + 60_000L
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val st = sdk.sessions.state.value
+                    if (st is SessionState.Live && st.session.id == sid && st.session.phase == SessionPhase.Running) {
+                        reachedRunning = true
+                        break
+                    }
+                    if (st is SessionState.Idle && st.last?.id == sid) break
+                    delay(250L)
                 }
-                if (st is SessionState.Idle && st.last?.id == sid) break
-                delay(250L)
-            }
 
-            if (reachedRunning) {
-                delay(renderMs)
-                device.takeScreenshot(File(outDir, shotName))
+                if (reachedRunning) {
+                    delay(renderMs)
+                    device.takeScreenshot(File(outDir, shotName))
+                }
+
+                sdk.sessions.end()
+                val ended: EndedSession? =
+                    withTimeout(20_000L) {
+                        (
+                            sdk.sessions.state.first {
+                                it is SessionState.Idle && it.last?.id == sid
+                            } as SessionState.Idle
+                            )
+                            .last
+                    }
+                val logFile = sdk.logs.file(sid)
+                val logText =
+                    if (logFile.isFile) {
+                        logFile.copyTo(File(logsDir, "$name-session.log"), overwrite = true)
+                        logFile.readText()
+                    } else {
+                        ""
+                    }
+                val pacingLine = logText.lineSequence().lastOrNull { it.contains("amphora: pacing ") }.orEmpty()
+                val frames = Regex("""frames=(\d+)""").find(pacingLine)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val presentsLine = logText.lineSequence().lastOrNull { it.contains("amphora: presents ") }.orEmpty()
+                val presents =
+                    Regex("""total=(\d+)""").find(presentsLine)?.groupValues?.get(1)?.toLongOrNull()
+                        ?: frames.toLong()
+                val avgFps =
+                    Regex("""avgFps=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val p50Ms = Regex("""p50Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val p99Ms = Regex("""p99Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                val jitterP95Ms =
+                    Regex("""jitterP95Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+
+                val ok = reachedRunning && ended != null && ended.problem == null && (!requirePresents || presents > 0L)
+                GameEntryReport(
+                    name = name,
+                    ok = ok,
+                    wallMs = SystemClock.elapsedRealtime() - t0,
+                    presents = presents,
+                    frames = frames,
+                    avgFps = avgFps,
+                    p50Ms = p50Ms,
+                    p99Ms = p99Ms,
+                    jitterP95Ms = jitterP95Ms,
+                    problem = ended?.problem?.javaClass?.simpleName,
+                    detail =
+                    if (ok) {
+                        "running=$reachedRunning presents=$presents frames=$frames avgFps=$avgFps"
+                    } else {
+                        "reachedRunning=$reachedRunning presents=$presents problem=${ended?.problem}"
+                    },
+                )
+            } finally {
+                collector.cancel()
             }
-
-            sdk.sessions.end()
-            val ended: EndedSession? =
-                withTimeout(20_000L) {
-                    (sdk.sessions.state.first { it is SessionState.Idle } as SessionState.Idle).last
-                }
-            val logFile = sdk.logs.file(sid)
-            val logText =
-                if (logFile.isFile) {
-                    logFile.copyTo(File(logsDir, "$name-session.log"), overwrite = true)
-                    logFile.readText()
-                } else {
-                    ""
-                }
-            val pacingLine = logText.lineSequence().lastOrNull { it.contains("amphora: pacing ") }.orEmpty()
-            val frames = Regex("""frames=(\d+)""").find(pacingLine)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val avgFps = Regex("""avgFps=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val p50Ms = Regex("""p50Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val p99Ms = Regex("""p99Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            val jitterP95Ms =
-                Regex("""jitterP95Ms=([0-9.]+)""").find(pacingLine)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-
-            val ok = reachedRunning && ended != null && ended.problem == null
-            GameEntryReport(
-                name = name,
-                ok = ok,
-                wallMs = SystemClock.elapsedRealtime() - t0,
-                frames = frames,
-                avgFps = avgFps,
-                p50Ms = p50Ms,
-                p99Ms = p99Ms,
-                jitterP95Ms = jitterP95Ms,
-                problem = ended?.problem?.javaClass?.simpleName,
-                detail =
-                if (ok) {
-                    "running=$reachedRunning frames=$frames avgFps=$avgFps"
-                } else {
-                    "reachedRunning=$reachedRunning problem=${ended?.problem}"
-                },
-            )
         }
     }
 
@@ -319,6 +342,7 @@ class MultiGameMatrixTest {
         val name: String,
         val ok: Boolean,
         val wallMs: Long = 0L,
+        val presents: Long = 0L,
         val frames: Int = 0,
         val avgFps: Double = 0.0,
         val p50Ms: Double = 0.0,
