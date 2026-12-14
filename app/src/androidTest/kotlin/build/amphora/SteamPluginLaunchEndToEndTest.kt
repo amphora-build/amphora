@@ -55,6 +55,8 @@ import org.junit.runner.RunWith
  * - `-e keepInstalled=true|false` (default `false` for freshly installed games)
  * - `-e holdSeconds=<N>` (default `30`, how long to observe `SessionPhase.Running` before ending;
  *   gives heavy/DLC titles time to finish loading and present 3D frames before ending)
+ * - `-e installTimeoutSec=<N>` (default `2700`, anonymous Steam CDN installs of 1–2 GB titles)
+ * - `-e sessionTimeoutSec=<N>` (default `300`, Wine boot to `Running` / idle settle)
  * - `-e requireRenderedFrames=true|false` (default `true`, requires `pacing frames>0` so static Win32 error dialogs fail)
  */
 @RunWith(AndroidJUnit4::class)
@@ -177,7 +179,7 @@ class SteamPluginLaunchEndToEndTest {
                 val started = host.install(expectedPluginId, sourceGameId, variant!!.id)
                 var lastLoggedPct = -1
                 val done =
-                    withTimeout(INSTALL_TIMEOUT_MS) {
+                    withTimeout(installTimeoutMs()) {
                         host.installs
                             .map { list -> list.firstOrNull { it.installId == started.installId } }
                             .filterNotNull()
@@ -242,7 +244,7 @@ class SteamPluginLaunchEndToEndTest {
             assertTrue("Amphora runtime is not ready: $runtime", runtime is RuntimeState.Ready)
 
             sdk.sessions.end()
-            withTimeout(SESSION_TIMEOUT_MS) { sdk.sessions.state.first { it is SessionState.Idle } }
+            withTimeout(sessionTimeoutMs()) { sdk.sessions.state.first { it is SessionState.Idle } }
 
             // Re-wake & unlock right before launching SessionActivity (downloads can exceed screen timeout).
             device.wakeUp()
@@ -257,7 +259,7 @@ class SteamPluginLaunchEndToEndTest {
             )
 
             val settled =
-                withTimeout(SESSION_TIMEOUT_MS) {
+                withTimeout(sessionTimeoutMs()) {
                     sdk.sessions.state.first { state ->
                         (
                             state is SessionState.Live && state.session.id == sessionId &&
@@ -283,7 +285,7 @@ class SteamPluginLaunchEndToEndTest {
                     }
                 }
                 if (!exitedEarly) {
-                    val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 120) * 1000L
+                    val holdMs = argInt("holdSeconds", DEFAULT_HOLD_SECONDS).coerceIn(2, 180) * 1000L
                     val earlyExit =
                         withTimeoutOrNull(holdMs) {
                             sdk.sessions.state.first { state ->
@@ -305,7 +307,7 @@ class SteamPluginLaunchEndToEndTest {
                 }
             }
             val ended =
-                withTimeout(SESSION_TIMEOUT_MS) {
+                withTimeout(sessionTimeoutMs()) {
                     sdk.sessions.state
                         .map { state -> (state as? SessionState.Idle)?.last?.takeIf { it.id == sessionId } }
                         .filterNotNull()
@@ -446,6 +448,12 @@ class SteamPluginLaunchEndToEndTest {
     private fun argInt(key: String, default: Int): Int =
         InstrumentationRegistry.getArguments().getString(key)?.toIntOrNull() ?: default
 
+    private fun installTimeoutMs(): Long =
+        argInt("installTimeoutSec", (INSTALL_TIMEOUT_MS / 1000).toInt()).coerceIn(60, 3_600) * 1000L
+
+    private fun sessionTimeoutMs(): Long =
+        argInt("sessionTimeoutSec", (SESSION_TIMEOUT_MS / 1000).toInt()).coerceIn(30, 600) * 1000L
+
     private companion object {
         const val TAG = "SteamPluginE2E"
         const val VAPOR_PACKAGE = "org.vapor.steam"
@@ -453,11 +461,11 @@ class SteamPluginLaunchEndToEndTest {
         const val DEPOTCORE_PACKAGE = "io.github.depotcore.amphora"
         const val DEPOTCORE_PLUGIN_ID = "io.github.depotcore.steam"
         const val DEFAULT_APP_ID = "588430"
-        const val INSTALL_TIMEOUT_MS = 600_000L
+        const val INSTALL_TIMEOUT_MS = 2_700_000L
         const val RUNTIME_CHECK_MS = 30_000L
         const val RUNTIME_INSTALL_TIMEOUT_MS = 300_000L
         const val FOREGROUND_TIMEOUT_MS = 15_000L
-        const val SESSION_TIMEOUT_MS = 180_000L
+        const val SESSION_TIMEOUT_MS = 300_000L
         const val DEFAULT_HOLD_SECONDS = 30
         val PACING_FRAMES_REGEX = Regex("""amphora:\s+pacing\s+frames=(\d+)""")
     }
