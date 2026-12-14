@@ -5,21 +5,21 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 ## Read First
 
 1. `docs/TRACKING.md`: current milestone status, device evidence, and known issues.
-2. `docs/research/12-REWRITE-DESIGN.md`: settled architectural decisions D1–D17. Ask the user before proposing or implementing any change that conflicts with them.
+2. `docs/research/12-REWRITE-DESIGN.md`: settled architectural decisions D1–D18. Ask the user before proposing or implementing any change that conflicts with them.
 3. `docs/research/13-SETTINGS-CATALOG.md`: settings catalog and precedence layers.
 4. `docs/UI-DESIGN-SYSTEM.md`: `:ui` component catalog, tokens, motion rules, header budget, and IME focus contract (read before changing any UI).
 
-## Related Repositories (all local under `~/co/github/`)
+## Related Repositories (local directories under `~/co/github/`)
 
-| Directory | Role |
+| Local Dir (`GitHub repo`) | Role |
 |---|---|
-| `amphora-build/amphora` (this repo) | `:sdk`, `:ui`, `:app`, `:sample` (`:sdk`-only second host), `:plugin-{api,host,fixture,tck}` (doc 17), docs, `tools/` |
-| `amphora-build/amphora-engine` | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, Turnip, Wrapper; CI publishes runtime Releases on `main` |
-| `amphora-build/amphora-cache` | Cloudflare Worker + R2 Ed25519-signed CDN for Runtime / Fixes / Fossilize Shader Cloud + reusable publish Actions |
-| `amphora-build/amphora-plugin-itch` | Standalone itch.io game-source plugin APK (`build.amphora.plugin.itch`, consumes `build.amphora:amphora-plugin-api`) |
-| `amphora-build/amphora-plugin-vapor` | Anonymous Steam game-source plugin APK (`org.vapor.steam`, zero Steam account / credentials) |
-| `amphora-build/proton-wine` | Wine source on `amphora/exp-11.0-20261123b` (`amphora-build/proton-wine`) |
-| `depotcore` | Standalone Steam depot library (`:depotcore-core`, `:depotcore-steam`) and companion plugin APK (`io.github.depotcore.amphora`) |
+| `amphora-steam` (`amphora-build/amphora`, this repo) | `:sdk`, `:ui`, `:app`, `:sample` (`:sdk`-only second host), `:plugin-{api,host,fixture,tck}` (doc 17), docs, `tools/` |
+| `amphora-engine` (`amphora-build/amphora-engine`) | BuildStream build for Wine, FEX, DXVK, vkd3d-proton, Turnip, Wrapper; CI publishes runtime Releases on `main` |
+| `amphora-cache` (`amphora-build/amphora-cache`) | Cloudflare Worker + R2 Ed25519-signed CDN for Runtime / Fixes / Fossilize Shader Cloud + reusable publish Actions |
+| `amphora-plugin-itch` (`amphora-build/amphora-plugin-itch`) | Standalone itch.io game-source plugin APK (`build.amphora.plugin.itch`, consumes `build.amphora:amphora-plugin-api`) |
+| `amphora-plugin-vapor` (`amphora-build/amphora-plugin-vapor`) | Anonymous Steam game-source plugin APK (`org.vapor.steam`, zero Steam account / credentials) |
+| `wine-arm64ec` (`amphora-build/proton-wine`) | Active Wine source on `amphora/exp-11.0-20261123b` (do **not** edit legacy `~/co/github/proton-wine` or `~/co/github/amphora`) |
+| `depotcore` (`depotcore/depotcore`) | Standalone Steam depot library (`:depotcore-core`, `:depotcore-steam`) and companion plugin APK (`io.github.depotcore.amphora`) |
 
 ## Commands
 
@@ -28,7 +28,7 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 ./gradlew spotlessCheck lint testDebugUnitTest assembleDebug   # CI gate (.github/workflows/android.yml)
 ./gradlew :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal && tools/check-sdk-api.sh
 adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk   # Package: build.amphora
-tools/device/smoke.sh            # Fast smoke (~20s); `smoke.sh full` runs full 39-item suite
+tools/device/smoke.sh            # Fast smoke (~25s); `smoke.sh full` runs full 45-item suite
 tools/device/plugin-tck.sh       # 7-test Plugin Protocol v1.0 TCK (`PLUGIN_PKG=...` for external plugins)
 ```
 
@@ -39,7 +39,7 @@ After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; afte
 - `:app` may only consume `:sdk`'s public API; keep engine internals in `build.amphora.sdk.internal` marked `internal`. `:sample` must never depend on `:ui`: it proves a non-Amphora-themed host can embed `:sdk`.
 - `:sdk` is in active `0.x` development (`SDK_VERSION = 0.3.0`): **public API is NOT frozen**. Evolve `:sdk`'s public API cleanly whenever a feature belongs in the SDK (never duplicate shadow types in `internal/` or push SDK capabilities into `:app` just to keep the snapshot hash unchanged), then refresh the accidental-drift guard via `tools/check-sdk-api.sh --update`.
 - `:ui` is the single source of truth for reusable UI controls (`SearchField`, `TextInput`, `Segmented`, `Chip`, `GameCover`, `Modifier.pressScale`, etc.) per `docs/UI-DESIGN-SYSTEM.md`; never duplicate `BasicTextField`, search bars, card press animations, or cover placeholders inside `:app`.
-- `:plugin-api` (AIDL contract, doc 17) depends on nothing but the Android SDK and Kotlin stdlib: no `:sdk`, `:ui`, Compose or coroutines (its build script strips the convention's coroutines dependency); never use `Bundle`. Prefer append-only AIDL evolution (`tools/check-plugin-api.sh --update`) to stay compatible with installed plugin APKs; when an intentional breaking protocol change is coordinated across plugins, use `tools/check-plugin-api.sh --update --force-breaking`.
+- `:plugin-api` (AIDL contract, doc 17) depends on nothing but the Android SDK and Kotlin stdlib: no `:sdk`, `:ui`, Compose or coroutines (its build script strips the convention's coroutines dependency); never use `Bundle`. There are no external third-party plugins yet—prefer append-only evolution (`tools/check-plugin-api.sh --update`) to avoid unnecessary churn across installed APKs, and feel free to make clean breaking protocol improvements coordinated across our first-party plugins (`amphora-plugin-itch`, `amphora-plugin-vapor`, `depotcore`) using `tools/check-plugin-api.sh --update --force-breaking`.
 - Do not add speculative extension points or interfaces until a second implementation exists (D1). Do not add Box64 or leave an interface for it (D5).
 - Every user-facing setting belongs in `SettingsCatalog` with group, description, default, and rationale (D6); override precedence is `Recipe Default < User Global < Maintained Per-Game Fix < User Per-Game` (D15).
 - Zero backwards compatibility with legacy implementations (`amphora_old`, `imagefs`); treat them as read-only reference (D11).
