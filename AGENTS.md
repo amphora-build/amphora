@@ -28,11 +28,14 @@ Amphora: an engine for running Windows games on Android, designed as an embeddab
 ./gradlew spotlessCheck lint testDebugUnitTest assembleDebug   # CI gate (.github/workflows/android.yml)
 ./gradlew :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal && tools/check-sdk-api.sh
 adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk   # Package: build.amphora
-tools/device/smoke.sh            # Fast smoke (~25s); `smoke.sh full` runs full 45-item suite
+tools/device/smoke.sh            # Engine regression guard (~25-45s; runtime/driver/SessionHost changes ONLY, NOT UI-only edits); `smoke.sh full` runs full 45-item suite
 tools/device/plugin-tck.sh       # 7-test Plugin Protocol v1.0 TCK (`PLUGIN_PKG=...` for external plugins)
 ```
 
-After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`; after UI or session lifecycle changes, verify on Y700. For runtime changes, build a pure CI runtime on remote GCP `amphora-builder` (never build locally on Mac/VM), then install and verify with `smoke.sh`. Test scripts wait on headless `RunActivity` completion events—never add `sleep N`.
+After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`. Match device verification to what actually changed:
+- **UI / app / settings / interaction-only changes**: verify the changed screen/flow directly on Y700; **do NOT run `smoke.sh` as a ritual** (it runs headless `RunActivity` engine probes and has zero coverage of app UI or interactive flows).
+- **Runtime / Wine / FEX / GPU driver / `:sdk` launch-pipeline (`SessionHost`, `SessionPlanner`, `PrefixStore`) changes**: build a pure CI runtime on remote GCP `amphora-builder` (never build locally on Mac/VM) when engine binaries change, then install and run `smoke.sh` once to guard against low-level regressions.
+- **Game compatibility & cross-GPU checks**: use real games (Vapor/local) and GCP FTL (`tools/device/ftl-matrix.sh`) rather than treating synthetic smoke probes as compatibility proof. Test scripts wait on real completion/first-frame events—never add `sleep N`.
 
 ## Conventions
 
