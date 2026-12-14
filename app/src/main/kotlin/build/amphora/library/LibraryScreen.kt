@@ -62,8 +62,7 @@ import build.amphora.game.ExeRole
 import build.amphora.game.GameExeScanner
 import build.amphora.game.LaunchOptionsSheet
 import build.amphora.plugin.host.ActiveInstall
-import build.amphora.plugins.DownloadsHeaderPill
-import build.amphora.plugins.DownloadsSideSheet
+import build.amphora.plugins.DownloadsEntry
 import build.amphora.plugins.clearFinishedInstalls
 import build.amphora.plugins.controlInstall
 import build.amphora.plugins.retryInstall
@@ -154,7 +153,6 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     var hasStorageAccess by remember { mutableStateOf(StorageAccess.granted()) }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
-    var downloadsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var quick by remember { mutableStateOf<QuickTarget?>(null) }
     var launchOptionsGame by remember { mutableStateOf<Game?>(null) }
     // One add at a time from the empty-library discovery panel: repeated taps never double-add.
@@ -268,7 +266,6 @@ fun LibraryScreen(
                     query = ui.query,
                     onQuery = model::setQuery,
                     onAddGame = onAddGame,
-                    onOpenDownloads = { downloadsSheetOpen = true },
                 )
             },
         ) { layout ->
@@ -648,17 +645,6 @@ fun LibraryScreen(
             }
         }
 
-        HomeDownloadsSheet(
-            visible = downloadsSheetOpen,
-            titleOf = { install ->
-                install.title
-                    ?: allGames.orEmpty().firstOrNull { it.id == install.gameId }?.title
-                    ?: install.sourceGameId
-            },
-            sourceOf = { install -> pluginNames[install.pluginId] ?: install.pluginId },
-            onOpenGame = onOpenGame,
-            onDismiss = { downloadsSheetOpen = false },
-        )
         GameQuickActions(
             target = quick,
             running = quick?.game?.id != null && quick?.game?.id == ui.liveGameId,
@@ -699,7 +685,6 @@ private fun LibraryHeader(
     query: String,
     onQuery: (String) -> Unit,
     onAddGame: () -> Unit,
-    onOpenDownloads: () -> Unit,
 ) {
     val colors = Amphora.colors
     val compact = Amphora.compact
@@ -749,8 +734,6 @@ private fun LibraryHeader(
                 search(Modifier.width(300.dp))
             }
             Spacer(Modifier.width(10.dp))
-            // Downloads live in the header, out of the list: progress never shifts the stage.
-            DownloadsHeaderPill(onOpen = onOpenDownloads, modifier = Modifier.padding(end = 10.dp))
             AmphoraButton(
                 stringResource(R.string.btn_add),
                 onAddGame,
@@ -761,6 +744,8 @@ private fun LibraryHeader(
                 badgeDescription =
                 pluralStringResource(R.plurals.library_add_badge_description, newDiscoveryCount, newDiscoveryCount),
             )
+            // Downloads end the header as on every page (out of the list: progress never shifts the stage).
+            DownloadsEntry(Modifier.padding(start = 10.dp))
         }
         if (showSearch && compact) search(Modifier.fillMaxWidth())
     }
@@ -880,31 +865,6 @@ private fun EmptyLibraryActions(onOpenStore: () -> Unit, onAddGame: () -> Unit) 
             icon = Icons.Outlined.Folder,
         )
     }
-}
-
-/** Home's downloads sheet, collecting the installs itself so live progress never recomposes the library. */
-@Composable
-private fun HomeDownloadsSheet(
-    visible: Boolean,
-    titleOf: (ActiveInstall) -> String,
-    sourceOf: (ActiveInstall) -> String,
-    onOpenGame: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val graph = LocalAppGraph.current
-    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
-    DownloadsSideSheet(
-        visible = visible,
-        installs = installs,
-        titleOf = titleOf,
-        sourceOf = sourceOf,
-        onControl = { install, action -> graph.controlInstall(install, action) },
-        onRetry = { install -> graph.retryInstall(install) },
-        onOpenGame = onOpenGame,
-        onDismiss = onDismiss,
-        width = if (Amphora.compact) null else 440.dp,
-        onClearFinished = { graph.clearFinishedInstalls() },
-    )
 }
 
 /** Which games the grid shows: everything, store installs, or local executables. */

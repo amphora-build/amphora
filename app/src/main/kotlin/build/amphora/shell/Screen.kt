@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import build.amphora.R
+import build.amphora.plugins.DownloadsEntry
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.theme.Amphora
 import build.amphora.ui.theme.WidthClass
@@ -235,8 +236,11 @@ fun ScreenHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                content = actions,
-            )
+            ) {
+                actions()
+                // Every header ends in the downloads entry, so it sits in one corner on every page.
+                DownloadsEntry()
+            }
         }
         if (subtitle != null) {
             Spacer(Modifier.height(2.dp))

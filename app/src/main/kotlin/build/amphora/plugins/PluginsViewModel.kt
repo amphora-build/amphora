@@ -21,7 +21,6 @@ import kotlinx.coroutines.launch
 
 data class PluginsUi(
     val plugins: List<DiscoveredPlugin> = emptyList(),
-    val installs: List<ActiveInstall> = emptyList(),
     /** Plugin-installed games keyed by `Game.id`. */
     val managed: Map<String, ManagedGameRecord> = emptyMap(),
     val games: List<Game> = emptyList(),
@@ -38,18 +37,12 @@ class PluginsViewModel(private val graph: AppGraph) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
 
     val ui: StateFlow<PluginsUi> =
-        combine(host.plugins, host.installs, host.managedGames, graph.sdk.library.games, refreshing) {
-                plugins,
-                installs,
-                managed,
-                games,
-                busy,
-            ->
-            PluginsUi(plugins, installs, managed, games.orEmpty(), busy)
+        combine(host.plugins, host.managedGames, graph.sdk.library.games, refreshing) { plugins, managed, games, busy ->
+            PluginsUi(plugins, managed, games.orEmpty(), busy)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            PluginsUi(host.plugins.value, host.installs.value, host.managedGames.value),
+            PluginsUi(host.plugins.value, host.managedGames.value),
         )
 
     /** On entry and resume: plugins may have been installed, updated or removed meanwhile. */
@@ -80,10 +73,6 @@ class PluginsViewModel(private val graph: AppGraph) : ViewModel() {
             plugin.displayName,
         ),
     ) { host.disable(plugin.packageName, removeInstalledFiles, plugin.pluginId) }
-
-    fun control(install: ActiveInstall, action: Int) = graph.controlInstall(install, action)
-
-    fun retry(install: ActiveInstall) = graph.retryInstall(install)
 }
 
 /**

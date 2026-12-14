@@ -113,6 +113,7 @@ import build.amphora.plugin.SyncStatus
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.CloudSyncProgress
 import build.amphora.plugin.host.ManagedGameRecord
+import build.amphora.plugins.DownloadsEntry
 import build.amphora.plugins.InstallRow
 import build.amphora.plugins.SourceMetadataBadges
 import build.amphora.plugins.VariantAction
@@ -329,6 +330,8 @@ private fun GameContent(
             header = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconAction(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.nav_back), onBack)
+                    Spacer(Modifier.weight(1f))
+                    DownloadsEntry()
                 }
             },
         ) { layout ->

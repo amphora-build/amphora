@@ -28,6 +28,7 @@ import build.amphora.plugin.PluginContract
 import build.amphora.plugin.SyncDirection
 import build.amphora.plugin.SyncResolution
 import build.amphora.plugin.SyncStatus
+import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.CloudSyncCancelHandle
 import build.amphora.plugin.host.CloudSyncOutcome
 import build.amphora.plugin.host.CloudSyncProgress
@@ -123,10 +124,35 @@ class AppGraph(val app: Application) {
     /** Host-owned local game discovery (MediaStore index + pinned folder supplemental scan). */
     val discovery: DiscoveryCoordinator by lazy { DiscoveryCoordinator(app, sdk, ::plugins, scope) }
 
-    private val downloadTracker: DownloadSpeedTracker by lazy { DownloadSpeedTracker(plugins.installs, scope) }
+    private val downloadTracker: DownloadSpeedTracker by lazy {
+        DownloadSpeedTracker(plugins.installs, scope, freeBytes = {
+            android.os.StatFs(app.filesDir.path).availableBytes
+        })
+    }
 
     /** Live aggregate download speed curve and totals shared across screens. */
     val downloadTelemetry: StateFlow<DownloadTelemetry> get() = downloadTracker.telemetry
+
+    private val _downloadsOpen = MutableStateFlow(false)
+
+    /** The one downloads sheet, hosted by the shell and opened from any page's header entry. */
+    val downloadsOpen: StateFlow<Boolean> = _downloadsOpen.asStateFlow()
+
+    fun openDownloads() {
+        _downloadsOpen.value = true
+    }
+
+    fun closeDownloads() {
+        _downloadsOpen.value = false
+    }
+
+    /** What a player calls an install: its store title, the library entry's, then the source id. */
+    fun installTitle(install: ActiveInstall): String = install.title
+        ?: sdk.library.games.value?.firstOrNull { it.id == install.gameId }?.title
+        ?: plugins.managedGames.value.entries.firstOrNull {
+            it.value.pluginId == install.pluginId && it.value.sourceGameId == install.sourceGameId
+        }?.let { sdk.library.find(it.key)?.title }
+        ?: install.sourceGameId
 
     private val _openGameRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -176,9 +202,7 @@ class AppGraph(val app: Application) {
             val seen = told ?: ended.mapTo(HashSet()) { it.installId }.also { told = it }
             for (install in ended) {
                 if (!seen.add(install.installId)) continue
-                val title = install.title
-                    ?: sdk.library.games.value?.firstOrNull { it.id == install.gameId }?.title
-                    ?: install.sourceGameId
+                val title = installTitle(install)
                 val gameId = install.gameId
                 when (install.status) {
                     InstallState.STATUS_DONE -> messages.show(

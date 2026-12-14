@@ -513,7 +513,7 @@
     <string name="system_addons_desc">可选组件，按需从上游下载，由配方锁定校验值。不在运行时里；所有前缀链接同一份。</string>
     <string name="system_mono_detail">.NET Framework · XNA / FNA · 下载 %1$s · 安装后 %2$s</string>
     <string name="pill_installed">已安装</string>
-    <string name="pill_installing">安装中</string>
+    <string name="pill_installing">下载中</string>
     <string name="btn_install">安装</string>
     <string name="system_mono_remove_title">移除 Wine Mono？</string>
     <string name="system_mono_remove_body">删除 %1$s，并移除所有前缀里的链接。重新安装之前，.NET Framework 程序无法启动。</string>
@@ -568,8 +568,8 @@
     <string name="btn_resume">继续</string>
     <string name="btn_cancel_install">取消</string>
     <string name="btn_dismiss">移除记录</string>
-    <string name="btn_open_game">打开游戏</string>
-    <string name="msg_install_started">正在安装 %1$s</string>
+    <string name="btn_open_game">游戏详情</string>
+    <string name="msg_install_started">开始下载 %1$s</string>
     <string name="msg_install_cancelled">安装已取消</string>
     <string name="catalog_connecting">正在连接 %1$s…</string>
     <string name="catalog_unavailable_title">插件不可用</string>
@@ -590,7 +590,7 @@
     <string name="catalog_empty_library_search_detail">可直接在上方搜索 %1$s 游戏安装，或在平台官网收藏/领取后点击刷新同步。</string>
     <string name="catalog_empty_library_detail">在 %1$s 官网收藏或领取游戏后，点击刷新即可同步到这里安装。</string>
     <string name="catalog_open_store_page">在浏览器查看</string>
-    <string name="catalog_game_page">游戏页</string>
+    <string name="catalog_game_page">游戏详情</string>
     <plurals name="catalog_installs_active">
         <item quantity="other">%1$d 个进行中</item>
     </plurals>
@@ -640,6 +640,21 @@
     <string name="downloads_readout_total">总进度</string>
     <string name="downloads_section_active">进行中</string>
     <string name="downloads_section_finished">已完成</string>
+    <string name="install_step_download">下载</string>
+    <string name="install_step_check">校验</string>
+    <string name="install_step_library">加入游戏库</string>
+    <plurals name="install_phase_small_files">
+        <item quantity="other">正在下载小文件 · 剩余 %1$d 个</item>
+    </plurals>
+    <string name="install_phase_small_files_hint">每个小文件都要一次网络往返，临近结束时速度会明显下降，属正常现象。</string>
+    <string name="install_phase_finalizing">数据已全部下载，正在校验并写入最后的文件</string>
+    <string name="install_phase_finalizing_hint">只读写本机存储，不再消耗流量；大文件需要几十秒。</string>
+    <string name="install_phase_verifying">正在校验已安装的文件</string>
+    <string name="install_phase_verifying_hint">损坏或缺失的部分会自动重新下载。</string>
+    <string name="downloads_readout_disk">磁盘写入</string>
+    <string name="downloads_readout_free">可用空间</string>
+    <string name="downloads_legend_network">网络</string>
+    <string name="downloads_legend_disk">磁盘</string>
     <string name="system_btn_licenses">开源许可证</string>
     <string name="licenses_title">开源许可证</string>
     <string name="licenses_subtitle">第三方软件与内置运行时组件许可说明</string>
@@ -961,9 +976,6 @@
     <string name="msg_install_failed">安装失败：%1$s</string>
     <string name="downloads_clear_finished">清空已完成</string>
     <string name="downloads_pill_failed">下载失败</string>
-    <plurals name="downloads_pill_active">
-        <item quantity="other">下载 %1$d</item>
-    </plurals>
     <string name="game_source_switch_branch">切换分支</string>
     <string name="game_source_starting_verify">正在连接来源并准备校验…</string>
     <string name="game_source_starting_update">正在准备更新…</string>

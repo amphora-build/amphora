@@ -164,7 +164,6 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
     val searchController = rememberSearchFieldController()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var downloadsSheetOpen by rememberSaveable(pluginId) { mutableStateOf(false) }
 
     // Only a user drag ends a search edit; the field's own bring-into-view scroll must not.
     LaunchedEffect(listState) {
@@ -338,28 +337,6 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 )
             },
         ) { layout ->
-            val active = installs.installs
-            val summaryBar: () -> Unit = {
-                if (active.isNotEmpty()) {
-                    item(key = "installs") {
-                        DownloadsSummaryBar(
-                            installs = active,
-                            titleOf = { install ->
-                                install.title
-                                    ?: installs.games.firstOrNull { it.id == install.gameId }?.title
-                                    ?: ui.games.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                                    ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                                    ?: install.sourceGameId
-                            },
-                            onOpenSheet = { downloadsSheetOpen = true },
-                            onDismissFinished = { graph.clearFinishedInstalls() },
-                        )
-                    }
-                }
-            }
-            // Downloads sit under the featured stage (as on the store hub), never between it and the header.
-            if (featured == null) summaryBar()
-
             when (val connection = ui.connection) {
                 CatalogConnection.Connecting -> {
                     item(key = "state") {
@@ -395,7 +372,6 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                                     onOpen = { model.openGame(featured) },
                                 )
                             }
-                            summaryBar()
                         }
                         catalogGrid(
                             layout = layout,
@@ -452,25 +428,6 @@ fun CatalogScreen(pluginId: String, onBack: () -> Unit, onOpenGame: (String) -> 
                 onDismiss = model::closeGame,
             )
         }
-
-        DownloadsSideSheet(
-            visible = downloadsSheetOpen && currentDetail == null,
-            installs = installs.installs,
-            titleOf = { install ->
-                install.title
-                    ?: installs.games.firstOrNull { it.id == install.gameId }?.title
-                    ?: ui.games.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                    ?: ui.searchResults.firstOrNull { it.sourceGameId == install.sourceGameId }?.title
-                    ?: install.sourceGameId
-            },
-            sourceOf = { name },
-            onControl = { install, action -> model.control(install, action) },
-            onRetry = { model.retry(it) },
-            onOpenGame = onOpenGame,
-            onDismiss = { downloadsSheetOpen = false },
-            width = if (wideScreen) 440.dp else null,
-            onClearFinished = { graph.clearFinishedInstalls() },
-        )
     }
 }
 
@@ -623,6 +580,7 @@ private fun CompactCatalogHeader(
                     onClick = onRefresh,
                     enabled = !refreshing,
                 )
+                DownloadsEntry(Modifier.padding(start = 4.dp))
             }
         }
 

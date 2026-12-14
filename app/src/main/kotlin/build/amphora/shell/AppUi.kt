@@ -145,6 +145,7 @@ import build.amphora.nav.SettingsRoute
 import build.amphora.nav.StoreGraph
 import build.amphora.nav.SystemRoute
 import build.amphora.plugins.CatalogScreen
+import build.amphora.plugins.GlobalDownloadsSheet
 import build.amphora.plugins.PluginsScreen
 import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.session.SessionState
@@ -403,6 +404,7 @@ fun AmphoraAppUi() {
                         }
                     }
                 }
+                GlobalDownloadsSheet(onOpenGame = { nav.navigate(GameRoute(it)) })
                 LaunchRevealOverlay(onProgress = { floodProgress = it })
                 val pendingCloudConflict by graph.launcher.pendingCloudConflict.collectAsStateWithLifecycle()
                 pendingCloudConflict?.let { conflict ->

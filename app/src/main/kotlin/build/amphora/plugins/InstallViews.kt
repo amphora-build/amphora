@@ -1,5 +1,6 @@
 package build.amphora.plugins
 
+import android.os.ParcelFileDescriptor
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -11,16 +12,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -31,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +43,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,16 +57,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import build.amphora.AppGraph
 import build.amphora.LocalAppGraph
 import build.amphora.R
+import build.amphora.library.HEADER_RATIO
+import build.amphora.plugin.ArtworkKind
 import build.amphora.plugin.InstallAction
 import build.amphora.plugin.InstallState
+import build.amphora.plugin.PluginException
 import build.amphora.plugin.host.ActiveInstall
 import build.amphora.plugin.host.TrustStatus
 import build.amphora.ui.components.AmphoraButton
 import build.amphora.ui.components.AmphoraSideSheet
 import build.amphora.ui.components.ButtonKind
 import build.amphora.ui.components.ButtonSize
+import build.amphora.ui.components.GameCover
 import build.amphora.ui.components.Hairline
 import build.amphora.ui.components.IconAction
 import build.amphora.ui.components.Panel
@@ -74,6 +87,10 @@ import build.amphora.ui.components.verticalScrollEdgeFade
 import build.amphora.ui.format.Formats
 import build.amphora.ui.format.formatEta
 import build.amphora.ui.theme.Amphora
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @StringRes
 private fun statusLabel(status: Int): Int = when (status) {
@@ -107,9 +124,51 @@ fun InstallStatusPill(install: ActiveInstall) {
 }
 
 /**
+ * Where a running install is, beyond its status: the phases that explain why a download slows
+ * near its end. Depots fetch big files first, so the tail is a storm of small files bound by one
+ * round trip each (bytes barely move while the file count climbs), then a whole-file check of the
+ * last big files once every byte is in (100 %, no traffic). Without naming these the tail reads as
+ * a stall.
+ */
+internal enum class InstallPhase { Downloading, SmallFiles, Finalizing, Verifying }
+
+/** The [InstallPhase] for a running or verifying install; null for every other status. */
+internal fun ActiveInstall.phase(): InstallPhase? {
+    val allBytesIn = bytesTotal > 0L && bytesDone >= bytesTotal
+    // A download reports VERIFYING for its own finishing pass; only a repair re-checks the files.
+    if (status ==
+        InstallState.STATUS_VERIFYING
+    ) {
+        return if (!verify &&
+            allBytesIn
+        ) {
+            InstallPhase.Finalizing
+        } else {
+            InstallPhase.Verifying
+        }
+    }
+    if (status != InstallState.STATUS_RUNNING) return null
+    if (allBytesIn) return InstallPhase.Finalizing
+    val filesLeft = (filesTotal - filesDone).coerceAtLeast(0)
+    val bytesLeft = (bytesTotal - bytesDone).coerceAtLeast(0L)
+    return if (filesTotal > 0 && filesLeft >= SMALL_FILE_TAIL_MIN && bytesLeft / filesLeft < SMALL_FILE_BYTES) {
+        InstallPhase.SmallFiles
+    } else {
+        InstallPhase.Downloading
+    }
+}
+
+/** Fewer files left than this is just the end of a download, not a small-file tail. */
+private const val SMALL_FILE_TAIL_MIN = 24
+
+/** Average bytes per remaining file under which each file costs more in round trips than bytes. */
+private const val SMALL_FILE_BYTES = 512L * 1024
+
+/**
  * One install from a game source: what it is, its live progress and the controls that apply now.
  * A finished install offers the game through [onOpenGame] (null where the row already sits on
  * that game's page, so no button leads nowhere); an ended one can be retried or dismissed.
+ * [cover] shows the store art beside the title where the row stands alone (the downloads sheet).
  */
 @Composable
 fun InstallRow(
@@ -120,10 +179,23 @@ fun InstallRow(
     onRetry: () -> Unit,
     onOpenGame: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    showCover: Boolean = false,
+    cover: ImageBitmap? = null,
 ) {
     val colors = Amphora.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showCover) {
+                GameCover(
+                    seed = install.sourceGameId,
+                    title = title,
+                    cover = cover,
+                    aspectRatio = HEADER_RATIO,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.width(96.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     title,
@@ -144,18 +216,29 @@ fun InstallRow(
             InstallStatusPill(install)
         }
         if (!install.isTerminal) {
+            install.phase()?.let { phase ->
+                Spacer(Modifier.height(10.dp))
+                PhaseLine(install, phase)
+            }
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ProgressTrack(install.fraction, ticks = false, height = 5.dp, modifier = Modifier.weight(1f))
+                val finalizing = install.phase() == InstallPhase.Finalizing || install.phase() == InstallPhase.Verifying
+                ProgressTrack(
+                    install.fraction.takeUnless { install.phase() == InstallPhase.Verifying },
+                    ticks = false,
+                    height = 5.dp,
+                    color = if (finalizing) colors.info else colors.accent,
+                    modifier = Modifier.weight(1f),
+                )
                 install.fraction?.let { frac ->
                     Text(
                         "${(frac * 100).toInt()}%",
                         style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.accent,
+                        color = if (finalizing) colors.info else colors.accent,
                         maxLines = 1,
                     )
                 }
@@ -249,111 +332,100 @@ fun InstallRow(
     }
 }
 
+/**
+ * The phase as a three-step track (download · check · add to library) and a line that says what is
+ * happening now and, for the slow phases, why it is slow, so a crawling tail never reads as a stall.
+ */
+@Composable
+private fun PhaseLine(install: ActiveInstall, phase: InstallPhase) {
+    val colors = Amphora.colors
+    val step = when (phase) {
+        InstallPhase.Downloading, InstallPhase.SmallFiles -> 0
+        InstallPhase.Finalizing, InstallPhase.Verifying -> 1
+    }
+    val steps = listOf(
+        stringResource(R.string.install_step_download),
+        stringResource(R.string.install_step_check),
+        stringResource(R.string.install_step_library),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.forEachIndexed { index, label ->
+                if (index > 0) {
+                    Box(
+                        Modifier
+                            .width(14.dp)
+                            .height(1.dp)
+                            .background(if (index <= step) colors.hairlineStrong else colors.hairline),
+                    )
+                }
+                val tone = when {
+                    index < step -> colors.ok
+                    index == step -> if (step == 0) colors.accent else colors.info
+                    else -> colors.textFaint
+                }
+                Box(Modifier.size(6.dp).clip(CircleShape).background(tone))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (index == step) colors.text else colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        val (line, hint) = when (phase) {
+            InstallPhase.Downloading -> null to null
+            InstallPhase.SmallFiles -> pluralStringResource(
+                R.plurals.install_phase_small_files,
+                (install.filesTotal - install.filesDone).coerceAtLeast(0),
+                (install.filesTotal - install.filesDone).coerceAtLeast(0),
+            ) to stringResource(R.string.install_phase_small_files_hint)
+            InstallPhase.Finalizing ->
+                stringResource(R.string.install_phase_finalizing) to
+                    stringResource(R.string.install_phase_finalizing_hint)
+            InstallPhase.Verifying ->
+                stringResource(R.string.install_phase_verifying) to
+                    stringResource(R.string.install_phase_verifying_hint)
+        }
+        if (line != null) {
+            Text(line, style = MaterialTheme.typography.bodySmall, color = colors.text)
+        }
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+        }
+    }
+}
+
 /** Pulsing while bytes are moving: not ended, not paused, no transient problem. */
 private val ActiveInstall.working: Boolean
     get() = !isTerminal && status != InstallState.STATUS_PAUSED && error == null
 
 /**
- * Fixed-height live downloads summary bar for a source page, under its stage. Tapping opens
- * [DownloadsSideSheet] as an overlay so the page never shifts; [onDismissFinished] (shown once
- * nothing is running) forgets the ended installs so a finished bar does not linger.
+ * The downloads entry every page shows at the right end of its header (the same place on every
+ * screen, so a download is always one press away), while something needs the player: running,
+ * paused or failed (a finished install is told by its toast). It names the game that leads the
+ * queue with a ring for its progress, never a bare count, and opens the shell's one downloads
+ * sheet. It collects the installs itself, so live progress recomposes this pill, never the page.
  */
 @Composable
-fun DownloadsSummaryBar(
-    installs: List<ActiveInstall>,
-    titleOf: (ActiveInstall) -> String,
-    onOpenSheet: () -> Unit,
-    modifier: Modifier = Modifier,
-    onDismissFinished: (() -> Unit)? = null,
-) {
-    val colors = Amphora.colors
-    val running = installs.firstOrNull { !it.isTerminal } ?: installs.first()
-    val activeCount = installs.count { !it.isTerminal }
-    val fraction = running.fraction
-    val percent = fraction?.takeIf { !running.isTerminal }?.let { "${(it * 100).toInt()}%" }
-    val speed = running.speedBps.takeIf { it > 0 && !running.isTerminal }?.let(Formats::rate)
-    Panel(modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .focusableClick(MaterialTheme.shapes.large, onClick = onOpenSheet)
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    StatusDot(tone = statusTone(running), pulse = running.working, size = 7.dp)
-                    Text(
-                        titleOf(running),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val meta = listOfNotNull(
-                        if (activeCount > 1) {
-                            pluralStringResource(R.plurals.catalog_installs_active, activeCount, activeCount)
-                        } else {
-                            null
-                        },
-                        // An ended install says how it ended rather than a frozen percentage.
-                        if (running.isTerminal) stringResource(statusLabel(running.status)) else percent,
-                        speed,
-                    ).joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(meta, style = Amphora.type.monoSmall, color = colors.textMuted, maxLines = 1)
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                if (activeCount == 0 && onDismissFinished != null) {
-                    IconAction(
-                        Icons.Outlined.Close,
-                        stringResource(R.string.downloads_clear_finished),
-                        onClick = onDismissFinished,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                }
-            }
-            if (activeCount > 0) {
-                ProgressTrack(fraction, ticks = false, height = 2.dp)
-            }
-        }
-    }
-}
-
-/**
- * The home header's downloads light: shown only while something needs the player (running,
- * paused or failed; a finished install is told by its toast), opening [onOpen]'s sheet. It
- * collects the installs itself, so live progress recomposes this pill, never the library.
- */
-@Composable
-fun DownloadsHeaderPill(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun DownloadsEntry(modifier: Modifier = Modifier) {
     val graph = LocalAppGraph.current
     val installs by graph.plugins.installs.collectAsStateWithLifecycle()
     val shown = installs.filter { !it.isTerminal || it.status == InstallState.STATUS_FAILED }
     if (shown.isEmpty()) return
-    val lead = shown.firstOrNull { !it.isTerminal } ?: shown.first()
-    val activeCount = shown.count { !it.isTerminal }
-    val label = when {
-        activeCount == 0 -> stringResource(R.string.downloads_pill_failed)
-        else -> listOfNotNull(
-            pluralStringResource(R.plurals.downloads_pill_active, activeCount, activeCount),
-            lead.fraction?.let { "${(it * 100).toInt()}%" },
-        ).joinToString(" · ")
-    }
+    val lead = shown.firstOrNull { it.working } ?: shown.firstOrNull { !it.isTerminal } ?: shown.first()
     val colors = Amphora.colors
     val shape = MaterialTheme.shapes.small
+    val tone = statusTone(lead)
+    val ink = if (tone == Tone.Neutral) colors.textMuted else colors.of(tone)
+    val phase = lead.phase()
+    val meta = when {
+        lead.status == InstallState.STATUS_FAILED -> stringResource(R.string.downloads_pill_failed)
+        phase == InstallPhase.Finalizing || phase == InstallPhase.Verifying ->
+            stringResource(R.string.install_step_check)
+        lead.status == InstallState.STATUS_RUNNING -> lead.fraction?.let { "${(it * 100).toInt()}%" }
+        else -> stringResource(statusLabel(lead.status))
+    }
     Row(
         modifier
             // One header band: the same 36dp as the search pill, `IconAction` and compact buttons.
@@ -361,19 +433,117 @@ fun DownloadsHeaderPill(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(colors.surfaceRaised)
             .border(1.dp, colors.hairlineStrong, shape)
-            .focusableClick(shape, onClickLabel = stringResource(R.string.downloads_sheet_title), onClick = onOpen)
-            .padding(horizontal = 12.dp),
+            .focusableClick(shape, onClickLabel = stringResource(R.string.downloads_sheet_title)) {
+                graph.openDownloads()
+            }
+            .padding(start = 6.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StatusDot(tone = statusTone(lead), pulse = lead.working, size = 7.dp)
+        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+            val fraction = lead.fraction?.takeIf { lead.status == InstallState.STATUS_RUNNING }
+            Canvas(Modifier.size(26.dp)) {
+                val stroke = 2.5.dp.toPx()
+                val inset = stroke / 2
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                drawArc(colors.hairlineStrong, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+                if (fraction != null) {
+                    drawArc(
+                        ink,
+                        -90f,
+                        360f * fraction,
+                        false,
+                        Offset(inset, inset),
+                        arcSize,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Icon(
+                when {
+                    lead.status == InstallState.STATUS_FAILED -> Icons.Outlined.ErrorOutline
+                    lead.status == InstallState.STATUS_PAUSED -> Icons.Outlined.Pause
+                    else -> Icons.Outlined.Download
+                },
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         Text(
-            label,
-            style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.Medium),
+            graph.installTitle(lead),
+            style = MaterialTheme.typography.labelLarge,
             color = colors.text,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 168.dp),
         )
+        if (meta != null) {
+            Text(meta, style = Amphora.type.monoSmall.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
+        }
+        if (shown.size > 1) {
+            Text(
+                "+${shown.size - 1}",
+                style = Amphora.type.monoSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+            )
+        }
     }
+}
+
+/**
+ * The shell's one downloads sheet, opened by any page's [DownloadsEntry]: Steam-style throughput
+ * chart (network and disk), free space, and every install with its cover, phase and controls.
+ */
+@Composable
+fun GlobalDownloadsSheet(onOpenGame: (String) -> Unit) {
+    val graph = LocalAppGraph.current
+    val open by graph.downloadsOpen.collectAsStateWithLifecycle()
+    val installs by graph.plugins.installs.collectAsStateWithLifecycle()
+    val plugins by graph.plugins.plugins.collectAsStateWithLifecycle()
+    DownloadsSideSheet(
+        visible = open,
+        installs = installs,
+        titleOf = graph::installTitle,
+        sourceOf = { install ->
+            plugins.firstOrNull { it.pluginId == install.pluginId }?.displayName?.ifBlank { null } ?: install.pluginId
+        },
+        onControl = { install, action -> graph.controlInstall(install, action) },
+        onRetry = { install -> graph.retryInstall(install) },
+        onOpenGame = onOpenGame,
+        onDismiss = graph::closeDownloads,
+        width = if (Amphora.compact) null else 460.dp,
+        onClearFinished = { graph.clearFinishedInstalls() },
+    )
+}
+
+/** The store cover of an install's game: memory and disk first, then the plugin, once per game. */
+@Composable
+private fun rememberInstallCover(install: ActiveInstall): ImageBitmap? {
+    val graph = LocalAppGraph.current
+    val cache = graph.pluginArtwork
+    return produceState(cache.peek(install.pluginId, install.sourceGameId), install.pluginId, install.sourceGameId) {
+        if (value == null) {
+            value = cache.getOrLoad(install.pluginId, install.sourceGameId) {
+                graph.fetchStoreCover(install.pluginId, install.sourceGameId)
+            }
+        }
+    }.value
+}
+
+private suspend fun AppGraph.fetchStoreCover(pluginId: String, sourceGameId: String): ByteArray? = try {
+    plugins.connect(pluginId)?.openArtwork(sourceGameId, ArtworkKind.COVER)?.let { pfd ->
+        withContext(Dispatchers.IO) {
+            ParcelFileDescriptor.AutoCloseInputStream(pfd).use(PluginArtworkCache::readBounded)
+        }
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: PluginException) {
+    null
+} catch (_: IOException) {
+    null
 }
 
 /**
@@ -382,7 +552,7 @@ fun DownloadsHeaderPill(onOpen: () -> Unit, modifier: Modifier = Modifier) {
  * page. The throughput telemetry is collected only while the sheet's content is composed.
  */
 @Composable
-fun DownloadsSideSheet(
+private fun DownloadsSideSheet(
     visible: Boolean,
     installs: List<ActiveInstall>,
     titleOf: (ActiveInstall) -> String,
@@ -455,10 +625,14 @@ fun DownloadsSideSheet(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (activeList.isNotEmpty()) {
-                SectionHeader(stringResource(R.string.downloads_section_active), tag = "${activeList.size}")
+            listOf(
+                R.string.downloads_section_active to activeList,
+                R.string.downloads_section_finished to finishedList,
+            ).forEach { (label, list) ->
+                if (list.isEmpty()) return@forEach
+                SectionHeader(stringResource(label), tag = "${list.size}")
                 Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
-                    activeList.forEachIndexed { idx, install ->
+                    list.forEachIndexed { idx, install ->
                         if (idx > 0) Hairline()
                         InstallRow(
                             install = install,
@@ -470,25 +644,8 @@ fun DownloadsSideSheet(
                                 onDismiss()
                                 onOpenGame(it)
                             },
-                        )
-                    }
-                }
-            }
-            if (finishedList.isNotEmpty()) {
-                SectionHeader(stringResource(R.string.downloads_section_finished), tag = "${finishedList.size}")
-                Panel(Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
-                    finishedList.forEachIndexed { idx, install ->
-                        if (idx > 0) Hairline()
-                        InstallRow(
-                            install = install,
-                            title = titleOf(install),
-                            source = sourceOf(install),
-                            onControl = { onControl(install, it) },
-                            onRetry = { onRetry(install) },
-                            onOpenGame = {
-                                onDismiss()
-                                onOpenGame(it)
-                            },
+                            showCover = true,
+                            cover = rememberInstallCover(install),
                         )
                     }
                 }
@@ -497,7 +654,10 @@ fun DownloadsSideSheet(
     }
 }
 
-/** Steam-style live download throughput chart (current, peak, total progress, and 60-sample graph). */
+/**
+ * Steam-style live throughput chart: network (accent bars and line) and disk writes (dashed info
+ * line) over the last 60 samples, with current, peak, disk, free space and total progress.
+ */
 @Composable
 private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
     val colors = Amphora.colors
@@ -524,6 +684,18 @@ private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
                 stringResource(R.string.downloads_readout_peak),
                 if (telemetry.peakBps > 0L) Formats.rate(telemetry.peakBps) else "—",
             )
+            Readout(
+                stringResource(R.string.downloads_readout_disk),
+                if (telemetry.diskBps > 0L) Formats.rate(telemetry.diskBps) else "0 B/s",
+                tone = if (telemetry.diskBps > 0L) Tone.Info else Tone.Neutral,
+            )
+            if (telemetry.freeBytes >= 0L) {
+                Readout(
+                    stringResource(R.string.downloads_readout_free),
+                    Formats.bytes(telemetry.freeBytes),
+                    tone = if (telemetry.freeBytes < telemetry.bytesTotal - telemetry.bytesDone) Tone.Danger else null,
+                )
+            }
             if (telemetry.bytesTotal > 0L) {
                 Readout(
                     stringResource(R.string.downloads_readout_total),
@@ -533,87 +705,111 @@ private fun DownloadSpeedGraph(telemetry: DownloadTelemetry) {
         }
 
         val samples = telemetry.samplesBps
-        val maxScale = (samples.maxOrNull() ?: 0L).coerceAtLeast(telemetry.peakBps).coerceAtLeast(1L)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(84.dp),
-        ) {
-            val finished = telemetry.bytesTotal > 0L && telemetry.bytesDone >= telemetry.bytesTotal
-            val tone = when {
-                telemetry.currentBps > 0L -> Tone.Accent
-                samples.isNotEmpty() && finished -> Tone.Ok
-                else -> Tone.Neutral
+        val disk = telemetry.diskSamplesBps
+        val maxScale = maxOf(samples.maxOrNull() ?: 0L, disk.maxOrNull() ?: 0L, telemetry.peakBps, 1L)
+        val finished = telemetry.bytesTotal > 0L && telemetry.bytesDone >= telemetry.bytesTotal
+        val tone = when {
+            telemetry.currentBps > 0L -> Tone.Accent
+            samples.isNotEmpty() && finished -> Tone.Ok
+            else -> Tone.Neutral
+        }
+        val ink = if (tone == Tone.Neutral) colors.textMuted else colors.of(tone)
+        val diskInk = colors.info
+        Canvas(Modifier.fillMaxWidth().height(84.dp)) {
+            val w = size.width
+            val h = size.height
+            // Subtle horizontal reference grid lines (25% / 50% / 75%).
+            for (step in 1..3) {
+                val y = h * (step / 4f)
+                drawLine(
+                    color = colors.hairline,
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = 1f,
+                )
             }
-            val ink = if (tone == Tone.Neutral) colors.textMuted else colors.of(tone)
-            Canvas(Modifier.fillMaxWidth().height(84.dp)) {
-                val w = size.width
-                val h = size.height
-                // Subtle horizontal reference grid lines (25% / 50% / 75%).
-                for (step in 1..3) {
-                    val y = h * (step / 4f)
-                    drawLine(
-                        color = colors.hairline,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1f,
+            if (samples.isEmpty()) return@Canvas
+
+            val slots = 60
+            val barGap = 2.dp.toPx()
+            val slotW = w / slots
+            val barW = (slotW - barGap).coerceAtLeast(1.5f)
+            fun x(i: Int, count: Int) = ((slots - count).coerceAtLeast(0) + i) * slotW + barW * 0.5f
+            fun y(value: Long) = h - (value.toFloat() / maxScale.toFloat()).coerceIn(0f, 1f) * (h - 6f)
+            val linePath = Path()
+            val fillPath = Path()
+            for (i in samples.indices) {
+                val yTop = y(samples[i])
+                val barH = (h - yTop).coerceAtLeast(if (samples[i] > 0L) 2f else 0f)
+                if (barH > 0f) {
+                    drawRoundRect(
+                        color = ink.copy(alpha = 0.24f),
+                        topLeft = Offset(x(i, samples.size) - barW * 0.5f, h - barH),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(1.5f, 1.5f),
                     )
                 }
-                if (samples.isEmpty()) return@Canvas
-
-                val slots = 60
-                val barGap = 2.dp.toPx()
-                val slotW = w / slots
-                val barW = (slotW - barGap).coerceAtLeast(1.5f)
-                val offsetIndex = (slots - samples.size).coerceAtLeast(0)
-                val linePath = Path()
-                val fillPath = Path()
-                var firstPoint = true
-                var lastX = 0f
-
-                for (i in samples.indices) {
-                    val frac = (samples[i].toFloat() / maxScale.toFloat()).coerceIn(0f, 1f)
-                    val barH = (frac * (h - 6f)).coerceAtLeast(if (samples[i] > 0L) 2f else 0f)
-                    val xLeft = (offsetIndex + i) * slotW
-                    val xCenter = xLeft + barW * 0.5f
-                    val yTop = h - barH
-
-                    if (barH > 0f) {
-                        drawRoundRect(
-                            color = ink.copy(alpha = 0.24f),
-                            topLeft = Offset(xLeft, yTop),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(1.5f, 1.5f),
-                        )
-                    }
-                    if (firstPoint) {
-                        linePath.moveTo(xCenter, yTop)
-                        fillPath.moveTo(xCenter, h)
-                        fillPath.lineTo(xCenter, yTop)
-                        firstPoint = false
+                if (i == 0) {
+                    linePath.moveTo(x(i, samples.size), yTop)
+                    fillPath.moveTo(x(i, samples.size), h)
+                }
+                linePath.lineTo(x(i, samples.size), yTop)
+                fillPath.lineTo(x(i, samples.size), yTop)
+            }
+            fillPath.lineTo(x(samples.lastIndex, samples.size), h)
+            fillPath.close()
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(colors = listOf(ink.copy(alpha = 0.22f), Color.Transparent)),
+            )
+            drawPath(
+                path = linePath,
+                color = ink,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            if (disk.any { it > 0L }) {
+                val diskPath = Path()
+                disk.forEachIndexed { i, value ->
+                    if (i ==
+                        0
+                    ) {
+                        diskPath.moveTo(x(i, disk.size), y(value))
                     } else {
-                        linePath.lineTo(xCenter, yTop)
-                        fillPath.lineTo(xCenter, yTop)
+                        diskPath.lineTo(x(i, disk.size), y(value))
                     }
-                    lastX = xCenter
                 }
-                if (!firstPoint) {
-                    fillPath.lineTo(lastX, h)
-                    fillPath.close()
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(ink.copy(alpha = 0.22f), ink.copy(alpha = 0.0f)),
-                        ),
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = ink,
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                }
+                drawPath(
+                    path = diskPath,
+                    color = diskInk,
+                    style = Stroke(
+                        width = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            LegendKey(ink, dashed = false, label = stringResource(R.string.downloads_legend_network))
+            LegendKey(diskInk, dashed = true, label = stringResource(R.string.downloads_legend_disk))
+        }
+    }
+}
+
+@Composable
+private fun LegendKey(color: Color, dashed: Boolean, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(Modifier.width(16.dp).height(2.dp)) {
+            drawLine(
+                color,
+                Offset(0f, size.height / 2),
+                Offset(size.width, size.height / 2),
+                strokeWidth = size.height,
+                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null,
+            )
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Amphora.colors.textMuted)
     }
 }
 
