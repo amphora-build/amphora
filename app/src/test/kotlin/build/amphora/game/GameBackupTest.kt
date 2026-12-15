@@ -1,5 +1,6 @@
 package build.amphora.game
 
+import build.amphora.sdk.container.PrefixRegistrySnapshot
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.library.PeArch
 import java.io.ByteArrayInputStream
@@ -283,5 +284,71 @@ class GameBackupTest {
         assertFalse(stalePrev.exists())
         assertFalse(staleArchive.exists())
         assertTrue(File(userdata, "save.dat").isFile)
+    }
+
+    @Test
+    fun roundTripPreservesRegistrySnapshotAndRejectsTamperedRegistry() {
+        val userdata = temp.newFolder("userdata-reg")
+        File(userdata, "slot1.sav").writeText("save-body")
+        val regSnapshot = PrefixRegistrySnapshot(
+            userReg = "WINE REGISTRY Version 2\n\n[Software\\\\Unity\\\\MyGame] 1700000000\n\"Score\"=dword:0000002a\n",
+        )
+
+        val zipBytes = ByteArrayOutputStream()
+        val exported =
+            GameBackup.exportToZip(
+                sampleGame(),
+                userdata,
+                mapOf("display.frameRate" to "60"),
+                zipBytes,
+                nowMs = 1_700_000_000_000L,
+                registry = regSnapshot,
+            )
+        assertEquals(1, exported.files)
+        assertTrue(exported.hasRegistry)
+
+        val restoreDir = temp.newFolder("restored-reg")
+        val restored = GameBackup.importFromZip(ByteArrayInputStream(zipBytes.toByteArray()), restoreDir)
+        assertEquals(1, restored.files)
+        assertEquals(regSnapshot.userReg, restored.registry.userReg)
+        assertEquals(null, restored.registry.systemReg)
+
+        // Registry-only backup (e.g. Unity PlayerPrefs game with 0 userdata files) succeeds without wiping existing userdata.
+        val emptyUserdata = temp.newFolder("empty-userdata")
+        val regOnlyZip = ByteArrayOutputStream()
+        val regOnlyExported = GameBackup.exportToZip(
+            sampleGame(),
+            emptyUserdata,
+            emptyMap(),
+            regOnlyZip,
+            registry = regSnapshot,
+        )
+        assertEquals(0, regOnlyExported.files)
+        assertTrue(regOnlyExported.hasRegistry)
+
+        val existingUserdata = temp.newFolder("existing-reg-only")
+        File(existingUserdata, "keep.txt").writeText("keep")
+        val regOnlyRestored = GameBackup.importFromZip(ByteArrayInputStream(regOnlyZip.toByteArray()), existingUserdata)
+        assertEquals(0, regOnlyRestored.files)
+        assertEquals(regSnapshot.userReg, regOnlyRestored.registry.userReg)
+        assertEquals("keep", File(existingUserdata, "keep.txt").readText())
+
+        // Tampered registrySha256 is rejected before touching target.
+        val tamperedZip = ByteArrayOutputStream()
+        ZipOutputStream(tamperedZip).use { z ->
+            z.putNextEntry(ZipEntry("registry/user.reg"))
+            z.write(regSnapshot.userReg!!.encodeToByteArray())
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("manifest.json"))
+            val manifestJson =
+                """{"format":2,"fileCount":0,"totalBytes":0,""" +
+                    """"filesSha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",""" +
+                    """"registrySha256":"deadbeef"}"""
+            z.write(manifestJson.encodeToByteArray())
+            z.closeEntry()
+        }
+        assertThrows(IOException::class.java) {
+            GameBackup.importFromZip(ByteArrayInputStream(tamperedZip.toByteArray()), existingUserdata)
+        }
     }
 }

@@ -344,6 +344,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         graph.scope.launch {
             try {
                 val prefixInfo = sdk.prefixes.info(current.prefixId)
+                val registry = sdk.prefixes.exportRegistry(current.prefixId)
                 val overrides =
                     sdk.settings.resolve(current).items
                         .mapNotNull { item -> item.gameValue?.let { item.spec.id to it } }
@@ -353,7 +354,9 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                         val out =
                             graph.app.contentResolver.openOutputStream(uri)
                                 ?: throw IOException("Cannot open destination document")
-                        out.use { GameBackup.exportToZip(current, prefixInfo.userdata, overrides, it) }
+                        out.use {
+                            GameBackup.exportToZip(current, prefixInfo.userdata, overrides, it, registry = registry)
+                        }
                     }
                 graph.messages.show(
                     graph.string(R.string.msg_backup_exported, result.files, result.settingsCount),
@@ -403,6 +406,9 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                         }
                     }
                 sdk.prefixes.repairUserdata(current.prefixId)
+                if (!result.registry.isEmpty) {
+                    sdk.prefixes.importRegistry(current.prefixId, result.registry)
+                }
                 sdk.settings.resetGame(current)
                 var appliedSettings = 0
                 for ((key, value) in result.settings) {

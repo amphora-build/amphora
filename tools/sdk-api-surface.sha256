@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:9615be06a65cb023d32f5be29994760564e797bd4c2d9acef86340600873e2b5
+sha256:93b2e65f311d165ff513a390b09ed0feeb04ed997bff9bebe7fd961f14541e27
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -96,10 +96,27 @@ public final class build.amphora.sdk.container.PrefixRecord$Companion {
   public build.amphora.sdk.container.PrefixRecord$Companion(kotlin.jvm.internal.DefaultConstructorMarker);
   public final kotlinx.serialization.KSerializer<build.amphora.sdk.container.PrefixRecord> serializer();
 }
+public final class build.amphora.sdk.container.PrefixRegistrySnapshot {
+  public boolean equals(java.lang.Object);
+  public build.amphora.sdk.container.PrefixRegistrySnapshot();
+  public build.amphora.sdk.container.PrefixRegistrySnapshot(java.lang.String, java.lang.String);
+  public build.amphora.sdk.container.PrefixRegistrySnapshot(java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+  public final boolean isEmpty();
+  public final build.amphora.sdk.container.PrefixRegistrySnapshot copy(java.lang.String, java.lang.String);
+  public final java.lang.String component1();
+  public final java.lang.String component2();
+  public final java.lang.String getSystemReg();
+  public final java.lang.String getUserReg();
+  public int hashCode();
+  public java.lang.String toString();
+  public static build.amphora.sdk.container.PrefixRegistrySnapshot copy$default(build.amphora.sdk.container.PrefixRegistrySnapshot, java.lang.String, java.lang.String, int, java.lang.Object);
+}
 public final class build.amphora.sdk.container.PrefixStore {
   public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1, android.content.Context, kotlin.jvm.functions.Function0, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, int, kotlin.jvm.internal.DefaultConstructorMarker);
   public build.amphora.sdk.container.PrefixStore(build.amphora.sdk.internal.AmphoraPaths, build.amphora.sdk.engine.Recipe, kotlin.coroutines.CoroutineContext, build.amphora.sdk.internal.container.PrefixInitializer, build.amphora.sdk.internal.container.PrefixVersionSetter, kotlin.jvm.functions.Function1<? super java.io.File, java.lang.Long>, android.content.Context, kotlin.jvm.functions.Function0<? extends java.io.File>, build.amphora.sdk.internal.container.PrefixMonoSetup, kotlin.jvm.functions.Function0<? extends java.util.List<build.amphora.sdk.internal.container.DriveMount>>, kotlin.jvm.functions.Function0<build.amphora.sdk.engine.Recipe>, kotlin.jvm.functions.Function1<? super kotlin.coroutines.Continuation<? super java.lang.Boolean>, ? extends java.lang.Object>);
   public final java.lang.Object delete(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);
+  public final java.lang.Object exportRegistry(java.lang.String, kotlin.coroutines.Continuation<? super build.amphora.sdk.container.PrefixRegistrySnapshot>);
+  public final java.lang.Object importRegistry(java.lang.String, build.amphora.sdk.container.PrefixRegistrySnapshot, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object info(java.lang.String, kotlin.coroutines.Continuation<? super build.amphora.sdk.container.PrefixInfo>);
   public final java.lang.Object list(kotlin.coroutines.Continuation<? super java.util.List<build.amphora.sdk.container.PrefixInfo>>);
   public final java.lang.Object repairUserdata(java.lang.String, kotlin.coroutines.Continuation<? super kotlin.Unit>);

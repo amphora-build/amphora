@@ -269,6 +269,18 @@ internal object WineRegistry {
         return out.toString()
     }
 
+    /** Emits [patch] as a standalone `WINE REGISTRY Version 2` text file. */
+    internal fun emitPatch(patch: RegistryPatch): String = emit(RegistryFile(listOf(MAGIC), patch.sections))
+
+    /**
+     * Parses `WINE REGISTRY Version 2` [text] and keeps only game-writable ([isEligible])
+     * sections so backup restores can never overwrite Wine, OS, or runtime keys.
+     */
+    internal fun parseEligiblePatch(text: String): RegistryPatch {
+        val parsed = parse(text)
+        return RegistryPatch(parsed.sections.filter { isEligible(it.components) }.map { it.copy() })
+    }
+
     /** `dump_value`: terminated strings as strings, 4-byte DWORDs as `dword:`, the rest as wrapped hex. */
     private fun dumpValue(out: StringBuilder, named: NamedValue) {
         val lineStart = out.length

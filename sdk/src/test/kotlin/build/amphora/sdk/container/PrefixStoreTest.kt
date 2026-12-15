@@ -1025,6 +1025,56 @@ class PrefixStoreTest {
         assertEquals("high", szOf(regSection(user, "Software\\Wow6432Node\\Unigine\\Heaven"), "preset"))
     }
 
+    @Test
+    fun `exportRegistry and importRegistry preserve game keys across live and fresh prefixes`() = runTest {
+        val store = store()
+        val srcDir = store.prepare("src-game", runtime, defaultMounts)
+        File(srcDir, "user.reg").appendText(
+            """
+
+[Software\\TeamCherry\\HollowKnight] 1700000100
+"SaveSlot1"="completed"
+
+[Software\\Wine\\EvilOverride] 1700000100
+"Tamper"="must-not-export"
+            """.trimIndent() + "\n",
+        )
+
+        val snapshot = store.exportRegistry("src-game")
+        assertFalse(snapshot.isEmpty)
+        assertNotNull(snapshot.userReg)
+        assertTrue(snapshot.userReg!!.contains("TeamCherry"))
+        assertFalse("Wine keys must be excluded from export", snapshot.userReg!!.contains("EvilOverride"))
+
+        // Import into a brand-new uninitialized prefix (stages under userdata/.amphora-pending-reg).
+        val tampered = PrefixRegistrySnapshot(
+            userReg = snapshot.userReg + "\n[Software\\\\Wine\\\\Injected] 1700000200\n\"Bad\"=\"no\"\n",
+        )
+        store.importRegistry("fresh-game", tampered)
+        // Exporting before first launch still reads the sanitized pending snapshot.
+        val beforeInit = store.exportRegistry("fresh-game")
+        assertTrue(beforeInit.userReg!!.contains("TeamCherry"))
+        assertFalse(beforeInit.userReg!!.contains("Injected"))
+
+        // First prefix creation replays staged registry keys and clears pending dir.
+        val freshDir = store.prepare("fresh-game", runtime, defaultMounts)
+        val freshUser = WineRegistry.parse(File(freshDir, "user.reg").readText())
+        assertEquals("completed", szOf(regSection(freshUser, "Software\\TeamCherry\\HollowKnight"), "SaveSlot1"))
+        assertNull(regSection(freshUser, "Software\\Wine\\Injected"))
+        assertFalse(File(paths.userdata("fresh-game"), ".amphora-pending-reg").exists())
+
+        // Direct import into an already initialized prefix updates live user.reg immediately.
+        val update = PrefixRegistrySnapshot(
+            userReg =
+            "WINE REGISTRY Version 2\n\n" +
+                "[Software\\\\TeamCherry\\\\HollowKnight] 1700000300\n\"SaveSlot2\"=\"steel\"\n",
+        )
+        store.importRegistry("fresh-game", update)
+        val updatedUser = WineRegistry.parse(File(freshDir, "user.reg").readText())
+        assertEquals("completed", szOf(regSection(updatedUser, "Software\\TeamCherry\\HollowKnight"), "SaveSlot1"))
+        assertEquals("steel", szOf(regSection(updatedUser, "Software\\TeamCherry\\HollowKnight"), "SaveSlot2"))
+    }
+
     private fun monoStore(mono: () -> File?, setup: PrefixMonoSetup) = PrefixStore(
         paths,
         recipe("test", RUNTIME),

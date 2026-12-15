@@ -1,6 +1,7 @@
 package build.amphora.sdk.internal.container
 
 import build.amphora.sdk.container.PrefixRecord
+import build.amphora.sdk.container.PrefixRegistrySnapshot
 import build.amphora.sdk.engine.RedistManager
 import build.amphora.sdk.internal.AmphoraJson
 import build.amphora.sdk.internal.AmphoraLog
@@ -106,6 +107,8 @@ internal class PrefixBuilder(
             }
             moved.clear()
             trashed?.let { runCatching { deleteTree(it) } }
+            val pendingReg = File(userdata, PENDING_REG_DIR)
+            if (pendingReg.exists()) runCatching { deleteTree(pendingReg) }
         } catch (e: Throwable) {
             if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                 if (rollback(moved)) runCatching { deleteTree(staging) }
@@ -407,26 +410,55 @@ internal class PrefixBuilder(
     private fun replayRegistry(dir: File, staging: File, id: String) {
         val templates = REG_FILES.associateWith { readRegistry(File(staging, it), id) }
         val baseline = readBaseline(dir, id)
+        val pendingDir = File(paths.userdata(id), PENDING_REG_DIR)
         var values = 0
         var sections = 0
+        var updatedUser = templates[WineRegistry.REG_USER]
         var updatedSystem = templates[WineRegistry.REG_SYSTEM]
         var oldSystem: WineRegistry.RegistryFile? = null
         for ((name, template) in templates) {
             template ?: continue
+            var current = template
             val old = readRegistry(File(dir, name), id)
             if (name == WineRegistry.REG_SYSTEM) oldSystem = old
-            if (old == null) continue
-            val scope = baseline?.scope(name)
-            val patch = if (scope != null) WineRegistry.diff(scope, old) else WineRegistry.diffFallback(template, old)
-            if (patch.empty) continue
-            val applied = WineRegistry.applyPatch(template, patch)
-            if (name == WineRegistry.REG_SYSTEM) {
-                updatedSystem = applied
-            } else {
-                writeTextAtomically(File(staging, name), WineRegistry.emit(applied))
+            if (old != null) {
+                val scope = baseline?.scope(name)
+                val patch = if (scope !=
+                    null
+                ) {
+                    WineRegistry.diff(scope, old)
+                } else {
+                    WineRegistry.diffFallback(template, old)
+                }
+                if (!patch.empty) {
+                    current = WineRegistry.applyPatch(current, patch)
+                    values += patch.valueCount
+                    sections += patch.sections.size
+                }
             }
-            values += patch.valueCount
-            sections += patch.sections.size
+            val pendingText = File(pendingDir, name).readTextOrNull()
+            if (pendingText != null) {
+                val pendingPatch =
+                    try {
+                        WineRegistry.parseEligiblePatch(pendingText)
+                    } catch (e: WineRegistry.FormatException) {
+                        AmphoraLog.w("prefix $id: ignoring unreadable pending registry $name", e)
+                        null
+                    }
+                if (pendingPatch != null && !pendingPatch.empty) {
+                    current = WineRegistry.applyPatch(current, pendingPatch)
+                    values += pendingPatch.valueCount
+                    sections += pendingPatch.sections.size
+                }
+            }
+            if (name == WineRegistry.REG_SYSTEM) {
+                updatedSystem = current
+            } else {
+                updatedUser = current
+            }
+        }
+        if (updatedUser !== templates[WineRegistry.REG_USER] && updatedUser != null) {
+            writeTextAtomically(File(staging, WineRegistry.REG_USER), WineRegistry.emit(updatedUser))
         }
         updatedSystem?.let { system ->
             // Match Valve Proton: preserve the prefix's MachineGuid across rebuilds, or mint a
@@ -573,8 +605,98 @@ internal class PrefixBuilder(
         )
     }
 
+    /**
+     * Exports game-written registry keys (`Software\<vendor>\...`, excluding Wine/OS/Microsoft)
+     * from prefix [id] as standalone `WINE REGISTRY Version 2` texts. Falls back to pending
+     * restored diffs when the prefix has not been initialized yet.
+     */
+    fun exportRegistry(id: String, templateDir: File?): PrefixRegistrySnapshot {
+        val dir = paths.prefix(id)
+        val pendingDir = File(paths.userdata(id), PENDING_REG_DIR)
+        val baseline = readBaseline(dir, id)
+
+        fun exportOne(name: String): String? {
+            val current = readRegistry(File(dir, name), id)
+            if (current != null) {
+                val scope = baseline?.scope(name)
+                val patch =
+                    when {
+                        scope != null -> WineRegistry.diff(scope, current)
+                        templateDir != null -> {
+                            val tpl = readRegistry(File(templateDir, name), id)
+                            if (tpl != null) {
+                                WineRegistry.diffFallback(tpl, current)
+                            } else {
+                                WineRegistry.RegistryPatch(
+                                    current.sections.filter {
+                                        WineRegistry.isEligible(it.components)
+                                    }.map { it.copy() },
+                                )
+                            }
+                        }
+                        else -> WineRegistry.RegistryPatch(
+                            current.sections.filter { WineRegistry.isEligible(it.components) }.map { it.copy() },
+                        )
+                    }
+                return if (patch.empty) null else WineRegistry.emitPatch(patch)
+            }
+            val pendingText = File(pendingDir, name).readTextOrNull() ?: return null
+            val pendingPatch =
+                try {
+                    WineRegistry.parseEligiblePatch(pendingText)
+                } catch (_: WineRegistry.FormatException) {
+                    return null
+                }
+            return if (pendingPatch.empty) null else WineRegistry.emitPatch(pendingPatch)
+        }
+
+        return PrefixRegistrySnapshot(
+            userReg = exportOne(WineRegistry.REG_USER),
+            systemReg = exportOne(WineRegistry.REG_SYSTEM),
+        )
+    }
+
+    /**
+     * Imports game-written registry keys from [snapshot] into prefix [id]. Only [WineRegistry.isEligible]
+     * sections are accepted. Applies directly to an initialized prefix, or stages under
+     * `userdata/<id>/.amphora-pending-reg/` to be replayed on first prefix creation.
+     */
+    fun importRegistry(id: String, snapshot: PrefixRegistrySnapshot) {
+        if (snapshot.isEmpty) return
+        val dir = paths.prefix(id)
+        val userdata = paths.userdata(id)
+        val pendingDir = File(userdata, PENDING_REG_DIR)
+
+        fun importOne(name: String, rawText: String?) {
+            if (rawText.isNullOrBlank()) return
+            val patch =
+                try {
+                    WineRegistry.parseEligiblePatch(rawText)
+                } catch (e: WineRegistry.FormatException) {
+                    throw IOException("Invalid registry backup for $name: ${e.message}", e)
+                }
+            if (patch.empty) return
+            val liveFile = File(dir, name)
+            val live = readRegistry(liveFile, id)
+            if (live != null) {
+                val merged = WineRegistry.applyPatch(live, patch)
+                writeTextAtomically(liveFile, WineRegistry.emit(merged))
+                File(pendingDir, name).delete()
+            } else {
+                if (!pendingDir.isDirectory && !pendingDir.mkdirs()) {
+                    throw IOException("Cannot create pending registry dir: ${pendingDir.path}")
+                }
+                writeTextAtomically(File(pendingDir, name), WineRegistry.emitPatch(patch))
+            }
+        }
+
+        importOne(WineRegistry.REG_USER, snapshot.userReg)
+        importOne(WineRegistry.REG_SYSTEM, snapshot.systemReg)
+    }
+
     internal companion object {
         const val STAGING = ".staging-"
+        const val PENDING_REG_DIR = ".amphora-pending-reg"
         const val DRIVE_C = "drive_c"
         const val USERS = "drive_c/users"
 

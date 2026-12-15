@@ -78,6 +78,15 @@ public data class PrefixInfo(
     val userdataFiles: Int,
 )
 
+/**
+ * Game-written Windows registry delta (`Software\<vendor>\...`, excluding Wine/OS/Microsoft)
+ * serialized as `WINE REGISTRY Version 2` text for save backup and restore.
+ */
+public data class PrefixRegistrySnapshot(val userReg: String? = null, val systemReg: String? = null) {
+    /** True when neither hive carries any exported game registry keys. */
+    public val isEmpty: Boolean get() = userReg.isNullOrBlank() && systemReg.isNullOrBlank()
+}
+
 /** The template prefixes are made from: built on the device, once per installed runtime. */
 public data class TemplateInfo(
     val recipe: String,
@@ -218,6 +227,41 @@ public class PrefixStore internal constructor(
                 val userdata = paths.userdata(id)
                 if (!userdata.exists()) userdata.mkdirs()
                 builder.repairUserdata(templates.tree, userdata)
+            }
+        }
+    }
+
+    /**
+     * Exports game-written registry keys (`Software\<vendor>\...`, excluding Wine/OS/Microsoft)
+     * from prefix [id] for save backup archives (e.g. Unity `PlayerPrefs`).
+     */
+    public suspend fun exportRegistry(id: String): PrefixRegistrySnapshot {
+        check(id)
+        return lock.withLock {
+            withContext(io) {
+                val templateDir = if (templates.current() != null) templates.tree else null
+                builder.exportRegistry(id, templateDir)
+            }
+        }
+    }
+
+    /**
+     * Restores game-written registry keys from [snapshot] into prefix [id]. Only game-owned
+     * `Software\<vendor>` sections are accepted; if the prefix does not exist yet, keys are
+     * staged and replayed automatically when the prefix is first created.
+     */
+    public suspend fun importRegistry(id: String, snapshot: PrefixRegistrySnapshot) {
+        check(id)
+        if (snapshot.isEmpty) return
+        lock.withLock {
+            check(!sessionBusy()) {
+                context.sdkString(
+                    R.string.amphora_err_prefix_busy_reset,
+                    "Cannot rebuild prefix while a session is running",
+                )
+            }
+            withContext(io) {
+                builder.importRegistry(id, snapshot)
             }
         }
     }

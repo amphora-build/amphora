@@ -1,5 +1,6 @@
 package build.amphora.game
 
+import build.amphora.sdk.container.PrefixRegistrySnapshot
 import build.amphora.sdk.library.Game
 import java.io.BufferedOutputStream
 import java.io.File
@@ -30,15 +31,21 @@ data class GameBackupManifest(
     val fileCount: Int? = null,
     val totalBytes: Long? = null,
     val filesSha256: String? = null,
+    val registrySha256: String? = null,
 ) {
     companion object {
         const val FORMAT = 2
     }
 }
 
-data class BackupExportResult(val files: Int, val bytes: Long, val settingsCount: Int)
+data class BackupExportResult(val files: Int, val bytes: Long, val settingsCount: Int, val hasRegistry: Boolean = false)
 
-data class BackupImportResult(val files: Int, val bytes: Long, val settings: Map<String, String>)
+data class BackupImportResult(
+    val files: Int,
+    val bytes: Long,
+    val settings: Map<String, String>,
+    val registry: PrefixRegistrySnapshot = PrefixRegistrySnapshot(),
+)
 
 /**
  * V2 writes the manifest last, committing the count, bytes and ordered file digest.
@@ -50,7 +57,11 @@ data class BackupImportResult(val files: Int, val bytes: Long, val settings: Map
 object GameBackup {
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val USERDATA_PREFIX = "userdata/"
+    private const val REGISTRY_PREFIX = "registry/"
+    private const val REGISTRY_USER_ENTRY = "registry/user.reg"
+    private const val REGISTRY_SYSTEM_ENTRY = "registry/system.reg"
     private const val MAX_MANIFEST_BYTES = 256 * 1024
+    private const val MAX_REGISTRY_BYTES = 4 * 1024 * 1024
     private const val MAX_RESTORE_FILES = 50_000
     internal const val MAX_RESTORE_BYTES = 4L * 1024L * 1024L * 1024L
     private const val COPY_BUFFER_BYTES = 16 * 1024
@@ -79,6 +90,7 @@ object GameBackup {
         gameSettings: Map<String, String>,
         output: OutputStream,
         nowMs: Long = System.currentTimeMillis(),
+        registry: PrefixRegistrySnapshot = PrefixRegistrySnapshot(),
     ): BackupExportResult {
         val manifest =
             GameBackupManifest(
@@ -91,6 +103,7 @@ object GameBackup {
             )
         var files = 0
         var bytes = 0L
+        var registrySha256: String? = null
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
             val digest = MessageDigest.getInstance("SHA-256")
             if (userdataDir.isDirectory) {
@@ -119,14 +132,43 @@ object GameBackup {
                     files++
                 }
             }
-            val complete = manifest.copy(fileCount = files, totalBytes = bytes, filesSha256 = digest.finish())
+            if (!registry.isEmpty) {
+                val regDigest = MessageDigest.getInstance("SHA-256")
+                val regEntries =
+                    listOfNotNull(
+                        registry.systemReg?.takeIf { it.isNotBlank() }?.let { REGISTRY_SYSTEM_ENTRY to it },
+                        registry.userReg?.takeIf { it.isNotBlank() }?.let { REGISTRY_USER_ENTRY to it },
+                    )
+                for ((entryName, content) in regEntries) {
+                    val regBytes = content.encodeToByteArray()
+                    if (regBytes.size > MAX_REGISTRY_BYTES) throw IOException("Registry backup exceeds size limit")
+                    zip.putNextEntry(ZipEntry(entryName).apply { time = nowMs })
+                    zip.write(regBytes)
+                    zip.closeEntry()
+                    val hash = MessageDigest.getInstance("SHA-256").apply { update(regBytes) }
+                    regDigest.record(entryName, hash)
+                }
+                if (regEntries.isNotEmpty()) registrySha256 = regDigest.finish()
+            }
+            val complete =
+                manifest.copy(
+                    fileCount = files,
+                    totalBytes = bytes,
+                    filesSha256 = digest.finish(),
+                    registrySha256 = registrySha256,
+                )
             val payload = json.encodeToString(GameBackupManifest.serializer(), complete).encodeToByteArray()
             if (payload.size > MAX_MANIFEST_BYTES) throw IOException("Backup manifest exceeds size limit")
             zip.putNextEntry(ZipEntry(MANIFEST_ENTRY).apply { time = nowMs })
             zip.write(payload)
             zip.closeEntry()
         }
-        return BackupExportResult(files = files, bytes = bytes, settingsCount = gameSettings.size)
+        return BackupExportResult(
+            files = files,
+            bytes = bytes,
+            settingsCount = gameSettings.size,
+            hasRegistry = registrySha256 != null,
+        )
     }
 
     fun importFromZip(
@@ -147,6 +189,7 @@ object GameBackup {
 
         var manifest: GameBackupManifest? = null
         val digest = MessageDigest.getInstance("SHA-256")
+        val regEntries = sortedMapOf<String, ByteArray>()
         var files = 0
         var bytes = 0L
         val buffer = ByteArray(COPY_BUFFER_BYTES)
@@ -166,7 +209,7 @@ object GameBackup {
             }
             // Unlike ZipInputStream, ZipFile requires a readable end record and central directory.
             ZipFile(archive).use { zip ->
-                if (zip.size() > MAX_RESTORE_FILES + 1) throw IOException("Too many archive entries")
+                if (zip.size() > MAX_RESTORE_FILES + 3) throw IOException("Too many archive entries")
                 for (entry in zip.entries()) {
                     val rawName = entry.name.replace('\\', '/')
                     if (rawName == MANIFEST_ENTRY && !entry.isDirectory) {
@@ -178,6 +221,14 @@ object GameBackup {
                             } catch (e: SerializationException) {
                                 throw IOException("Invalid backup manifest", e)
                             }
+                    } else if (rawName.startsWith(REGISTRY_PREFIX) && !entry.isDirectory) {
+                        if (rawName != REGISTRY_USER_ENTRY && rawName != REGISTRY_SYSTEM_ENTRY) {
+                            throw IOException("Unsupported registry backup entry: $rawName")
+                        }
+                        if (rawName in regEntries) throw IOException("Duplicate registry backup entry: $rawName")
+                        val regBytes = zip.readChecked(entry) { readBounded(it, MAX_REGISTRY_BYTES) }
+                        if (regBytes.size.toLong() != entry.size) throw IOException("Incorrect ZIP size: $rawName")
+                        regEntries[rawName] = regBytes
                     } else if (rawName.startsWith(USERDATA_PREFIX)) {
                         val rel = rawName.removePrefix(USERDATA_PREFIX)
                         if (rel.isNotEmpty() && !entry.isDirectory) {
@@ -224,22 +275,46 @@ object GameBackup {
             if (parsedManifest.format !in 1..GameBackupManifest.FORMAT) {
                 throw IOException("Unsupported backup format version: ${parsedManifest.format}")
             }
+            val actualRegSha256 =
+                if (regEntries.isEmpty()) {
+                    null
+                } else {
+                    val regDigest = MessageDigest.getInstance("SHA-256")
+                    for ((name, regBytes) in regEntries) {
+                        val hash = MessageDigest.getInstance("SHA-256").apply { update(regBytes) }
+                        regDigest.record(name, hash)
+                    }
+                    regDigest.finish()
+                }
             val complete = parsedManifest.format >= 2
             if ((complete || parsedManifest.fileCount != null) && parsedManifest.fileCount != files ||
                 (complete || parsedManifest.totalBytes != null) && parsedManifest.totalBytes != bytes ||
-                (complete || parsedManifest.filesSha256 != null) && parsedManifest.filesSha256 != digest.finish()
+                (complete || parsedManifest.filesSha256 != null) && parsedManifest.filesSha256 != digest.finish() ||
+                parsedManifest.registrySha256 != actualRegSha256
             ) {
                 throw IOException("Incomplete or corrupt backup")
             }
-            if (files == 0 && targetUserdataDir.exists() && targetUserdataDir.list()?.isEmpty() != true) {
+            val registrySnapshot =
+                PrefixRegistrySnapshot(
+                    userReg = regEntries[REGISTRY_USER_ENTRY]?.toString(Charsets.UTF_8),
+                    systemReg = regEntries[REGISTRY_SYSTEM_ENTRY]?.toString(Charsets.UTF_8),
+                )
+            if (files == 0 && registrySnapshot.isEmpty && targetUserdataDir.exists() &&
+                targetUserdataDir.list()?.isEmpty() != true
+            ) {
                 throw IOException("An empty backup cannot replace existing saves")
             }
             beforeSwap()
-            swapDirectory(staging, targetUserdataDir, stamp)
+            if (files > 0 || !targetUserdataDir.exists()) {
+                swapDirectory(staging, targetUserdataDir, stamp)
+            } else {
+                removeTree(staging)
+            }
             return BackupImportResult(
                 files = files,
                 bytes = bytes,
                 settings = parsedManifest.settings,
+                registry = registrySnapshot,
             )
         } catch (t: Throwable) {
             removeTree(staging)
