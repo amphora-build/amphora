@@ -21,6 +21,7 @@ import build.amphora.sdk.session.SessionPhase
 import build.amphora.sdk.session.SessionState
 import build.amphora.sdk.settings.SettingsCatalog
 import java.io.File
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -176,25 +177,29 @@ class CloudMatrixTest {
             assertTrue(runtimeError ?: "Runtime verify failed: ${verify.detail}", false)
         }
 
-        // Optional Turnip HAL override staged by ftl-matrix.sh --turnip-so (dev/experiment only).
-        val turnipOverride = File(context.getExternalFilesDir(null), "ftl-turnip.so")
-        if (turnipOverride.isFile && turnipOverride.length() > 1024 * 1024) {
-            val target =
-                File(context.filesDir, "amphora/runtimes/${sdk.recipe.runtime.name}/lib/libvulkan_freedreno.so")
-            check(target.isFile) { "Runtime Turnip HAL not found at ${target.path}" }
-            // Runtime directories and files are installed read-only (0555/0444); temporarily unlock lib/ to swap.
-            val libDir = checkNotNull(target.parentFile)
-            libDir.setWritable(true, true)
-            target.setWritable(true, true)
-            try {
-                turnipOverride.copyTo(target, overwrite = true)
-                target.setReadable(true, false)
-                target.setExecutable(true, false)
-                target.setWritable(false, false)
-            } finally {
-                libDir.setWritable(false, false)
+        // Optional HAL overrides staged by ftl-matrix.sh (ephemeral FTL experiments only):
+        // --turnip-so swaps Turnip; --hal-so swaps every bundled HAL so any GPU loads it, and sets
+        // SHADER_CLOUD=off to skip downloading/replaying shared cloud pools into the experimental HAL
+        // (the Fossilize recording layer itself remains attached for game launches).
+        val ext = checkNotNull(context.getExternalFilesDir(null)) { "External files dir unavailable" }
+        val turnipOverride = File(ext, "ftl-turnip.so")
+        val halOverride = File(ext, "ftl-hal.so")
+        check(!(turnipOverride.isFile && halOverride.isFile)) {
+            "Both ftl-turnip.so and ftl-hal.so are staged; pass only one of --turnip-so or --hal-so"
+        }
+        if (turnipOverride.isFile || halOverride.isFile) {
+            val runtime = checkNotNull(sdk.runtime.current) { "Runtime not ready after verify" }
+            val mesa = checkNotNull(runtime.manifest.mesa) { "Runtime manifest missing mesa entry" }
+            val turnipTarget = File(runtime.dir, mesa.vulkanDriver)
+            val wrapperTarget = File(runtime.dir, mesa.vulkanWrapper ?: "lib/libvulkan_wrapper.so")
+            replaceHal(turnipOverride, listOf(turnipTarget), requireAllTargets = true)
+            if (replaceHal(halOverride, listOf(turnipTarget, wrapperTarget), requireAllTargets = false)) {
+                runBlocking {
+                    sdk.settings.setGlobal(SettingsCatalog.SHADER_CLOUD, "off")?.let { err ->
+                        error("Failed to disable shader cloud for HAL override: $err")
+                    }
+                }
             }
-            Log.i(TAG, "Replaced Turnip HAL with staged override (${turnipOverride.length()} bytes)")
         }
 
         // 2. Stage test executables from androidTest assets into internal app storage (zero FUSE/permission issues),
@@ -376,6 +381,77 @@ class CloudMatrixTest {
             device.pressHome()
             waitForUi(400)
         }
+    }
+
+    /**
+     * Copies [override] over [targets] inside the read-only runtime and records `hal-override.txt`
+     * in [outDir]; returns false only when [override] is not staged.
+     */
+    private fun replaceHal(override: File, targets: List<File>, requireAllTargets: Boolean): Boolean {
+        if (!override.isFile) return false
+        check(override.length() > MIN_HAL_OVERRIDE_BYTES && isElfFile(override)) {
+            "Staged HAL override ${override.path} is invalid or truncated (${override.length()} bytes)"
+        }
+        val present =
+            if (requireAllTargets) {
+                targets.onEach { target ->
+                    check(target.isFile) { "Runtime HAL not found at ${target.path}" }
+                }
+            } else {
+                targets.filter { it.isFile }.also { found ->
+                    check(found.isNotEmpty()) {
+                        "No runtime HAL found to replace among ${targets.map { it.path }}"
+                    }
+                }
+            }
+        for (target in present) {
+            // Runtime directories and files are installed read-only (0555/0444); temporarily unlock lib/ to swap.
+            val libDir = checkNotNull(target.parentFile)
+            libDir.setWritable(true, true)
+            target.setWritable(true, true)
+            try {
+                override.copyTo(target, overwrite = true)
+                target.setReadable(true, false)
+                target.setExecutable(true, false)
+                target.setWritable(false, false)
+            } finally {
+                libDir.setWritable(false, false)
+            }
+            Log.i(TAG, "Replaced ${target.name} with staged ${override.name} (${override.length()} bytes)")
+        }
+        val sha256 = sha256Hex(override)
+        File(outDir, "hal-override.txt").writeText(
+            buildString {
+                appendLine("file=${override.name}")
+                appendLine("bytes=${override.length()}")
+                appendLine("sha256=$sha256")
+                appendLine("targets=${present.joinToString(",") { it.name }}")
+            },
+        )
+        return true
+    }
+
+    private fun isElfFile(file: File): Boolean {
+        val header = ByteArray(4)
+        val read = file.inputStream().use { it.read(header) }
+        return read == 4 &&
+            header[0] == 0x7f.toByte() &&
+            header[1] == 'E'.code.toByte() &&
+            header[2] == 'L'.code.toByte() &&
+            header[3] == 'F'.code.toByte()
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun runWineCase(
@@ -880,6 +956,7 @@ class CloudMatrixTest {
 
     private companion object {
         const val TAG = "AmphoraCloudMatrix"
+        const val MIN_HAL_OVERRIDE_BYTES = 64L * 1024L
         val VERDICT_REGEX = Regex("""^(RESULT (PASS|FAIL)|PASS \(|FAIL \(|PASSED|FAILED)""")
         val JSON = Json { prettyPrint = true }
     }

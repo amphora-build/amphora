@@ -27,7 +27,9 @@
 #   --pull-logcat           Pull full device logcat even when all tests pass (auto-pulled on failure)
 #   --tu-debug FLAGS        Pass TU_DEBUG=<FLAGS> (comma-separated, e.g. noubwc) to Vulkan/Heaven cases
 #   --fd-features SPEC      Pass FD_DEV_FEATURES=<SPEC> (e.g. enable_tp_ubwc_flag_hint=1) to Vulkan/Heaven cases
-#   --turnip-so PATH        Stage a custom libvulkan_freedreno.so override onto devices (dev experiments)
+#   --turnip-so PATH        Stage a custom libvulkan_freedreno.so override (CloudMatrixTest Layer 2 only)
+#   --hal-so PATH           Stage a Vulkan HAL replacing all bundled HALs (CloudMatrixTest Layer 2 on
+#                           ephemeral FTL devices; pair with nonqc/--device for Mali, sets SHADER_CLOUD=off)
 #   --device SPEC           Add a gcloud --device spec (repeatable; overrides preset)
 #   --project PROJECT_ID    GCP project (default: gen-lang-client-0960997960)
 #   --bucket BUCKET_NAME    GCS bucket without gs:// (default: amphora-ftl-<project>)
@@ -54,6 +56,7 @@ PULL_LOGCAT=0
 TU_DEBUG=""
 FD_FEATURES=""
 TURNIP_SO=""
+HAL_SO=""
 TIMEOUT="15m"
 SKIP_BUILD=0
 OUT_DIR=""
@@ -88,13 +91,14 @@ while [ $# -gt 0 ]; do
     --tu-debug) TU_DEBUG="$2"; shift 2 ;;
     --fd-features) FD_FEATURES="$2"; shift 2 ;;
     --turnip-so) TURNIP_SO="$2"; shift 2 ;;
+    --hal-so) HAL_SO="$2"; shift 2 ;;
     --device) DEVICES+=("$2"); shift 2 ;;
     --project) PROJECT="$2"; shift 2 ;;
     --bucket) BUCKET="$2"; shift 2 ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --out) OUT_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/{/^#/p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -103,6 +107,18 @@ case "$SUITE" in
   cloud|multigame|unity|pacing) ;;
   *) echo "Unknown --suite: $SUITE (expected: cloud, multigame, unity, pacing)" >&2; exit 2 ;;
 esac
+
+if [ -n "$TURNIP_SO" ] && [ -n "$HAL_SO" ]; then
+  echo "--turnip-so and --hal-so are mutually exclusive" >&2
+  exit 2
+fi
+if [ -n "${TURNIP_SO}${HAL_SO}" ]; then
+  if [ "$SUITE" != "cloud" ] || [ "$LAYER" = "ui" ] ||
+    { [ -n "$CUSTOM_CLASS" ] && [[ "$CUSTOM_CLASS" != *CloudMatrixTest* ]]; }; then
+    echo "--turnip-so/--hal-so are only applied by CloudMatrixTest Layer 2" >&2
+    exit 2
+  fi
+fi
 
 if [ "$SUITE" = "pacing" ]; then
   PACING=1
@@ -201,6 +217,24 @@ stage_gcs_asset() {
   fi
 }
 
+stage_override() {
+  local label="$1"
+  local local_path="$2"
+  local gcs_prefix="$3"
+  local device_name="$4"
+  test -f "$local_path" || { echo "Missing ${label} override: ${local_path}" >&2; exit 1; }
+  local sha gcs_uri
+  sha="$(shasum -a 256 "$local_path" | awk '{print substr($1,1,12)}')"
+  gcs_uri="gs://${BUCKET}/assets/tmp/${gcs_prefix}-${sha}.so"
+  if ! gcloud storage ls "$gcs_uri" >/dev/null 2>&1; then
+    echo "==> Uploading ${label} override to ${gcs_uri}..."
+    gcloud storage cp "$local_path" "$gcs_uri"
+  else
+    echo "==> Reusing staged ${label} override: ${gcs_uri}"
+  fi
+  OTHER_FILES+=("${APP_EXT_FILES}/${device_name}=${gcs_uri}")
+}
+
 if [ "$LAYER" != "ui" ]; then
   RUNTIME_GCS="gs://${BUCKET}/assets/runtime/${RUNTIME_NAME}.tar.xz"
   if [ "$NO_RUNTIME_SIDELOAD" -eq 1 ]; then
@@ -245,16 +279,11 @@ if [ "$LAYER" != "ui" ]; then
   esac
 
   if [ -n "$TURNIP_SO" ]; then
-    test -f "$TURNIP_SO" || { echo "Missing Turnip override: $TURNIP_SO" >&2; exit 1; }
-    TURNIP_SHA="$(shasum -a 256 "$TURNIP_SO" | awk '{print substr($1,1,12)}')"
-    TURNIP_GCS="gs://${BUCKET}/assets/tmp/ftl-turnip-${TURNIP_SHA}.so"
-    if ! gcloud storage ls "$TURNIP_GCS" >/dev/null 2>&1; then
-      echo "==> Uploading Turnip override to ${TURNIP_GCS}..."
-      gcloud storage cp "$TURNIP_SO" "$TURNIP_GCS"
-    else
-      echo "==> Reusing staged Turnip override: ${TURNIP_GCS}"
-    fi
-    OTHER_FILES+=("${APP_EXT_FILES}/ftl-turnip.so=${TURNIP_GCS}")
+    stage_override "Turnip" "$TURNIP_SO" "ftl-turnip" "ftl-turnip.so"
+  fi
+
+  if [ -n "$HAL_SO" ]; then
+    stage_override "HAL" "$HAL_SO" "ftl-hal" "ftl-hal.so"
   fi
 fi
 
