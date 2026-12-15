@@ -14,6 +14,18 @@ class SessionProblemDetectorTest {
             SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_LOW_MEMORY),
         )
         assertEquals(
+            SessionProblem.OutOfMemory,
+            SessionProblemDetector.detectFromExitReason(SessionProblemDetector.REASON_MEMORY_LIMITER),
+        )
+        assertEquals(
+            SessionProblem.OutOfMemory,
+            SessionProblemDetector.detectFromExitReason(
+                ApplicationExitInfo.REASON_OTHER,
+                "killed by MemoryLimiter (per-app budget)",
+            ),
+        )
+        assertEquals("MEMORY_LIMITER", SessionProblemDetector.reasonName(SessionProblemDetector.REASON_MEMORY_LIMITER))
+        assertEquals(
             SessionProblem.ProcessLimit,
             SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE),
         )
@@ -25,6 +37,8 @@ class SessionProblemDetectorTest {
             SessionProblem.Anr,
             SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_ANR),
         )
+        assertNull(SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_OTHER, "unrelated"))
+        assertNull(SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_OTHER, null))
         assertNull(SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_EXIT_SELF))
         assertNull(SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_SIGNALED))
         assertNull(SessionProblemDetector.detectFromExitReason(ApplicationExitInfo.REASON_USER_REQUESTED))

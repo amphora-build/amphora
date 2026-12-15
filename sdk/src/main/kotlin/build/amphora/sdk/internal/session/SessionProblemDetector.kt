@@ -19,6 +19,9 @@ import java.io.RandomAccessFile
 internal object SessionProblemDetector {
     private const val MAX_LOG_BYTES = 512 * 1024L
 
+    /** Android 17 `ApplicationExitInfo.REASON_MEMORY_LIMITER` (API 37). */
+    internal const val REASON_MEMORY_LIMITER = 17
+
     /**
      * Game-bundled native `dbghelp.dll` (e.g. Unreal Engine CrashReportClient) forwards
      * `MiniDumpWriteDump` to `dbgcore.dll`, which Wine does not ship separately. Wine logs
@@ -35,11 +38,15 @@ internal object SessionProblemDetector {
         return readTail(logFile)?.let(::detectFromLog)
     }
 
-    internal fun detectFromExitReason(reason: Int): SessionProblem? = when (reason) {
-        ApplicationExitInfo.REASON_LOW_MEMORY -> SessionProblem.OutOfMemory
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> SessionProblem.ProcessLimit
-        ApplicationExitInfo.REASON_CRASH_NATIVE -> SessionProblem.NativeCrash
-        ApplicationExitInfo.REASON_ANR -> SessionProblem.Anr
+    internal fun detectFromExitReason(reason: Int, description: String? = null): SessionProblem? = when {
+        reason == ApplicationExitInfo.REASON_LOW_MEMORY || reason == REASON_MEMORY_LIMITER ->
+            SessionProblem.OutOfMemory
+        reason == ApplicationExitInfo.REASON_OTHER &&
+            description?.contains("MemoryLimiter", ignoreCase = true) == true ->
+            SessionProblem.OutOfMemory
+        reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> SessionProblem.ProcessLimit
+        reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> SessionProblem.NativeCrash
+        reason == ApplicationExitInfo.REASON_ANR -> SessionProblem.Anr
         else -> null
     }
 
@@ -90,7 +97,7 @@ internal object SessionProblemDetector {
                     .firstOrNull { it.pid == pid }
                     ?: return null
             val detail = formatExitDetail(pid, info.pss, info.rss, info.status, info.description)
-            val problem = detectFromExitReason(info.reason)
+            val problem = detectFromExitReason(info.reason, info.description)
             if (problem != null) {
                 log?.invoke("process exit reason: ${reasonName(info.reason)} ($detail)")
                 return problem
@@ -121,8 +128,9 @@ internal object SessionProblemDetector {
             reason == ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE
     }
 
-    private fun reasonName(reason: Int): String = when (reason) {
+    internal fun reasonName(reason: Int): String = when (reason) {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+        REASON_MEMORY_LIMITER -> "MEMORY_LIMITER"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
         ApplicationExitInfo.REASON_ANR -> "ANR"
         ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
