@@ -120,7 +120,7 @@ class DiagnosticBundleBuilderTest {
         }
         assertTrue(bigUnityLog.length() > DiagnosticBundleBuilder.MAX_ENGINE_LOG_BYTES)
 
-        val built = DiagnosticBundleBuilder.build("20261211-020000-big", logFile, paths)
+        val built = DiagnosticBundleBuilder.build("20261211-020000-big", logFile, paths) { null }
         ZipFile(built.zipFile).use { zip ->
             val playerEntry = zip.entries().asSequence().first { it.name.endsWith("Player.log") }
             val bytes = zip.getInputStream(playerEntry).readBytes()
@@ -129,6 +129,39 @@ class DiagnosticBundleBuilderTest {
             assertTrue(text.contains("HEADER_GPU_LINE"))
             assertTrue(text.contains("amphora: truncated"))
             assertTrue(text.contains("TAIL_CRASH_LINE"))
+        }
+    }
+
+    @Test
+    fun `includes redacted logcat tail capped at 1 MiB and writes timestamped zip`() {
+        val paths = AmphoraPaths(temp.newFolder("files-lc"), temp.newFolder("cache-lc"), temp.newFolder("sideload-lc"))
+        paths.logs.mkdirs()
+        val logFile = paths.log("20261216-010000-lc")
+        logFile.writeText("amphora: session 20261216-010000-lc\n")
+
+        val bigLogcat =
+            buildString {
+                repeat(20_000) {
+                    appendLine(
+                        "12-16 01:00:00.000 1000 1000 I Amphora: filler-line-$it-0123456789abcdef0123456789abcdef",
+                    )
+                }
+                appendLine("12-16 01:00:05.000 1000 1000 E wineandroid: api_key=my_secret_key_999")
+                appendLine("12-16 01:00:06.000 1000 1000 E Turnip: FINAL_CRASH_LINE")
+            }.encodeToByteArray()
+        assertTrue(bigLogcat.size > DiagnosticBundleBuilder.MAX_LOGCAT_BYTES)
+
+        val built = DiagnosticBundleBuilder.build("20261216-010000-lc", logFile, paths) { bigLogcat }
+        assertTrue(built.zipFile.name.matches(Regex("""20261216-010000-lc-\d{8}-\d{6}-\d{3}-diagnostics\.zip""")))
+        ZipFile(built.zipFile).use { zip ->
+            val entry = zip.getEntry("logcat.txt")
+            assertTrue("logcat.txt must be archived", entry != null)
+            val text = zip.getInputStream(entry!!).readBytes().decodeToString()
+            assertTrue(text.length <= DiagnosticBundleBuilder.MAX_LOGCAT_BYTES + 128)
+            assertTrue(text.contains("amphora: truncated"))
+            assertTrue(text.contains("FINAL_CRASH_LINE"))
+            assertFalse("api_key must be redacted in logcat", text.contains("my_secret_key_999"))
+            assertTrue(text.contains("<redacted>"))
         }
     }
 }

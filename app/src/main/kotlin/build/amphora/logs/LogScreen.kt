@@ -1,6 +1,7 @@
 package build.amphora.logs
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -502,6 +503,7 @@ private fun share(context: Context, uri: android.net.Uri, mimeType: String, titl
             .setType(mimeType)
             .putExtra(Intent.EXTRA_STREAM, uri)
             .putExtra(Intent.EXTRA_SUBJECT, "amphora diagnostics: $title")
+            .apply { clipData = ClipData.newRawUri(title, uri) }
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(Intent.createChooser(send, context.getString(R.string.log_share_chooser)))

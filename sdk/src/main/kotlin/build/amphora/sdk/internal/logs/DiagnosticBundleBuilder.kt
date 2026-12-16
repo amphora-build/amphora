@@ -8,7 +8,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -24,10 +26,12 @@ import java.util.zip.ZipOutputStream
  */
 internal object DiagnosticBundleBuilder {
     const val MAX_ENGINE_LOG_BYTES: Int = 256 * 1024
+    const val MAX_LOGCAT_BYTES: Int = 1024 * 1024
     private const val ENGINE_HEAD_BYTES: Int = 32 * 1024
     private const val MAX_ENGINE_LOGS: Int = 4
     private const val MAX_SESSION_LOG_BYTES: Int = 8 * 1024 * 1024
     private const val SESSION_HEAD_BYTES: Int = 64 * 1024
+    private const val LOGCAT_TIMEOUT_MS: Long = 3_000L
     private const val REPORT_HEAD_BYTES: Int = 32 * 1024
     private const val REPORT_TAIL_BYTES: Int = 1 shl 20
     private const val KEEP_EXPORTS: Int = 5
@@ -66,6 +70,7 @@ internal object DiagnosticBundleBuilder {
         paths: AmphoraPaths,
         recipeId: String? = null,
         deviceSummary: String? = null,
+        logcatProvider: () -> ByteArray? = ::captureLogcat,
     ): BuiltBundle {
         if (!logFile.isFile) throw IOException("Session log not found: ${logFile.name}")
         paths.exports.mkdirs()
@@ -83,8 +88,9 @@ internal object DiagnosticBundleBuilder {
         val engineLogs = discoverEngineLogs(sessionId, logFile, paths, headerHints)
 
         val safeId = sessionId.replace(Regex("""[^A-Za-z0-9._-]+"""), "_").take(64).ifEmpty { "session" }
-        val target = File(paths.exports, "$safeId-diagnostics.zip")
-        val tmp = File(paths.exports, "$safeId-diagnostics.zip.tmp")
+        val exportStamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(Date())
+        val target = File(paths.exports, "$safeId-$exportStamp-diagnostics.zip")
+        val tmp = File(paths.exports, "$safeId-$exportStamp-diagnostics.zip.tmp")
 
         val manifest = ArrayList<String>()
         val attachedNames = ArrayList<String>(engineLogs.size)
@@ -98,6 +104,15 @@ internal object DiagnosticBundleBuilder {
                     readCappedBytes(logFile, MAX_SESSION_LOG_BYTES, SESSION_HEAD_BYTES)
                 writeZipEntry(zip, "session.log", sessionBytes)
                 manifest += formatManifestLine("session.log", logFile.length(), sessionBytes.size, sessionTruncated)
+
+                val rawLogcat = runCatching { logcatProvider() }.getOrNull()
+                if (rawLogcat != null && rawLogcat.isNotEmpty()) {
+                    val (cappedLogcat, logcatTruncated) = capTailBytes(rawLogcat, MAX_LOGCAT_BYTES)
+                    val redactedLogcat = redactSensitive(cappedLogcat.decodeToString()).encodeToByteArray()
+                    writeZipEntry(zip, "logcat.txt", redactedLogcat)
+                    manifest +=
+                        formatManifestLine("logcat.txt", rawLogcat.size.toLong(), redactedLogcat.size, logcatTruncated)
+                }
 
                 val usedNames = HashSet<String>()
                 for (candidate in engineLogs) {
@@ -205,6 +220,73 @@ internal object DiagnosticBundleBuilder {
 
     internal fun redactSensitive(text: String): String =
         sensitiveValueRegex.replace(text) { m -> "${m.groupValues[1]}<redacted>" }
+
+    internal fun capTailBytes(bytes: ByteArray, maxBytes: Int): Pair<ByteArray, Boolean> {
+        if (bytes.size <= maxBytes) return bytes to false
+        val marker =
+            "--- [amphora: truncated ${bytes.size - maxBytes} leading bytes of ${bytes.size} B] ---\n"
+                .encodeToByteArray()
+        val tailBudget = (maxBytes - marker.size).coerceAtLeast(0)
+        var start = (bytes.size - tailBudget).coerceAtLeast(0)
+        while (start < bytes.size && bytes[start] != '\n'.code.toByte()) start++
+        if (start < bytes.size) start++
+        val tailLen = bytes.size - start
+        val out = ByteArray(marker.size + tailLen)
+        System.arraycopy(marker, 0, out, 0, marker.size)
+        System.arraycopy(bytes, start, out, marker.size, tailLen)
+        return out to true
+    }
+
+    /**
+     * Captures the current app UID's recent Android logcat (`wineandroid.drv`, Vulkan HAL, and
+     * crash backtraces) without root, streaming into a bounded circular tail buffer.
+     */
+    private fun captureLogcat(): ByteArray? = try {
+        val proc =
+            ProcessBuilder("logcat", "-d", "-v", "threadtime", "-b", "main,system,crash")
+                .redirectErrorStream(true)
+                .start()
+        val ring = ByteArray(MAX_LOGCAT_BYTES)
+        var written = 0
+        var total = 0L
+        val chunk = ByteArray(16 * 1024)
+        proc.inputStream.use { input ->
+            while (true) {
+                val n = input.read(chunk)
+                if (n <= 0) break
+                total += n
+                if (n >= ring.size) {
+                    System.arraycopy(chunk, n - ring.size, ring, 0, ring.size)
+                    written = ring.size
+                } else {
+                    val pos = ((total - n) % ring.size).toInt()
+                    val first = (ring.size - pos).coerceAtMost(n)
+                    System.arraycopy(chunk, 0, ring, pos, first)
+                    if (first < n) {
+                        System.arraycopy(chunk, first, ring, 0, n - first)
+                    }
+                    written = (written + n).coerceAtMost(ring.size)
+                }
+            }
+        }
+        if (!proc.waitFor(LOGCAT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            proc.destroyForcibly()
+        }
+        if (written == 0) {
+            null
+        } else if (total <= ring.size) {
+            ring.copyOf(written)
+        } else {
+            val head = (total % ring.size).toInt()
+            val ordered = ByteArray(ring.size)
+            val tailLen = ring.size - head
+            System.arraycopy(ring, head, ordered, 0, tailLen)
+            System.arraycopy(ring, 0, ordered, tailLen, head)
+            ordered
+        }
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun collectUnityUserdataLogs(steamuser: File, out: MutableList<EngineLogCandidate>) {
         val localLow = File(steamuser, "AppData/LocalLow")
