@@ -1,15 +1,15 @@
 {
   "format": 1,
-  "id": "2026.12-m3.33",
-  "channelSeq": 33,
+  "id": "2026.12-m3.34",
+  "channelSeq": 34,
   "shaderCacheUrl": "https://cache.amphora.build",
   "runtime": {
-    "name": "amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-3e59eca7",
-    "url": "https://github.com/amphora-build/amphora-engine/releases/download/amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-3e59eca7/amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-3e59eca7.tar.xz",
-    "sha256": "1954e4cf5d26c4f10839fc6b0a75e6a007986005bf0d3c89e0f2e9964aa9cc4d",
-    "size": 88391504,
+    "name": "amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-957aa0e1",
+    "url": "https://github.com/amphora-build/amphora-engine/releases/download/amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-957aa0e1/amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-957aa0e1.tar.xz",
+    "sha256": "371a7614247556099f15c4d4591a38755a616be8c139e307466a3135bfcea2b9",
+    "size": 88395992,
     "files": 1802,
-    "bytes": 615332872
+    "bytes": 615333144
   },
   "mono": {
     "name": "wine-mono",
