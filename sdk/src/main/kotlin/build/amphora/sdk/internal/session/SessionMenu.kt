@@ -1,8 +1,11 @@
 package build.amphora.sdk.internal.session
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -30,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -384,6 +389,23 @@ private fun DisplayTab(ui: SessionUi, actions: OverlayActions) {
         )
     }
 
+    BrightnessControl(
+        brightness = ui.screenBrightness,
+        onChange = actions::setScreenBrightness,
+    )
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        InlineControlRow(stringResource(R.string.amphora_menu_audio_output)) {
+            AmphoraButton(
+                stringResource(R.string.amphora_menu_audio_output_switch),
+                onClick = actions::showAudioOutputSwitcher,
+                kind = ButtonKind.Secondary,
+                size = ButtonSize.Compact,
+                icon = OverlayIcons.VolumeUp,
+            )
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -407,6 +429,62 @@ private fun DisplayTab(ui: SessionUi, actions: OverlayActions) {
         AmphoraSwitch(
             checked = ui.menuHandleVisible,
             onCheckedChange = actions::setMenuHandleVisible,
+        )
+    }
+}
+
+@Composable
+private fun BrightnessControl(brightness: Float, onChange: (Float) -> Unit) {
+    val colors = Amphora.colors
+    val context = LocalContext.current
+    val isAuto = brightness < 0f
+    val fallback =
+        remember(context) {
+            val raw = runCatching {
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            }.getOrDefault(128)
+            if (raw in 1..255) (raw / 255f).coerceIn(MIN_SCREEN_BRIGHTNESS, 1f) else 0.5f
+        }
+    val sliderValue = if (isAuto) fallback else brightness.coerceIn(MIN_SCREEN_BRIGHTNESS, 1f)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.amphora_menu_brightness),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.text,
+                modifier = Modifier.weight(1f),
+            )
+            if (!isAuto) {
+                Text(
+                    text = "${(sliderValue * 100f).toInt()}%",
+                    style = Amphora.type.monoSmall,
+                    color = colors.text,
+                )
+            }
+            Chip(
+                label = stringResource(R.string.amphora_menu_brightness_auto),
+                selected = isAuto,
+                onClick = { onChange(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) },
+            )
+        }
+        Slider(
+            value = sliderValue,
+            onValueChange = { onChange(it.coerceIn(MIN_SCREEN_BRIGHTNESS, 1f)) },
+            valueRange = MIN_SCREEN_BRIGHTNESS..1f,
+            colors =
+            SliderDefaults.colors(
+                thumbColor = colors.text,
+                activeTrackColor = colors.accent,
+                inactiveTrackColor = colors.surfaceRaised,
+            ),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

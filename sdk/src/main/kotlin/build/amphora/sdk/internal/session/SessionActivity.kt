@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.MediaRouter2
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -499,6 +500,7 @@ internal class SessionActivity : ComponentActivity() {
             SessionHost.ui.collect { ui ->
                 val leavingBoot = lastStage?.booting == true && ui?.stage == Stage.Running
                 lastStage = ui?.stage
+                applyScreenBrightness(ui?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
                 syncOverlayVisibility(ui, leavingBoot)
             }
         }
@@ -574,6 +576,18 @@ internal class SessionActivity : ComponentActivity() {
             override fun setHudLocked(locked: Boolean) = SessionHost.setHudLocked(locked)
 
             override fun setMenuHandleVisible(visible: Boolean) = SessionHost.setMenuHandleVisible(visible)
+
+            override fun setScreenBrightness(brightness: Float) {
+                SessionHost.setScreenBrightness(brightness)
+                applyScreenBrightness(brightness)
+            }
+
+            override fun showAudioOutputSwitcher() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching { MediaRouter2.getInstance(this@SessionActivity).showSystemOutputSwitcher() }
+                        .onFailure { AmphoraLog.w("showSystemOutputSwitcher failed", it) }
+                }
+            }
 
             override fun setTouchMode(mode: TouchMode) = SessionHost.setTouchMode(mode)
 
@@ -1116,6 +1130,20 @@ internal class SessionActivity : ComponentActivity() {
 
     private fun hideSystemBars() {
         insets.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun applyScreenBrightness(brightness: Float) {
+        val target =
+            if (brightness < 0f) {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                brightness.coerceIn(MIN_SCREEN_BRIGHTNESS, 1f)
+            }
+        val lp = window.attributes
+        if (lp.screenBrightness != target) {
+            lp.screenBrightness = target
+            window.attributes = lp
+        }
     }
 
     private fun hideKeyboard() {

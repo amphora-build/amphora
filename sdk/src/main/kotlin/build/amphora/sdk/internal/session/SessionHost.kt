@@ -194,6 +194,7 @@ internal data class SessionUi(
     val failure: String? = null,
     val menuOpen: Boolean = false,
     val menuHandleVisible: Boolean = true,
+    val screenBrightness: Float = -1f,
     val trackpadGuideVisible: Boolean = false,
 ) {
     val virtualGamepad: Boolean get() = overlayMode == VirtualOverlayMode.Gamepad
@@ -692,7 +693,13 @@ internal object SessionHost : WindowTree.Events {
                 }
             syncGamepadKbmRouting()
             if (spec.preferVirtualGamepad && (_ui.value?.physicalGamepads ?: 0) == 0) {
-                if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
+                if (connectVirtualGamepad(
+                        OVERLAY_GAMEPAD_ID,
+                        OVERLAY_GAMEPAD_NAME,
+                        hasRumble =
+                        gamepad?.hasDeviceVibrator == true,
+                    )
+                ) {
                     autoVirtualGamepad = true
                     _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad) }
                     log.line("input: auto-enabled virtual gamepad (full controller support, no physical gamepad)")
@@ -1178,6 +1185,12 @@ internal object SessionHost : WindowTree.Events {
     }
 
     @MainThread
+    fun setScreenBrightness(brightness: Float) {
+        val normalized = if (brightness < 0f) -1f else brightness.coerceIn(MIN_SCREEN_BRIGHTNESS, 1f)
+        _ui.update { it?.copy(screenBrightness = normalized) }
+    }
+
+    @MainThread
     fun setTouchMode(mode: TouchMode) {
         val previous = _ui.value?.touchMode
         tree?.touchMode = mode
@@ -1222,7 +1235,13 @@ internal object SessionHost : WindowTree.Events {
         }
         when (mode) {
             VirtualOverlayMode.Gamepad -> {
-                if (connectVirtualGamepad(OVERLAY_GAMEPAD_ID, OVERLAY_GAMEPAD_NAME, hasRumble = false)) {
+                if (connectVirtualGamepad(
+                        OVERLAY_GAMEPAD_ID,
+                        OVERLAY_GAMEPAD_NAME,
+                        hasRumble =
+                        gamepad?.hasDeviceVibrator == true,
+                    )
+                ) {
                     _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Gamepad, overlayPeekHidden = false) }
                 } else {
                     _ui.update { it?.copy(overlayMode = VirtualOverlayMode.Off, overlayPeekHidden = false) }

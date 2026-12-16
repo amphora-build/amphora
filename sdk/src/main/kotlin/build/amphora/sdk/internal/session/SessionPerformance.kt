@@ -3,6 +3,7 @@ package build.amphora.sdk.internal.session
 import android.app.GameManager
 import android.app.GameState
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.RequiresApi
@@ -54,6 +55,12 @@ internal class SessionPerformance(
         if (started) return
         started = true
         val mode = gameMode(appContext)
+        if (appContext.applicationInfo.category != ApplicationInfo.CATEGORY_GAME) {
+            log(
+                "performance: warning host android:appCategory is not \"game\" " +
+                    "(GameManager.setGameState and OEM high-refresh boosts may be ignored)",
+            )
+        }
         val initialStatus = runCatching { powerManager?.currentThermalStatus }.getOrNull()
             ?: PowerManager.THERMAL_STATUS_NONE
         lastThermalStatus = initialStatus

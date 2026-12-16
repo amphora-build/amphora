@@ -72,6 +72,10 @@ internal interface OverlayActions {
 
     fun setMenuHandleVisible(visible: Boolean)
 
+    fun setScreenBrightness(brightness: Float)
+
+    fun showAudioOutputSwitcher()
+
     fun setTouchMode(mode: TouchMode)
 
     fun setOverlayMode(mode: VirtualOverlayMode)
@@ -175,6 +179,7 @@ internal fun SessionOverlay(
     }
 }
 
+internal const val MIN_SCREEN_BRIGHTNESS = 0.04f
 internal const val BOOT_READY_BEAT_MS = 80L
 internal const val REVEAL_CHROME_MS = 140L
 internal const val REVEAL_PORTAL_MS = 440L

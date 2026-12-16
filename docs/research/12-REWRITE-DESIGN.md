@@ -84,6 +84,7 @@ sample = 第二宿主：只依赖 :sdk（不依赖 :ui），纯 View
 | 传递依赖与体积 | `amphora-sdk` 的 POM 传递依赖 `amphora-ui` 与 Compose（会话内菜单/HUD/虚拟手柄由 SDK 画，暂不拆出，D1）：宿主继承 `Theme.Amphora.Session` 与 Compose 运行时体积 |
 | 设备与 ABI | 只有 `arm64-v8a`，`minSdk 31`，Adreno 7xx/8xx（D4）；同时只有一个会话（wineandroid 驱动每台设备绑一个 socket） |
 | 备份 | runtime 和前缀以 GB 计，宿主应排除备份（`:app` 和 `:sample` 都用 `data_extraction_rules.xml` 全部排除） |
+| `appCategory` | 宿主 `<application>` 应声明 `android:appCategory="game"`；否则 Android 13+ `GameManager.setGameState` 与部分 OEM 游戏高刷/提频通道会静默失效（`:app` 与 `:sample` 均已声明，`SessionPerformance.start()` 缺失时会记录警告） |
 
 现在**不设扩展点（SPI）**（D1、D5）：每样东西只有一种实现，接口等第二种实现真要做时再定，免得现在猜错。以后可能要加的，记在这里备忘：
 

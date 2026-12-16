@@ -27,6 +27,10 @@
     <string name="amphora_handle_peek_show_desc">Show virtual controls</string>
     <string name="amphora_menu_top_handle">Top Menu Handle</string>
     <string name="amphora_menu_top_handle_hint">Drag along top edge · Back gesture always opens menu</string>
+    <string name="amphora_menu_brightness">Brightness</string>
+    <string name="amphora_menu_brightness_auto">Auto</string>
+    <string name="amphora_menu_audio_output">Audio Output</string>
+    <string name="amphora_menu_audio_output_switch">Switch</string>
     <string name="amphora_trackpad_guide_title">Trackpad Gestures</string>
     <string name="amphora_trackpad_guide_move">1-finger drag · Move cursor</string>
     <string name="amphora_trackpad_guide_left">1-finger tap · Left click</string>

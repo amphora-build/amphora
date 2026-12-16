@@ -2,10 +2,15 @@ package build.amphora.sdk.internal.session
 
 import android.content.Context
 import android.hardware.input.InputManager
+import android.media.AudioAttributes
+import android.os.Build
 import android.os.CombinedVibration
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -13,6 +18,7 @@ import build.amphora.sdk.internal.driver.WineDriver
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Native transport to `wineandroid.so`'s host-side gamepad hub (memfd seqlock + eventfd). */
 internal interface GamepadPort {
@@ -101,6 +107,8 @@ internal class SessionGamepad(
     )
 
     private val inputManager = context.getSystemService(InputManager::class.java)
+    private val deviceVibrator: Vibrator? =
+        runCatching { context.getSystemService(VibratorManager::class.java)?.defaultVibrator }.getOrNull()
     private val handler = Handler(Looper.getMainLooper())
     private val devices = HashMap<Int, TrackedDevice>()
     private val pendingRumble = HashMap<Int, Runnable>()
@@ -108,6 +116,9 @@ internal class SessionGamepad(
     private val menuChordLatched = HashSet<Int>()
     private var started = false
     private var kbmInterceptor: ((GamepadState) -> Unit)? = null
+
+    /** True when the host device has a motor usable for virtual gamepad XInput rumble. */
+    val hasDeviceVibrator: Boolean get() = runCatching { deviceVibrator?.hasVibrator() == true }.getOrDefault(false)
 
     /**
      * Enables or disables physical-gamepad interception for Gamepad-to-KBM translation.
@@ -165,7 +176,7 @@ internal class SessionGamepad(
         menuChordLatched.clear()
         val trackedIds = devices.values.toList()
         for (tracked in trackedIds) {
-            cancelHardwareRumble(tracked.id)
+            if (tracked.virtual) cancelVirtualRumble() else cancelHardwareRumble(tracked.id)
             if (tracked.connectedToWine) port.disconnect(tracked.id)
         }
         devices.clear()
@@ -337,6 +348,7 @@ internal class SessionGamepad(
     fun disconnectVirtual(id: Int) {
         val tracked = devices.remove(id) ?: return
         pendingRumble.remove(id)?.let(handler::removeCallbacks)
+        cancelVirtualRumble()
         port.disconnect(id)
         log("virtual gamepad disconnected id=${tracked.id}")
     }
@@ -346,13 +358,17 @@ internal class SessionGamepad(
     fun onRumble(id: Int, lowFreq: Int, highFreq: Int, durationMs: Int) {
         val tracked = devices[id] ?: return
         log("gamepad rumble id=$id low=$lowFreq high=$highFreq dur=$durationMs")
-        if (tracked.virtual || !tracked.hasRumble) return
+        if (!tracked.hasRumble) return
 
         pendingRumble.remove(id)?.let(handler::removeCallbacks)
         val task =
             Runnable {
                 pendingRumble.remove(id)
-                applyHardwareRumble(id, lowFreq, highFreq, durationMs)
+                if (tracked.virtual) {
+                    applyVirtualRumble(lowFreq, highFreq, durationMs)
+                } else {
+                    applyHardwareRumble(id, lowFreq, highFreq, durationMs)
+                }
             }
         pendingRumble[id] = task
         handler.post(task)
@@ -459,6 +475,41 @@ internal class SessionGamepad(
         device.vibratorManager.cancel()
     }
 
+    private fun applyVirtualRumble(lowFreq: Int, highFreq: Int, durationMs: Int) {
+        val vibrator = deviceVibrator ?: return
+        if (!hasDeviceVibrator) return
+        val amp = scaleVirtualAmplitude(lowFreq, highFreq)
+        val dur = durationMs.coerceIn(0, MAX_RUMBLE_MS).toLong()
+        if (amp == 0 || dur == 0L) {
+            cancelVirtualRumble()
+            return
+        }
+        val effect =
+            if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createOneShot(dur, amp)
+            } else {
+                VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE)
+            }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+            } else {
+                @Suppress("DEPRECATION")
+                val attrs =
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, attrs)
+            }
+        }
+    }
+
+    private fun cancelVirtualRumble() {
+        runCatching { deviceVibrator?.cancel() }
+    }
+
     companion object {
         const val BTN_A = 1 shl 0
         const val BTN_B = 1 shl 1
@@ -554,6 +605,19 @@ internal class SessionGamepad(
             val clamped = intensity.coerceIn(0, 65535)
             if (clamped == 0) return 0
             return ((clamped * 255 + 32767) / 65535).coerceIn(1, 255)
+        }
+
+        /**
+         * Maps XInput dual-motor rumble (`0..65535`) onto a single mobile linear motor (`0..255`).
+         * Applies a gentle perceptual floor (`0.3 + 0.7 * sqrt(s)`) so light hits stay tactile on
+         * phone/tablet linear actuators while preserving full dynamic range at high intensity.
+         */
+        internal fun scaleVirtualAmplitude(lowFreq: Int, highFreq: Int): Int {
+            val peak = max(lowFreq.coerceIn(0, 65535), highFreq.coerceIn(0, 65535))
+            if (peak == 0) return 0
+            val norm = peak / 65535.0
+            val lifted = 0.3 + 0.7 * sqrt(norm)
+            return (lifted * 255.0).roundToInt().coerceIn(1, 255)
         }
 
         internal fun hatDirection(raw: Float): Int = when {
