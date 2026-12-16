@@ -351,4 +351,57 @@ class GameBackupTest {
             GameBackup.importFromZip(ByteArrayInputStream(tamperedZip.toByteArray()), existingUserdata)
         }
     }
+
+    @Test
+    fun goldenFixtureV2MatchesCrossPlatformRustDigests() {
+        val userdata = temp.newFolder("userdata-golden")
+        File(userdata, "steamuser/AppData/Local/Studio/Game/config.ini").apply {
+            parentFile!!.mkdirs()
+            writeBytes("fps=60\nlang=zh_CN\n".encodeToByteArray())
+        }
+        File(userdata, "steamuser/Documents/My Games/Save/slot01.bin").apply {
+            parentFile!!.mkdirs()
+            writeBytes(
+                byteArrayOf(0, 1, 2) + "amphora-golden-v2".encodeToByteArray() + byteArrayOf(0xff.toByte()),
+            )
+        }
+        val expectedRegPatch =
+            "WINE REGISTRY Version 2\n\n" +
+                "[Software\\\\Studio\\\\Caf\\xe9] 1700000001\n" +
+                "\"Volume\"=dword:00000064\n" +
+                "\"Title\"=\"\\x4e2d\\x6587\\nLine2\\t\\a\\0010\\x00e9a\"\n" +
+                "\"Blob\"=hex:00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\\\n" +
+                "  16,17,18,19,1a,1b,1c,1d,1e,1f\n\n" +
+                "[Software\\\\Microsoft\\\\Microsoft Games\\\\Halo] 1700000001\n" +
+                "@=\"ok\"\n"
+
+        val zipBytes = ByteArrayOutputStream()
+        val exported = GameBackup.exportToZip(
+            sampleGame(),
+            userdata,
+            emptyMap(),
+            zipBytes,
+            nowMs = 1_700_000_000_000L,
+            registry = PrefixRegistrySnapshot(userReg = expectedRegPatch),
+        )
+        assertEquals(2, exported.files)
+        assertTrue(exported.hasRegistry)
+
+        val zipFile = temp.newFile("golden-kotlin.zip").apply { writeBytes(zipBytes.toByteArray()) }
+        java.util.zip.ZipFile(zipFile).use { zip ->
+            val manifestText = zip.getInputStream(zip.getEntry("manifest.json")).readBytes().decodeToString()
+            assertTrue(
+                "filesSha256 must match Rust golden vector",
+                manifestText.contains(
+                    "\"filesSha256\": \"d398d257e41b5951a553675a064956b2758b21bb2dc3933f5452fb25f71a9976\"",
+                ),
+            )
+            assertTrue(
+                "registrySha256 must match Rust golden vector",
+                manifestText.contains(
+                    "\"registrySha256\": \"1f53f2139c340c70661bcaf4a19783288de8166a5b701c9f91a92c56964ee526\"",
+                ),
+            )
+        }
+    }
 }

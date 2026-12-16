@@ -164,4 +164,20 @@ class DiagnosticBundleBuilderTest {
             assertTrue(text.contains("<redacted>"))
         }
     }
+
+    @Test
+    fun `captureProcessTail enforces timeout without blocking indefinitely on stalled process`() {
+        val startNs = System.nanoTime()
+        val captured =
+            DiagnosticBundleBuilder.captureProcessTail(
+                command = listOf("sh", "-c", "printf 'partial-ok\\n'; sleep 10"),
+                maxBytes = 4096,
+                timeoutMs = 200L,
+            )
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("expected timeout enforcement (<2500ms), took ${elapsedMs}ms", elapsedMs < 2_500L)
+        if (captured != null) {
+            assertTrue(captured.decodeToString().contains("partial-ok"))
+        }
+    }
 }

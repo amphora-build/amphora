@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -241,49 +242,82 @@ internal object DiagnosticBundleBuilder {
      * Captures the current app UID's recent Android logcat (`wineandroid.drv`, Vulkan HAL, and
      * crash backtraces) without root, streaming into a bounded circular tail buffer.
      */
-    private fun captureLogcat(): ByteArray? = try {
+    private fun captureLogcat(): ByteArray? = captureProcessTail(
+        command = listOf("logcat", "-d", "-v", "threadtime", "-b", "main,system,crash"),
+        maxBytes = MAX_LOGCAT_BYTES,
+        timeoutMs = LOGCAT_TIMEOUT_MS,
+    )
+
+    internal fun captureProcessTail(
+        command: List<String>,
+        maxBytes: Int = MAX_LOGCAT_BYTES,
+        timeoutMs: Long = LOGCAT_TIMEOUT_MS,
+    ): ByteArray? = try {
         val proc =
-            ProcessBuilder("logcat", "-d", "-v", "threadtime", "-b", "main,system,crash")
+            ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .start()
-        val ring = ByteArray(MAX_LOGCAT_BYTES)
-        var written = 0
-        var total = 0L
-        val chunk = ByteArray(16 * 1024)
-        proc.inputStream.use { input ->
-            while (true) {
-                val n = input.read(chunk)
-                if (n <= 0) break
-                total += n
-                if (n >= ring.size) {
-                    System.arraycopy(chunk, n - ring.size, ring, 0, ring.size)
-                    written = ring.size
-                } else {
-                    val pos = ((total - n) % ring.size).toInt()
-                    val first = (ring.size - pos).coerceAtMost(n)
-                    System.arraycopy(chunk, 0, ring, pos, first)
-                    if (first < n) {
-                        System.arraycopy(chunk, first, ring, 0, n - first)
+        val out = AtomicReference<ByteArray?>(null)
+        val reader =
+            Thread(
+                {
+                    val ring = ByteArray(maxBytes)
+                    var written = 0
+                    var total = 0L
+                    val chunk = ByteArray(16 * 1024)
+                    try {
+                        proc.inputStream.use { input ->
+                            while (!Thread.currentThread().isInterrupted) {
+                                val n = input.read(chunk)
+                                if (n <= 0) break
+                                total += n
+                                if (n >= ring.size) {
+                                    System.arraycopy(chunk, n - ring.size, ring, 0, ring.size)
+                                    written = ring.size
+                                } else {
+                                    val pos = ((total - n) % ring.size).toInt()
+                                    val first = (ring.size - pos).coerceAtMost(n)
+                                    System.arraycopy(chunk, 0, ring, pos, first)
+                                    if (first < n) {
+                                        System.arraycopy(chunk, first, ring, 0, n - first)
+                                    }
+                                    written = (written + n).coerceAtMost(ring.size)
+                                }
+                            }
+                        }
+                    } catch (_: IOException) {
+                        // Stream closed after timeout or process destruction.
+                    } finally {
+                        out.set(
+                            when {
+                                written == 0 -> null
+                                total <= ring.size -> ring.copyOf(written)
+                                else -> {
+                                    val head = (total % ring.size).toInt()
+                                    val ordered = ByteArray(ring.size)
+                                    val tailLen = ring.size - head
+                                    System.arraycopy(ring, head, ordered, 0, tailLen)
+                                    System.arraycopy(ring, 0, ordered, tailLen, head)
+                                    ordered
+                                }
+                            },
+                        )
                     }
-                    written = (written + n).coerceAtMost(ring.size)
-                }
+                },
+                "amphora-logcat-reader",
+            ).apply {
+                isDaemon = true
+                start()
             }
-        }
-        if (!proc.waitFor(LOGCAT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+        val exited = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+        if (!exited) {
             proc.destroyForcibly()
+            runCatching { proc.inputStream.close() }
+            reader.interrupt()
+            proc.waitFor(500L, TimeUnit.MILLISECONDS)
         }
-        if (written == 0) {
-            null
-        } else if (total <= ring.size) {
-            ring.copyOf(written)
-        } else {
-            val head = (total % ring.size).toInt()
-            val ordered = ByteArray(ring.size)
-            val tailLen = ring.size - head
-            System.arraycopy(ring, head, ordered, 0, tailLen)
-            System.arraycopy(ring, 0, ordered, tailLen, head)
-            ordered
-        }
+        reader.join(if (exited) timeoutMs else 500L)
+        out.get()
     } catch (_: Throwable) {
         null
     }

@@ -607,15 +607,19 @@ internal class SessionGamepad(
             return ((clamped * 255 + 32767) / 65535).coerceIn(1, 255)
         }
 
+        private const val VIRTUAL_RUMBLE_DEADZONE = 0.02
+
         /**
          * Maps XInput dual-motor rumble (`0..65535`) onto a single mobile linear motor (`0..255`).
-         * Applies a gentle perceptual floor (`0.3 + 0.7 * sqrt(s)`) so light hits stay tactile on
+         * Ignores sub-2% motor noise via [VIRTUAL_RUMBLE_DEADZONE], then applies a gentle
+         * perceptual floor (`0.3 + 0.7 * sqrt(s)`) so deliberate light hits stay tactile on
          * phone/tablet linear actuators while preserving full dynamic range at high intensity.
          */
         internal fun scaleVirtualAmplitude(lowFreq: Int, highFreq: Int): Int {
             val peak = max(lowFreq.coerceIn(0, 65535), highFreq.coerceIn(0, 65535))
             if (peak == 0) return 0
             val norm = peak / 65535.0
+            if (norm < VIRTUAL_RUMBLE_DEADZONE) return 0
             val lifted = 0.3 + 0.7 * sqrt(norm)
             return (lifted * 255.0).roundToInt().coerceIn(1, 255)
         }

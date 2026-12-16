@@ -614,6 +614,44 @@ class WineRegistryTest {
         }
     }
 
+    @Test
+    fun `golden cross-platform diff emits byte-identical patch matching Rust amphora-mac`() {
+        val templateReg =
+            "WINE REGISTRY Version 2\n\n" +
+                "[Software\\\\Wine\\\\Mac Driver] 1700000000\n" +
+                "\"AllowSetGamma\"=\"N\"\n\n" +
+                "[Software\\\\Studio\\\\Caf\\xe9] 1700000000\n" +
+                "\"Flags\"=dword:0000002A\n" +
+                "\"Volume\"=dword:00000050\n"
+        val currentReg =
+            "WINE REGISTRY Version 2\n\n" +
+                "[Software\\\\Wine\\\\Mac Driver] 1700000001\n" +
+                "\"AllowSetGamma\"=\"Y\"\n\n" +
+                "[Software\\\\Studio\\\\Caf\\xe9] 1700000001\n" +
+                "\"Flags\"=dword:0000002a\n" +
+                "\"Volume\"=dword:00000064\n" +
+                "\"Title\"=\"\\x4e2d\\x6587\\nLine2\\t\\a\\0010\\x00e9a\"\n" +
+                "\"Blob\"=hex:00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\\\n" +
+                "  16,17,18,19,1a,1b,1c,1d,1e,1f\n\n" +
+                "[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion] 1700000001\n" +
+                "\"Hidden\"=\"nope\"\n\n" +
+                "[Software\\\\Microsoft\\\\Microsoft Games\\\\Halo] 1700000001\n" +
+                "@=\"ok\"\n"
+        val expectedPatch =
+            "WINE REGISTRY Version 2\n\n" +
+                "[Software\\\\Studio\\\\Caf\\xe9] 1700000001\n" +
+                "\"Volume\"=dword:00000064\n" +
+                "\"Title\"=\"\\x4e2d\\x6587\\nLine2\\t\\a\\0010\\x00e9a\"\n" +
+                "\"Blob\"=hex:00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,\\\n" +
+                "  16,17,18,19,1a,1b,1c,1d,1e,1f\n\n" +
+                "[Software\\\\Microsoft\\\\Microsoft Games\\\\Halo] 1700000001\n" +
+                "@=\"ok\"\n"
+
+        val baseline = WineRegistry.scopeOf(WineRegistry.parse(templateReg))
+        val patch = WineRegistry.diff(baseline, WineRegistry.parse(currentReg))
+        assertEquals(expectedPatch, WineRegistry.emitPatch(patch))
+    }
+
     private fun section(file: RegistryFile, path: String) =
         file.sections.find { it.components.joinToString("\\").equals(path, ignoreCase = true) }
 

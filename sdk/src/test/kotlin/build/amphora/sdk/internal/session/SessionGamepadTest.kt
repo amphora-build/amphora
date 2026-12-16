@@ -33,7 +33,9 @@ class SessionGamepadTest {
         assertEquals(255, SessionGamepad.scaleAmplitude(99999))
 
         assertEquals(0, SessionGamepad.scaleVirtualAmplitude(0, 0))
-        assertEquals(77, SessionGamepad.scaleVirtualAmplitude(1, 0))
+        assertEquals(0, SessionGamepad.scaleVirtualAmplitude(1, 0))
+        assertEquals(0, SessionGamepad.scaleVirtualAmplitude(1310, 0))
+        assertEquals(102, SessionGamepad.scaleVirtualAmplitude(1311, 0))
         assertEquals(166, SessionGamepad.scaleVirtualAmplitude(0, 16384))
         assertEquals(255, SessionGamepad.scaleVirtualAmplitude(65535, 0))
         assertEquals(255, SessionGamepad.scaleVirtualAmplitude(0, 99999))
