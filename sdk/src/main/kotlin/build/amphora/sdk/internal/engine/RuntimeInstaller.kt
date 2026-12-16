@@ -97,7 +97,7 @@ internal class RuntimeInstaller(private val runtimes: File) {
 
     private fun check(manifest: RuntimeManifest, artifact: RuntimeArtifact) {
         fun fail(what: String): Nothing = throw RuntimeMismatchException("manifest $what does not match the recipe")
-        if (manifest.format != RuntimeManifest.FORMAT) fail("format ${manifest.format}")
+        if (manifest.format !in SUPPORTED_FORMATS) fail("format ${manifest.format}")
         if (manifest.name != artifact.name) fail("name ${manifest.name}")
         if (manifest.files != artifact.files) fail("file count ${manifest.files}")
         if (manifest.bytes != artifact.bytes) fail("size ${manifest.bytes}")
@@ -125,5 +125,6 @@ internal class RuntimeInstaller(private val runtimes: File) {
 
     private companion object {
         const val MANIFEST_SLACK = 1L shl 20
+        val SUPPORTED_FORMATS = RuntimeManifest.FORMAT..2
     }
 }

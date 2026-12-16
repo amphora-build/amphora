@@ -235,6 +235,15 @@ class CloudMatrixTest {
                         ?.replace(':', '=')
                         ?.takeIf { it.isNotBlank() }
                         ?.let { add("FD_DEV_FEATURES=$it") }
+                    args.getString("ftlEnv")
+                        ?.split('+')
+                        ?.map { it.trim().replace(':', '=') }
+                        ?.filter { '=' in it }
+                        ?.forEach { add(it) }
+                    if (args.getString("ftlWrapperDiag") == "1") {
+                        add("WRAPPER_DIAG=1")
+                        add("WRAPPER_DIAG_FILE=${File(logsDir, "wrapper-diag.txt").absolutePath}")
+                    }
                 }.joinToString("\n").ifEmpty { null }
             if (extraEnv != null) {
                 Log.i(TAG, "Applying extra Wine env to Vulkan/Heaven cases: ${extraEnv.replace('\n', ' ')}")
@@ -487,6 +496,9 @@ class CloudMatrixTest {
                 if (extraEnv != null) {
                     sdk.settings.setGame(game, SettingsCatalog.ENV, extraEnv)
                 }
+                if (InstrumentationRegistry.getArguments().getString("ftlWrapperDiag") == "1") {
+                    sdk.settings.setGame(game, "debug.dxvkLog", "info")
+                }
 
                 when (val launched = sdk.sessions.launch(LaunchTarget.Play(game))) {
                     is LaunchResult.Started -> sessionId = launched.sessionId
@@ -641,6 +653,9 @@ class CloudMatrixTest {
                 sdk.settings.setGame(game, "display.frameRate", "game")
                 if (extraEnv != null) {
                     sdk.settings.setGame(game, SettingsCatalog.ENV, extraEnv)
+                }
+                if (InstrumentationRegistry.getArguments().getString("ftlWrapperDiag") == "1") {
+                    sdk.settings.setGame(game, "debug.dxvkLog", "info")
                 }
 
                 when (val launched = sdk.sessions.launch(LaunchTarget.Play(game))) {

@@ -131,7 +131,6 @@ public data class EffectiveConfig(
                 "VK_",
                 "WINE_ANDROID_",
                 "GST_",
-                "WRAPPER_",
                 "ANDROID_",
             )
 
@@ -151,6 +150,7 @@ public data class EffectiveConfig(
                 "GALLIUM_DRIVER",
                 "MESA_LOADER_DRIVER_OVERRIDE",
                 "MESA_SHADER_CACHE_DIR",
+                "WRAPPER_CACHE_DIR",
                 "FOSSILIZE_DUMP_PATH",
                 "FOSSILIZE_DUMP_PATH_READ_ONLY",
                 "FEX_APP_CONFIG_LOCATION",

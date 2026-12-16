@@ -178,7 +178,7 @@ if [ -n "$CUSTOM_CLASS" ]; then
 elif [ "$SUITE" != "cloud" ] && [ "$PRESET" != "$SUITE" ]; then
   RUN_SUFFIX="${PRESET}-${SUITE}"
 fi
-RUN_ID="$(date +%Y%m%d-%H%M%S)-${RUN_SUFFIX}"
+RUN_ID="$(date +%Y%m%d-%H%M%S)-${RUN_SUFFIX}-$$-${RANDOM}"
 OUT_DIR="${OUT_DIR:-${ROOT}/build/ftl/${RUN_ID}}"
 RESULTS_DIR="runs/${RUN_ID}"
 APP_APK="${ROOT}/app/build/outputs/apk/debug/app-debug.apk"
@@ -480,6 +480,13 @@ if [ "$PACING" -eq 1 ]; then
   done < <(find "$OUT_DIR" -name pacing-report.md -print0 | sort -z)
   if [ "$PACING_REPORTS" -eq 0 ]; then
     echo "No pulled pacing-report.md found under ${OUT_DIR}"
+  fi
+fi
+
+if [ -x "${ROOT}/tools/device/check-ftl-screenshots.py" ] && [ -n "$(find "$OUT_DIR" -name '*.png' -print -quit 2>/dev/null)" ]; then
+  echo
+  if ! python3 "${ROOT}/tools/device/check-ftl-screenshots.py" "$OUT_DIR"; then
+    [ "$FTL_RC" -eq 0 ] && FTL_RC=1
   fi
 fi
 

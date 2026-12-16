@@ -105,10 +105,18 @@ class RuntimeInstallerTest {
     }
 
     @Test
+    fun `accepts format 2 manifests produced by Nix runtime builds`() = runTest {
+        val manifest = goodManifest().copy(format = 2)
+        val installed = installer.install(archive(manifest = manifest), artifact()) {}
+        assertEquals(manifest, installed.manifest)
+    }
+
+    @Test
     fun `a manifest that disagrees with the recipe is refused`() = runTest {
         val wrong =
             listOf(
-                goodManifest().copy(format = 2) to "format 2",
+                goodManifest().copy(format = 0) to "format 0",
+                goodManifest().copy(format = 3) to "format 3",
                 goodManifest().copy(name = "amphora-wine-other") to "name amphora-wine-other",
                 goodManifest().copy(files = PAYLOAD.size + 1) to "file count ${PAYLOAD.size + 1}",
                 goodManifest().copy(bytes = PAYLOAD_BYTES + 1) to "size ${PAYLOAD_BYTES + 1}",
