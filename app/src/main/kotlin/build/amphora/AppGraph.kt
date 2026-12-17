@@ -90,7 +90,15 @@ class AppGraph(val app: Application) {
     val sdk: AmphoraSdk = AmphoraSdk.get(app)
     val messages = Messages()
     val prefs = UiPrefs(app)
-    val launcher = Launcher(sdk, messages, scope, ::string, ::plural, ::plugins, ::isMeteredNetwork)
+    val launcher =
+        Launcher(sdk, messages, scope, ::string, ::plural, ::plugins, ::isMeteredNetwork, ::awaitUserdataReady)
+
+    @Volatile
+    private var userdataSweepJob: Job? = null
+
+    internal suspend fun awaitUserdataReady() {
+        userdataSweepJob?.join()
+    }
 
     /** True when the active network is metered (cellular / hotspot); used to guard large cloud transfers. */
     fun isMeteredNetwork(): Boolean = runCatching {
@@ -267,8 +275,12 @@ class AppGraph(val app: Application) {
                 }
             }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        userdataSweepJob =
+            scope.launch(Dispatchers.IO) {
+                runCatching { GameBackup.sweepStaging(File(sdk.dataDir, "userdata")) }
+            }
         scope.launch {
-            withContext(Dispatchers.IO) { GameBackup.sweepStaging(File(sdk.dataDir, "userdata")) }
+            awaitUserdataReady()
             var previousIds: Set<String>? = null
             sdk.library.games.collect { list ->
                 if (list == null) return@collect
@@ -286,6 +298,7 @@ class AppGraph(val app: Application) {
         }
         scope.launch { announceEndedInstalls() }
         scope.launch {
+            awaitUserdataReady()
             refreshPlugins(reconnectAll = true)
             launcher.recoverPluginLaunches()
             syncStoreTitles(onlyWhenStale = true)
@@ -539,6 +552,7 @@ class Launcher(
     private val plural: (Int, Int, Array<out Any>) -> String = { _, _, _ -> "" },
     private val plugins: () -> PluginHost,
     private val isMeteredNetwork: () -> Boolean = { false },
+    private val awaitUserdataReady: suspend () -> Unit = {},
 ) {
     private val _transition = MutableStateFlow<LaunchTransition?>(null)
     val transition: StateFlow<LaunchTransition?> = _transition.asStateFlow()
@@ -690,6 +704,7 @@ class Launcher(
             var work: PluginExitWork? = null
             var started = false
             try {
+                awaitUserdataReady()
                 if (canFlood) _estimate.value = sdk.sessions.estimate(target)
                 // 1. Pre-launch cloud save sync (runs BEFORE prepareLaunch so online plugins like
                 //    depotcore still hold their CM connection before handing off to dockhost).

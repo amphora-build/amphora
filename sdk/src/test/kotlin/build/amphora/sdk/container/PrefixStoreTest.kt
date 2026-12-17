@@ -1075,6 +1075,27 @@ class PrefixStoreTest {
         assertEquals("steel", szOf(regSection(updatedUser, "Software\\TeamCherry\\HollowKnight"), "SaveSlot2"))
     }
 
+    @Test
+    fun `importRegistry rejects malformed systemReg without mutating existing userReg`() = runTest {
+        val store = store()
+        val dir = store.prepare("atomic-reg", runtime, defaultMounts)
+        val beforeUser = File(dir, "user.reg").readText()
+        val beforeSystem = File(dir, "system.reg").readText()
+
+        val bad =
+            PrefixRegistrySnapshot(
+                userReg =
+                "WINE REGISTRY Version 2\n\n" +
+                    "[Software\\\\TeamCherry\\\\HollowKnight] 1700000400\n\"SaveSlot1\"=\"mutated\"\n",
+                systemReg = "NOT A VALID REGISTRY HEADER\n[broken",
+            )
+        assertThrows(IOException::class.java) {
+            runBlocking { store.importRegistry("atomic-reg", bad) }
+        }
+        assertEquals(beforeUser, File(dir, "user.reg").readText())
+        assertEquals(beforeSystem, File(dir, "system.reg").readText())
+    }
+
     private fun monoStore(mono: () -> File?, setup: PrefixMonoSetup) = PrefixStore(
         paths,
         recipe("test", RUNTIME),

@@ -8,9 +8,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
 import java.util.zip.ZipEntry
@@ -48,6 +50,43 @@ data class BackupImportResult(
 )
 
 /**
+ * Two-phase handle for [GameBackup.beginImport]. Keeps the previous userdata snapshot (`.prev-*`)
+ * alive until downstream steps (userdata repair, registry import) succeed, allowing atomic rollback
+ * on failure or cancellation.
+ */
+class PendingBackupCommit internal constructor(
+    val result: BackupImportResult,
+    private val target: File,
+    private val previous: File?,
+    private val swapped: Boolean,
+) {
+    private var finalized = false
+
+    fun commit() {
+        if (finalized) return
+        finalized = true
+        previous?.let { GameBackup.removeTree(it) }
+    }
+
+    fun rollback() {
+        if (finalized) return
+        finalized = true
+        if (!swapped) return
+        val parent = target.parentFile ?: return
+        val discarded = File(parent, ".${target.name}.restore-rollback-${GameBackup.nextStamp()}")
+        if (target.exists() && !target.renameTo(discarded)) return
+        if (previous != null) {
+            if (previous.renameTo(target)) {
+                GameBackup.removeTree(discarded)
+            }
+            // If restoring previous fails, leave both directories intact so next startup sweep recovers previous.
+        } else {
+            GameBackup.removeTree(discarded)
+        }
+    }
+}
+
+/**
  * V2 writes the manifest last, committing the count, bytes and ordered file digest.
  *
  * Exports `manifest.json` + regular files under the prefix's `C:\users` (`userdata/`),
@@ -65,6 +104,10 @@ object GameBackup {
     private const val MAX_RESTORE_FILES = 50_000
     internal const val MAX_RESTORE_BYTES = 4L * 1024L * 1024L * 1024L
     private const val COPY_BUFFER_BYTES = 16 * 1024
+    private val stampSeq = AtomicLong(0L)
+    private val PREFIX_ID_REGEX = Regex("[A-Za-z0-9_-][A-Za-z0-9._-]*")
+
+    internal fun nextStamp(): String = "${System.currentTimeMillis()}-${stampSeq.incrementAndGet()}"
 
     private val json = Json {
         prettyPrint = true
@@ -176,13 +219,22 @@ object GameBackup {
         targetUserdataDir: File,
         maxRestoreBytes: Long = MAX_RESTORE_BYTES,
         beforeSwap: () -> Unit = {},
-    ): BackupImportResult {
+    ): BackupImportResult = beginImport(input, targetUserdataDir, maxRestoreBytes, beforeSwap).also {
+        it.commit()
+    }.result
+
+    fun beginImport(
+        input: InputStream,
+        targetUserdataDir: File,
+        maxRestoreBytes: Long = MAX_RESTORE_BYTES,
+        beforeSwap: () -> Unit = {},
+    ): PendingBackupCommit {
         val parent =
             targetUserdataDir.parentFile ?: throw IOException("Invalid userdata path: ${targetUserdataDir.path}")
         if (!parent.isDirectory && !parent.mkdirs()) {
             throw IOException("Cannot create parent directory: ${parent.path}")
         }
-        val stamp = System.nanoTime()
+        val stamp = nextStamp()
         val staging = File(parent, ".${targetUserdataDir.name}.restore-$stamp")
         if (!staging.mkdirs()) throw IOException("Cannot create staging directory: ${staging.path}")
         val stagingRoot = staging.canonicalFile.toPath()
@@ -296,8 +348,8 @@ object GameBackup {
             }
             val registrySnapshot =
                 PrefixRegistrySnapshot(
-                    userReg = regEntries[REGISTRY_USER_ENTRY]?.toString(Charsets.UTF_8),
-                    systemReg = regEntries[REGISTRY_SYSTEM_ENTRY]?.toString(Charsets.UTF_8),
+                    userReg = regEntries[REGISTRY_USER_ENTRY]?.let { decodeUtf8Strict(it, REGISTRY_USER_ENTRY) },
+                    systemReg = regEntries[REGISTRY_SYSTEM_ENTRY]?.let { decodeUtf8Strict(it, REGISTRY_SYSTEM_ENTRY) },
                 )
             if (files == 0 && registrySnapshot.isEmpty && targetUserdataDir.exists() &&
                 targetUserdataDir.list()?.isEmpty() != true
@@ -305,16 +357,26 @@ object GameBackup {
                 throw IOException("An empty backup cannot replace existing saves")
             }
             beforeSwap()
-            if (files > 0 || !targetUserdataDir.exists()) {
-                swapDirectory(staging, targetUserdataDir, stamp)
-            } else {
-                removeTree(staging)
-            }
-            return BackupImportResult(
-                files = files,
-                bytes = bytes,
-                settings = parsedManifest.settings,
-                registry = registrySnapshot,
+            val swapped = files > 0 || !targetUserdataDir.exists()
+            val previous =
+                if (swapped) {
+                    swapDirectory(staging, targetUserdataDir, stamp)
+                } else {
+                    removeTree(staging)
+                    null
+                }
+            val result =
+                BackupImportResult(
+                    files = files,
+                    bytes = bytes,
+                    settings = parsedManifest.settings,
+                    registry = registrySnapshot,
+                )
+            return PendingBackupCommit(
+                result = result,
+                target = targetUserdataDir,
+                previous = previous,
+                swapped = swapped,
             )
         } catch (t: Throwable) {
             removeTree(staging)
@@ -353,7 +415,13 @@ object GameBackup {
         }
     }
 
-    private fun swapDirectory(staging: File, target: File, stamp: Long) {
+    private fun decodeUtf8Strict(bytes: ByteArray, entryName: String): String = try {
+        bytes.decodeToString(throwOnInvalidSequence = true)
+    } catch (e: CharacterCodingException) {
+        throw IOException("Invalid UTF-8 in backup entry: $entryName", e)
+    }
+
+    private fun swapDirectory(staging: File, target: File, stamp: String): File? {
         val parent = target.parentFile ?: throw IOException("Invalid target path")
         val previous = File(parent, ".${target.name}.prev-$stamp")
         val hadTarget = target.exists()
@@ -366,26 +434,79 @@ object GameBackup {
             }
             throw IOException("Cannot move restored saves into ${target.path}")
         }
-        if (hadTarget) removeTree(previous)
+        return if (hadTarget) previous else null
     }
 
-    /** Deletes leftover staging/temp directories or archives left behind by interrupted restores. */
+    private data class PrevSnapshot(val file: File, val primaryStamp: Long, val seq: Long)
+
+    /**
+     * Recovers interrupted save restores and cleans leftover staging directories/archives.
+     * If a prefix's active `userdata/<id>` is missing while `.<id>.prev-*` exists, promotes the
+     * newest valid `.prev-*` directory back to `userdata/<id>` instead of deleting it.
+     */
     fun sweepStaging(userdataRoot: File) {
         val children = userdataRoot.listFiles() ?: return
+        val prevByPrefix = LinkedHashMap<String, MutableList<PrevSnapshot>>()
+        val toRemove = ArrayList<File>()
         for (child in children) {
             val name = child.name
             if (!name.startsWith(".")) continue
-            val isStale =
+            val prevIdx = name.lastIndexOf(".prev-")
+            if (prevIdx > 1) {
+                val id = name.substring(1, prevIdx)
+                val stampPart = name.substring(prevIdx + ".prev-".length)
+                val validDir =
+                    PREFIX_ID_REGEX.matches(id) &&
+                        !Files.isSymbolicLink(child.toPath()) &&
+                        child.isDirectory
+                if (validDir) {
+                    val (primary, seq) = parseStamp(stampPart)
+                    prevByPrefix.getOrPut(id) { ArrayList() } += PrevSnapshot(child, primary, seq)
+                } else {
+                    toRemove += child
+                }
+            } else if (name.contains(".prev-") ||
                 name.contains(".restore-") ||
-                    name.contains(".prev-") ||
-                    (name.contains(".archive-") && name.endsWith(".zip"))
-            if (isStale) runCatching { removeTree(child) }
+                (name.contains(".archive-") && name.endsWith(".zip"))
+            ) {
+                toRemove += child
+            }
+        }
+        for ((id, snapshots) in prevByPrefix) {
+            val target = File(userdataRoot, id)
+            val sorted =
+                snapshots.sortedWith(
+                    compareByDescending<PrevSnapshot> { it.primaryStamp }
+                        .thenByDescending { it.seq }
+                        .thenByDescending { it.file.lastModified() }
+                        .thenByDescending { it.file.name },
+                )
+            if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                sorted.forEach { runCatching { removeTree(it.file) } }
+            } else if (sorted.first().file.renameTo(target)) {
+                sorted.drop(1).forEach { runCatching { removeTree(it.file) } }
+            }
+            // If promoting the newest snapshot fails, keep all .prev-* intact for safety.
+        }
+        for (stale in toRemove) {
+            runCatching { removeTree(stale) }
         }
     }
 
+    private fun parseStamp(raw: String): Pair<Long, Long> {
+        val dash = raw.lastIndexOf('-')
+        if (dash > 0) {
+            val primary = raw.substring(0, dash).toLongOrNull()
+            val seq = raw.substring(dash + 1).toLongOrNull()
+            if (primary != null && seq != null) return primary to seq
+        }
+        return (raw.toLongOrNull() ?: Long.MIN_VALUE) to 0L
+    }
+
     // Wine user directories may contain links out of the backup scope.
-    private fun removeTree(file: File) {
+    internal fun removeTree(file: File) {
         if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory) {
+            file.setWritable(true, true)
             file.listFiles()?.forEach(::removeTree)
         }
         file.delete()

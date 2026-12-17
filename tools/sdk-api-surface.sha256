@@ -1,6 +1,6 @@
 # :sdk public binary API snapshot (javap -public -constants). Do not edit by hand.
 # Regenerate alongside intentional public API changes: tools/check-sdk-api.sh --update
-sha256:93b2e65f311d165ff513a390b09ed0feeb04ed997bff9bebe7fd961f14541e27
+sha256:523ab93fab82ff13e14c91b1a11c465aebc3db5420601be75b33f613705a0eb9
 public final class build.amphora.sdk.AmphoraLocale {
   public final android.content.Context wrap(android.content.Context);
   public final build.amphora.sdk.AppLanguage current(android.content.Context);
@@ -2262,6 +2262,7 @@ public final class build.amphora.sdk.settings.SettingsFile$Companion {
 public final class build.amphora.sdk.settings.SettingsRepository {
   public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context, kotlinx.coroutines.flow.StateFlow, int, kotlin.jvm.internal.DefaultConstructorMarker);
   public build.amphora.sdk.settings.SettingsRepository(build.amphora.sdk.settings.SettingsStore, build.amphora.sdk.engine.Recipe, android.content.Context, kotlinx.coroutines.flow.StateFlow<build.amphora.sdk.engine.Recipe>);
+  public final java.lang.Object replaceGame(build.amphora.sdk.library.Game, java.util.Map<java.lang.String, java.lang.String>, kotlin.coroutines.Continuation<? super java.lang.Integer>);
   public final java.lang.Object resetGame(build.amphora.sdk.library.Game, java.util.Collection<java.lang.String>, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object resetGlobal(java.util.Collection<java.lang.String>, kotlin.coroutines.Continuation<? super kotlin.Unit>);
   public final java.lang.Object resolve(build.amphora.sdk.library.Game, kotlin.coroutines.Continuation<? super build.amphora.sdk.settings.ResolvedSettings>);

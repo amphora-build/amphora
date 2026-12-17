@@ -115,6 +115,53 @@ public class SettingsRepository internal constructor(
         return null
     }
 
+    /**
+     * Atomically replaces all per-game setting overrides for [game]. Evaluates
+     * [SettingsCatalog.STEAM_APP_ID] first so matching fixes reflect the restored AppID before
+     * deduplicating remaining values, and commits in a single store write. Returns the number
+     * of valid per-game entries applied from [values].
+     */
+    public suspend fun replaceGame(game: Game, values: Map<String, String>): Int {
+        val validated = LinkedHashMap<String, String>()
+        for ((id, value) in values) {
+            val spec = SettingsCatalog[id] ?: continue
+            if (!spec.scope.game) continue
+            if (validate(spec, value) != null) continue
+            validated[id] = value
+        }
+        val global = store.globalNow()
+        val index = fixIndex.value
+        val next = LinkedHashMap<String, String>()
+
+        val appIdSpec = SettingsCatalog[SettingsCatalog.STEAM_APP_ID]
+        val appIdValue = validated[SettingsCatalog.STEAM_APP_ID]
+        if (appIdSpec != null && appIdValue != null) {
+            val inheritedAppId =
+                SettingsResolver
+                    .resolve(listOf(appIdSpec), recipe.components, global, layer(game, emptyMap(), index))
+                    .value(SettingsCatalog.STEAM_APP_ID)
+            if (appIdValue != inheritedAppId) {
+                next[SettingsCatalog.STEAM_APP_ID] = appIdValue
+            }
+        }
+
+        val targetLayer = layer(game, next, index)
+        for ((id, value) in validated) {
+            if (id == SettingsCatalog.STEAM_APP_ID) continue
+            val spec = SettingsCatalog[id] ?: continue
+            val inherited =
+                SettingsResolver
+                    .resolve(listOf(spec), recipe.components, global, targetLayer)
+                    .value(id)
+            if (value != inherited) {
+                next[id] = value
+            }
+        }
+
+        store.updateGame(game.id) { next }
+        return validated.size
+    }
+
     /** Clears global values: all, or only [ids] (one setting, one group). */
     public suspend fun resetGlobal(ids: Collection<String>? = null) {
         store.updateGlobal { values -> if (ids == null) emptyMap() else values - ids.toSet() }

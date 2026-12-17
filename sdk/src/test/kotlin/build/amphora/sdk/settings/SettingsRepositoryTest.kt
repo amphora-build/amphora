@@ -232,6 +232,55 @@ class SettingsRepositoryTest {
         assertTrue(aside.toString(), aside.single().startsWith("global.json.corrupt-"))
     }
 
+    @Test
+    fun `replaceGame evaluates steamAppId before other settings in both directions`() = runTest {
+        // Case A: detectedAppId=70 activates BY_APP_ID (wine.locale=ja_JP), but backup disables
+        // the fix with wine.steamAppId=none while keeping wine.locale=ja_JP explicitly.
+        val detected = game(id = "g-disable", sha = "ff", name = "other.exe", appId = 70)
+        val countA =
+            repo.replaceGame(
+                detected,
+                linkedMapOf("wine.locale" to "ja_JP", SettingsCatalog.STEAM_APP_ID to "none"),
+            )
+        assertEquals(2, countA)
+        assertEquals("none", store.gameNow("g-disable")[SettingsCatalog.STEAM_APP_ID])
+        assertEquals("ja_JP", store.gameNow("g-disable")["wine.locale"])
+        assertEquals("ja_JP", repo.resolve(detected).value("wine.locale"))
+
+        // Case B: detectedAppId=null, backup enables fix 70 (wine.locale=ja_JP) while explicitly
+        // overriding wine.locale back to auto.
+        val manual = game(id = "g-enable", sha = "ff", name = "other.exe", appId = null)
+        val countB =
+            repo.replaceGame(
+                manual,
+                linkedMapOf("wine.locale" to "auto", SettingsCatalog.STEAM_APP_ID to "70"),
+            )
+        assertEquals(2, countB)
+        assertEquals("70", store.gameNow("g-enable")[SettingsCatalog.STEAM_APP_ID])
+        assertEquals("auto", store.gameNow("g-enable")["wine.locale"])
+        assertEquals("auto", repo.resolve(manual).value("wine.locale"))
+
+        // Matching the newly activated fix is deduplicated; unknown/global/invalid entries are skipped;
+        // previous overrides are replaced atomically.
+        val countC =
+            repo.replaceGame(
+                manual,
+                linkedMapOf(
+                    "wine.locale" to "ja_JP",
+                    SettingsCatalog.STEAM_APP_ID to "70",
+                    "unknown.setting" to "1",
+                    SettingsCatalog.DPI to "not-a-number",
+                ),
+            )
+        assertEquals(2, countC)
+        assertEquals(mapOf(SettingsCatalog.STEAM_APP_ID to "70"), store.gameNow("g-enable"))
+        assertEquals("ja_JP", repo.resolve(manual).value("wine.locale"))
+
+        // Empty map clears overrides cleanly.
+        assertEquals(0, repo.replaceGame(manual, emptyMap()))
+        assertEquals(emptyMap<String, String>(), store.gameNow("g-enable"))
+    }
+
     private fun game(id: String = GAME_ID, sha: String = SHA, name: String = "Game.exe", appId: Long? = null) = Game(
         id = id,
         title = "Test",

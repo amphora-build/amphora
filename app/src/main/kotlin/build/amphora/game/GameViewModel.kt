@@ -36,6 +36,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -343,6 +344,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         _backupBusy.value = true
         graph.scope.launch {
             try {
+                graph.awaitUserdataReady()
                 val prefixInfo = sdk.prefixes.info(current.prefixId)
                 val registry = sdk.prefixes.exportRegistry(current.prefixId)
                 val overrides =
@@ -386,15 +388,17 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         }
         _backupBusy.value = true
         graph.scope.launch {
+            var pending: PendingBackupCommit? = null
             try {
+                graph.awaitUserdataReady()
                 val prefixInfo = sdk.prefixes.info(current.prefixId)
-                val result =
+                val commit =
                     withContext(Dispatchers.IO) {
                         val input =
                             graph.app.contentResolver.openInputStream(uri)
                                 ?: throw IOException("Cannot open backup archive")
                         input.use {
-                            GameBackup.importFromZip(
+                            GameBackup.beginImport(
                                 input = it,
                                 targetUserdataDir = prefixInfo.userdata,
                                 beforeSwap = {
@@ -405,22 +409,24 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
                             )
                         }
                     }
+                pending = commit
+                val result = commit.result
                 sdk.prefixes.repairUserdata(current.prefixId)
                 if (!result.registry.isEmpty) {
                     sdk.prefixes.importRegistry(current.prefixId, result.registry)
                 }
-                sdk.settings.resetGame(current)
-                var appliedSettings = 0
-                for ((key, value) in result.settings) {
-                    if (sdk.settings.setGame(current, key, value) == null) appliedSettings++
-                }
+                withContext(NonCancellable + Dispatchers.IO) { commit.commit() }
+                pending = null
+                val appliedSettings = sdk.settings.replaceGame(current, result.settings)
                 graph.messages.show(
                     graph.string(R.string.msg_backup_imported, result.files, appliedSettings),
                     Message.Tone.Ok,
                 )
             } catch (e: CancellationException) {
+                pending?.let { withContext(NonCancellable + Dispatchers.IO) { it.rollback() } }
                 throw e
             } catch (e: Exception) {
+                pending?.let { withContext(NonCancellable + Dispatchers.IO) { it.rollback() } }
                 graph.messages.show(
                     graph.string(R.string.msg_backup_import_failed, e.message ?: e.javaClass.simpleName),
                     Message.Tone.Error,
@@ -442,6 +448,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         }
         graph.scope.launch {
             try {
+                graph.awaitUserdataReady()
                 block(prefixId)
                 graph.messages.show(graph.string(doneRes), Message.Tone.Ok)
             } catch (e: CancellationException) {
@@ -605,6 +612,7 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
         _cloudSyncProgress.value = null
         graph.scope.launch {
             try {
+                graph.awaitUserdataReady()
                 var outcome =
                     graph.plugins.syncGameSaves(
                         game = current,

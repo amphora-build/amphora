@@ -404,4 +404,176 @@ class GameBackupTest {
             )
         }
     }
+
+    @Test
+    fun sweepStagingRecoversPrevWhenTargetUserdataIsMissing() {
+        val root = temp.newFolder("sweep-recover")
+        val prev = File(root, ".p1.prev-1700000000000-1").apply { mkdirs() }
+        File(prev, "steamuser/save.dat").apply {
+            parentFile!!.mkdirs()
+            writeText("original-save")
+        }
+        val restore = File(root, ".p1.restore-1700000000000-1").apply { mkdirs() }
+        File(restore, "partial.dat").writeText("partial")
+        val archive = File(root, ".p1.archive-1700000000000-1.zip").apply { writeText("zip") }
+
+        GameBackup.sweepStaging(root)
+
+        val restored = File(root, "p1")
+        assertTrue(restored.isDirectory)
+        assertEquals("original-save", File(restored, "steamuser/save.dat").readText())
+        assertFalse(prev.exists())
+        assertFalse(restore.exists())
+        assertFalse(archive.exists())
+    }
+
+    @Test
+    fun sweepStagingRecoversNewestPrevByNumericTimestampAndCleansOlder() {
+        val root = temp.newFolder("sweep-newest")
+        val oldest = File(root, ".p1.prev-90").apply {
+            mkdirs()
+            File(this, "v.txt").writeText("90")
+        }
+        val older = File(root, ".p1.prev-100").apply {
+            mkdirs()
+            File(this, "v.txt").writeText("100")
+        }
+        val newer = File(root, ".p1.prev-1700000000000-2").apply {
+            mkdirs()
+            File(this, "v.txt").writeText("s2")
+        }
+        val newest = File(root, ".p1.prev-1700000000000-10").apply {
+            mkdirs()
+            File(this, "v.txt").writeText("s10")
+        }
+
+        GameBackup.sweepStaging(root)
+
+        assertEquals("s10", File(root, "p1/v.txt").readText())
+        assertFalse(oldest.exists())
+        assertFalse(older.exists())
+        assertFalse(newer.exists())
+        assertFalse(newest.exists())
+    }
+
+    @Test
+    fun sweepStagingHandlesDottedPrefixIdsAndIgnoresMalformedOrSymlinkPrev() {
+        val root = temp.newFolder("sweep-dotted")
+        val dottedPrev = File(root, ".com.studio.game.v2.prev-1700000000000-1").apply { mkdirs() }
+        File(dottedPrev, "slot.sav").writeText("dotted")
+        val unrelated = File(root, ".keep-me").apply { mkdirs() }
+        val outside = temp.newFolder("outside-dir")
+        val symlinkPrev = File(root, ".p2.prev-999")
+        java.nio.file.Files.createSymbolicLink(symlinkPrev.toPath(), outside.toPath())
+        val malformedPrev = File(root, "..prev-100").apply { mkdirs() }
+
+        GameBackup.sweepStaging(root)
+
+        assertEquals("dotted", File(root, "com.studio.game.v2/slot.sav").readText())
+        assertTrue("unrelated dotdir must remain", unrelated.isDirectory)
+        assertFalse("symlink must not be promoted", File(root, "p2").exists())
+        assertFalse(
+            "symlink entry should be cleaned",
+            java.nio.file.Files.exists(symlinkPrev.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS),
+        )
+        assertTrue("outside target of symlink must remain intact", outside.isDirectory)
+        assertFalse("malformed prev should be cleaned", malformedPrev.exists())
+    }
+
+    @Test
+    fun beginImportKeepsPrevUntilCommitAndRollbackRestoresOriginalSaves() {
+        val src = temp.newFolder("src-two-phase")
+        File(src, "steamuser/new.sav").apply {
+            parentFile!!.mkdirs()
+            writeText("new-data")
+        }
+        val zipBytes = ByteArrayOutputStream()
+        GameBackup.exportToZip(sampleGame(), src, emptyMap(), zipBytes)
+
+        val root = temp.newFolder("root-two-phase")
+        val target = File(root, "p1").apply { mkdirs() }
+        File(target, "steamuser/old.sav").apply {
+            parentFile!!.mkdirs()
+            writeText("old-data")
+        }
+
+        // Rollback case: .prev-* stays alive until rollback restores old saves.
+        val pendingRollback = GameBackup.beginImport(ByteArrayInputStream(zipBytes.toByteArray()), target)
+        assertTrue(root.listFiles()!!.any { it.name.startsWith(".p1.prev-") })
+        assertEquals("new-data", File(target, "steamuser/new.sav").readText())
+        pendingRollback.rollback()
+        assertEquals("old-data", File(target, "steamuser/old.sav").readText())
+        assertFalse(File(target, "steamuser/new.sav").exists())
+        assertTrue(root.listFiles()!!.none { it.name.startsWith(".p1.prev-") || it.name.startsWith(".p1.restore-") })
+
+        // Commit case: .prev-* removed and new saves remain.
+        val pendingCommit = GameBackup.beginImport(ByteArrayInputStream(zipBytes.toByteArray()), target)
+        assertTrue(root.listFiles()!!.any { it.name.startsWith(".p1.prev-") })
+        pendingCommit.commit()
+        assertEquals("new-data", File(target, "steamuser/new.sav").readText())
+        assertTrue(root.listFiles()!!.none { it.name.startsWith(".p1.prev-") })
+    }
+
+    @Test
+    fun beginImportRollbackRemovesFreshTargetWhenNoPriorSavesExisted() {
+        val src = temp.newFolder("src-fresh")
+        File(src, "steamuser/save.dat").apply {
+            parentFile!!.mkdirs()
+            writeText("fresh")
+        }
+        val zipBytes = ByteArrayOutputStream()
+        GameBackup.exportToZip(sampleGame(), src, emptyMap(), zipBytes)
+
+        val root = temp.newFolder("root-fresh")
+        val target = File(root, "p-new")
+        val pending = GameBackup.beginImport(ByteArrayInputStream(zipBytes.toByteArray()), target)
+        assertTrue(target.isDirectory)
+        pending.rollback()
+        assertFalse(target.exists())
+        assertTrue(root.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun sweepStagingRecoversMidRollbackCrashState() {
+        val root = temp.newFolder("sweep-mid-rollback")
+        val prev = File(root, ".p1.prev-1700000000000-1").apply { mkdirs() }
+        File(prev, "save.dat").writeText("good-old")
+        val discarded = File(root, ".p1.restore-rollback-1700000000000-2").apply { mkdirs() }
+        File(discarded, "save.dat").writeText("bad-new")
+
+        GameBackup.sweepStaging(root)
+
+        assertEquals("good-old", File(root, "p1/save.dat").readText())
+        assertFalse(prev.exists())
+        assertFalse(discarded.exists())
+    }
+
+    @Test
+    fun importRejectsInvalidUtf8InRegistryBeforeSwap() {
+        val badBytes = byteArrayOf(0x80.toByte(), 0x81.toByte(), 0xff.toByte())
+        val regDigest = java.security.MessageDigest.getInstance("SHA-256").apply {
+            update("registry/user.reg".encodeToByteArray())
+            update(0.toByte())
+            update(java.security.MessageDigest.getInstance("SHA-256").digest(badBytes))
+        }.digest().joinToString("") { "%02x".format(it) }
+        val zipBytes = ByteArrayOutputStream()
+        ZipOutputStream(zipBytes).use { z ->
+            z.putNextEntry(ZipEntry("registry/user.reg"))
+            z.write(badBytes)
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("manifest.json"))
+            val manifest =
+                """{"format":2,"fileCount":0,"totalBytes":0,""" +
+                    """"filesSha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",""" +
+                    """"registrySha256":"$regDigest"}"""
+            z.write(manifest.encodeToByteArray())
+            z.closeEntry()
+        }
+        val target = temp.newFolder("target-bad-utf8")
+        File(target, "keep.sav").writeText("keep")
+        assertThrows(IOException::class.java) {
+            GameBackup.importFromZip(ByteArrayInputStream(zipBytes.toByteArray()), target)
+        }
+        assertEquals("keep", File(target, "keep.sav").readText())
+    }
 }

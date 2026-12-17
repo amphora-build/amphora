@@ -667,31 +667,67 @@ internal class PrefixBuilder(
         val userdata = paths.userdata(id)
         val pendingDir = File(userdata, PENDING_REG_DIR)
 
-        fun importOne(name: String, rawText: String?) {
-            if (rawText.isNullOrBlank()) return
-            val patch =
-                try {
-                    WineRegistry.parseEligiblePatch(rawText)
-                } catch (e: WineRegistry.FormatException) {
-                    throw IOException("Invalid registry backup for $name: ${e.message}", e)
-                }
-            if (patch.empty) return
-            val liveFile = File(dir, name)
-            val live = readRegistry(liveFile, id)
-            if (live != null) {
-                val merged = WineRegistry.applyPatch(live, patch)
-                writeTextAtomically(liveFile, WineRegistry.emit(merged))
-                File(pendingDir, name).delete()
-            } else {
-                if (!pendingDir.isDirectory && !pendingDir.mkdirs()) {
-                    throw IOException("Cannot create pending registry dir: ${pendingDir.path}")
-                }
-                writeTextAtomically(File(pendingDir, name), WineRegistry.emitPatch(patch))
+        // Parse and validate every hive before mutating anything on disk.
+        val parsed =
+            listOf(
+                WineRegistry.REG_USER to snapshot.userReg,
+                WineRegistry.REG_SYSTEM to snapshot.systemReg,
+            ).mapNotNull { (name, rawText) ->
+                if (rawText.isNullOrBlank()) return@mapNotNull null
+                val patch =
+                    try {
+                        WineRegistry.parseEligiblePatch(rawText)
+                    } catch (e: WineRegistry.FormatException) {
+                        throw IOException("Invalid registry backup for $name: ${e.message}", e)
+                    }
+                if (patch.empty) null else name to patch
             }
-        }
+        if (parsed.isEmpty()) return
 
-        importOne(WineRegistry.REG_USER, snapshot.userReg)
-        importOne(WineRegistry.REG_SYSTEM, snapshot.systemReg)
+        // Prepare live/pending writes before applying so a parse/read error on the second hive
+        // never leaves the first hive half-updated.
+        data class PreparedWrite(
+            val liveFile: File?,
+            val originalLiveBytes: ByteArray?,
+            val pendingFile: File,
+            val content: String,
+        )
+        val writes =
+            parsed.map { (name, patch) ->
+                val liveFile = File(dir, name)
+                val live = readRegistry(liveFile, id)
+                val pendingFile = File(pendingDir, name)
+                if (live != null) {
+                    val originalBytes = runCatching { liveFile.readBytes() }.getOrNull()
+                    val merged = WineRegistry.applyPatch(live, patch)
+                    PreparedWrite(liveFile, originalBytes, pendingFile, WineRegistry.emit(merged))
+                } else {
+                    PreparedWrite(null, null, pendingFile, WineRegistry.emitPatch(patch))
+                }
+            }
+
+        val writtenLive = ArrayList<Pair<File, ByteArray?>>(writes.size)
+        try {
+            for (w in writes) {
+                if (w.liveFile != null) {
+                    writeTextAtomically(w.liveFile, w.content)
+                    writtenLive += w.liveFile to w.originalLiveBytes
+                    w.pendingFile.delete()
+                } else {
+                    if (!pendingDir.isDirectory && !pendingDir.mkdirs()) {
+                        throw IOException("Cannot create pending registry dir: ${pendingDir.path}")
+                    }
+                    writeTextAtomically(w.pendingFile, w.content)
+                }
+            }
+        } catch (t: Throwable) {
+            for ((file, original) in writtenLive) {
+                if (original != null) {
+                    runCatching { writeTextAtomically(file, original.toString(Charsets.UTF_8)) }
+                }
+            }
+            throw t
+        }
     }
 
     internal companion object {
