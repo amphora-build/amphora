@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Android-API%2031%2B-3DD9AC?style=flat-square&labelColor=131518" alt="Android API 31+" />
   <img src="https://img.shields.io/badge/Wine-Proton%2011%20ARM64EC-7FA6FF?style=flat-square&labelColor=131518" alt="Wine: Proton 11 ARM64EC" />
   <img src="https://img.shields.io/badge/GPU-Mesa%20Turnip%2026.3.1-F5B841?style=flat-square&labelColor=131518" alt="GPU: Mesa Turnip 26.3.1" />
-  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
+  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-Nix%20Flake%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: Nix Flake" /></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ### Design Principles
 
-- **Opinionated Single Recipe**: Every build pins one reproducible, CI-verified runtime bundle (`sdk/src/main/assets/amphora/recipe.json`) built via BuildStream. Every setting lives in `SettingsCatalog` with documented defaults and rationale across four override layers (`Recipe Default < User Global < Per-Game Fix < User Per-Game`).
+- **Opinionated Single Recipe**: Every build pins one reproducible, CI-verified runtime bundle (`sdk/src/main/assets/amphora/recipe.json`) built by the `amphora-engine` Nix Flake CI. Every setting lives in `SettingsCatalog` with documented defaults and rationale across four override layers (`Recipe Default < User Global < Per-Game Fix < User Per-Game`).
 - **SteamOS Engineering Without Desktop Bloat**: Follows Proton's source and per-game caching patterns (unified `FEX_DISKCACHEPATH`, Mesa-DB + DXVK/vkd3d shader caches, loaderless **Fossilize** cross-GPU pre-warming with the open [`amphora-cache`](https://github.com/amphora-build/amphora-cache) cloud shader pool, and FEX `AppOverrides`) without dragging in `proot`, `pressure-vessel`, X11, or PulseAudio.
 - **Native Bionic & Zero Platform Collisions**: Wine runs directly on Android's Bionic libc (Android 12+ / `API 31+` SDK, 16 KB page-aligned ELF). Build-time H6 checks and runtime `/proc/<pid>/maps` verification enforce zero `libandroid.so` / `libandroid_runtime.so` leakage inside Wine processes.
 - **Uncompromising Focus**: Verified Adreno 730/735/740/750/830 via Mesa Turnip only (including KGSL `CP_REG_RMW` UBWC preservation on Adreno 740, no Qualcomm system Vulkan fallback); FEX-Emu only (no Box64 compatibility shims).
@@ -127,7 +127,7 @@ An objective comparison of Amphora's design against established Android Windows 
 | **Synchronization** | **Clean-room 640 KiB lock-free Android fsync** (seccomp-safe `futex_waitv` bypass) | `wineserver` IPC or `esync` (file-descriptor limited) |
 | **Audio Backend** | **Native AAudio callback driver** (`wineaaudio.drv`, `USAGE_GAME`) | PulseAudio / ALSA daemon over Unix sockets |
 | **Prefix Storage** | **2.9 MiB COW thin prefix** (instant template clone, no per-game `wineboot`) | Full per-container Wine prefix copy (hundreds of MiB each) |
-| **Build Reproducibility** | **Pinned BuildStream CI Recipe** (`amphora-engine`) with SHA-256 & H6 SONAME checks | Ad-hoc container rootfs archives and community WCP packages |
+| **Build Reproducibility** | **Pinned Nix Flake CI Recipe** (`amphora-engine`, `pins.json`) with SHA-256 & H6 SONAME checks | Ad-hoc container rootfs archives and community WCP packages |
 
 ---
 
@@ -171,7 +171,7 @@ tools/device/aio.sh 64 dx11
 ```kotlin
 val sdk = AmphoraSdk.get(applicationContext)
 
-// Inspect the pinned BuildStream recipe & device capabilities
+// Inspect the pinned runtime recipe & device capabilities
 val recipe = sdk.recipe
 val device = sdk.device()
 
@@ -201,11 +201,11 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ### Companion Repositories
 
-- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — Reproducible BuildStream recipes producing CI runtime releases (Wine, FEX, DXVK, vkd3d-proton, Mesa Turnip + `CP_REG_RMW` UBWC fix, Mesa WGL/Zink, Fossilize, GStreamer/FFmpeg, GnuTLS, Noto CJK)
+- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — Pure Nix Flake build (`pins.json` single source of truth, R2-signed binary cache) producing CI runtime releases for Android and Apple Silicon macOS (Wine, FEX, DXVK, vkd3d-proton, Mesa Turnip + `CP_REG_RMW` UBWC fix, Mesa WGL/Zink, Fossilize, GStreamer/FFmpeg, GnuTLS, Noto CJK)
 - [`amphora-build/proton-wine`](https://github.com/amphora-build/proton-wine) — Valve Proton 11 Experimental (`amphora/exp-11.0-20261123b`) with Bionic, `wineandroid.drv` (UBWC, `VK_KHR_present_wait{,2}`, loaderless Fossilize layer chaining, native 3D present timestamps & first-frame callbacks), `wineaaudio.drv`, `winegstreamer`/`winedmo`, Android fsync, and `winebus/bus_android.c` patches
 - [`amphora-build/amphora-cache`](https://github.com/amphora-build/amphora-cache) — Open Cloudflare Worker + R2 crowd-sourced Fossilize cloud shader pool (95 MiB streaming uploads / 256 MiB multipart pools) with automated `fossilize-merge-db` deduplication
-- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — Host SDK, Android NDK r29, and `llvm-mingw` cross-toolchain
-- [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — Pinned upstream component commits and checksums
+- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — **No longer used** (BuildStream-era host SDK / toolchain junction; `amphora-engine` now pins NDK and `llvm-mingw` in `pins.json`)
+- [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — **Legacy, frozen** (superseded by `amphora-engine` `pins.json`)
 
 ---
 

@@ -19,7 +19,7 @@
   "resources": [
     "file://.kiro/steering/architecture-decisions.md",
     "file://.kiro/steering/kotlin-sdk-conventions.md",
-    "file://.kiro/skills/buildstream-runtime-release/SKILL.md"
+    "file://.kiro/skills/runtime-release/SKILL.md"
   ],
   "toolsSettings": {},
   "includeMcpJson": true,

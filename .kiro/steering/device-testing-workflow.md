@@ -36,12 +36,12 @@ fileMatchPattern: "tools/**"
 
 ## Runtime Installation & Inner-Loop Ordering
 
-1. **Formal runtimes come ONLY from CI** (`amphora-engine/.github/workflows/build.yml`). Local OrbStack VM `bst build runtime.bst` has repeatedly produced 481–509 zero-filled i386 Wine PE files—**never** install a locally packaged full runtime archive onto a device.
-2. **Developing Wine/runtime patches**:
-   - Build incrementally on `bst-amd64` with `amphora-engine/dev/wine.sh mark && dev/wine.sh build`.
-   - Swap only changed binaries onto the device's already-installed CI runtime via `ANDROID_SERIAL=HA262AAH ../amphora-engine/dev/push.sh` (which validates non-zero bytes and `MZ` headers). For Turnip/DXVK/vkd3d-proton, use `dev/push.sh --tree <dir>`.
-   - Verify with `tools/device/smoke.sh` (and targeted repro tests) *before* pushing to trigger CI. CI runs once at the end, never as a trial-and-error loop.
-   - After CI publishes the Release, update `sdk/src/main/assets/amphora/recipe.json` from `runtime.env`, install the clean CI runtime via `RunActivity --es install 1`, and re-verify with `tools/device/smoke.sh full`.
+1. **Formal runtimes come ONLY from CI** (`amphora-engine/.github/workflows/build.yml`, pure Nix Flake with R2 binary cache; heavy cache misses route to Blacksmith). **Never** compile an official Android runtime locally on a Mac / VM or install a locally packaged full runtime archive onto a device.
+2. **Developing Wine/runtime patches** (see `.kiro/skills/runtime-release/SKILL.md`):
+   - Push the Wine commit to `amphora-build/proton-wine` (or add a patch under `amphora-engine/patches/`), bump `rev`/`hash` in `amphora-engine/pins.json`, and open a same-repo PR so CI builds the candidate.
+   - To test a candidate before release, unpack the CI artifact and swap only the needed files onto the device's installed runtime via `ANDROID_SERIAL=HA262AAH ../amphora-engine/dev/push.sh --tree <dir>` (validates non-zero bytes and `MZ` headers).
+   - Verify with `tools/device/smoke.sh` (and targeted repro tests) before merging to `main`; `main` publishes the Release.
+   - After CI publishes the Release, `ci/open-recipe-pr.py` pushes the `recipe.json` bump to `amphora` `main`; pull it, install the clean CI runtime via `RunActivity --es install 1`, and re-verify with `tools/device/smoke.sh` (`full` for broad engine changes).
    - If a device holds `dev/push.sh`-patched files, record that explicitly in `docs/TRACKING.md` under "设备上的测试状态".
 
 ## Standard Test Suites

@@ -5,7 +5,7 @@ description: Hard-won engineering playbook for porting Valve Proton Experimental
 
 # Proton 11 ARM64EC → Android Bionic Porting Playbook
 
-Target ABI: `aarch64-linux-android30` (NDK r29), 16 KB ELF `LOAD` alignment (`0x4000`), PE targets `aarch64` / `arm64ec` / `i386` via `llvm-mingw`. Base branch: `amphora-dev/proton-wine` (`amphora/exp-11.0-20261123b`, Valve Proton Experimental 11).
+Target ABI: `aarch64-linux-android30` (NDK r29), 16 KB ELF `LOAD` alignment (`0x4000`), PE targets `aarch64` / `arm64ec` / `i386` via `llvm-mingw`. Base branch: `amphora-build/proton-wine` (local `../wine-arm64ec`, `amphora/exp-11.0-20261123b`, Valve Proton Experimental 11).
 
 ## 1. Android App Sandbox Seccomp `SIGSYS` Traps
 
@@ -70,4 +70,4 @@ Android aarch64 kernels commonly use 39-bit user VA (512 GiB ceiling, `0x0000007
 Before adopting *any* upstream or community patch (D12 / `12-REWRITE-DESIGN.md` §5.3):
 1. Reproduce the failure on Y700 first and capture concrete evidence (exit code, log, benchmark, or screenshot).
 2. Confirm the patch does not violate D1–D17 or H6 (no `LD_PRELOAD` shims, no `libandroid.so` in Wine, no `.exe`-name hacks in Wine DLLs, no LGPL-3.0 code).
-3. Validate locally via `dev/wine.sh` + `dev/push.sh`, then verify the clean CI runtime via `tools/device/smoke.sh full`.
+3. Build a candidate through `amphora-engine` CI (bump `pins.json`, same-repo PR; see `.kiro/skills/runtime-release/SKILL.md`), optionally swap files onto the device with `dev/push.sh --tree`, then verify the clean CI runtime via `tools/device/smoke.sh full`.
