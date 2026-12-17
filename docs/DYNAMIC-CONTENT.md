@@ -13,7 +13,7 @@
 | **3. Shader 频道**（众包 Fossilize `.foz`） | `GET /v1/foz/:bucket/index.json`<br>`GET /v1/foz/:bucket/:gameId.meta.json`<br>`GET /v1/foz/:bucket/:gameId.foz`<br>`POST /v1/foz/:bucket/:gameId/submit` | `pool/foz/:bucket/...`<br>`inbox/foz/:bucket/...` | `amphora-foz-v1\n{bucket}\n{gameId}\n{sha256_lower}\n{size}\n{updatedAt}` | 按翻译层大版本分桶（如 `dxvk3-vkd3d3`），端侧本地 `fossilize-replay` 编译到当前 GPU | 每 6 小时自动合并 |
 
 ### 插件自治（不进宿主内容面）
-游戏来源插件（`depotcore`、`amphora-plugin-vapor`、`amphora-plugin-itch` 等）自行管理其业务所需的远端内容（商店目录、Depot 下载、ColdClient / Valve Steam DLLs 清单等），宿主仅提供插件协议与存储代理，不接管插件的依赖分发。
+游戏来源插件（`depotcore`、`amphora-plugin-itch` 等）自行管理其业务所需的远端内容（商店目录、Depot 下载、运行时辅助清单等），宿主仅提供插件协议与存储代理，不接管插件的依赖分发。
 
 ---
 

@@ -9,7 +9,7 @@
 #   tools/device/ftl-matrix.sh --suite multigame       # Cave Story + OpenRA + Mono/prefix rebuild on S24
 #   tools/device/ftl-matrix.sh --suite unity           # YARG (Unity 6 DX11) + classic osu! (.NET 4/Mono)
 #   tools/device/ftl-matrix.sh --class build.amphora.ShaderCacheCloudTest
-#   tools/device/ftl-matrix.sh --class build.amphora.SteamPluginLaunchEndToEndTest --additional-apk vapor.apk
+#   tools/device/ftl-matrix.sh --class build.amphora.SteamPluginLaunchEndToEndTest --additional-apk plugin.apk
 #   tools/device/ftl-matrix.sh --device model=pa3q,version=36
 #   tools/device/ftl-matrix.sh --pacing                # PowerPacingTest on pa3q, e1q, dm1q (unless preset/--device)
 #
@@ -19,7 +19,7 @@
 #   --layer all|ui          Run Layer 1+2 (default: all) or Layer 1 UI/DeviceInfo only (ui)
 #   --heaven                Also stage Unigine Heaven 4.0 (278 MB from GCS) and run DX11 3D smoke
 #   --pacing                Alias for --suite pacing: Heaven at 60/45/30/game FPS caps (implies --heaven)
-#   --additional-apk PATH   Install extra APK (e.g. Vapor/itch plugin) onto FTL devices (repeatable)
+#   --additional-apk PATH   Install extra APK (e.g. Steam/itch plugin) onto FTL devices (repeatable)
 #   --other-file SPEC       Stage extra file: /device/path=gs://... or filename=gs://... (repeatable)
 #   --env KEY=VAL           Pass extra instrumentation environment variable (repeatable)
 #   --stage-runtime         Ensure pinned recipe runtime tarball is uploaded to GCS before running
