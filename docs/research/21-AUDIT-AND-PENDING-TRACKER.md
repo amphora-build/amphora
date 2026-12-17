@@ -11,7 +11,7 @@
 
 来源：2026-12-17 Opus 5.5 与 Codex GPT-6.3 双评审共识。位置：本仓库根 `core/`（Cargo workspace，Rust + UniFFI）。
 
-- [ ] **S0 · go/no-go 门禁 + 绑定三选一**：建 `core/` workspace，以一个真实且 S1 原样复用的操作（runtime `.tar.xz` 流式校验解压：sha256/size 校验、防穿越、进度回调、可取消）对三种绑定做同 API 对比——UniFFI 0.33 + JNA（锁 5.19.1）、UniFFI 0.33 实验性 `uniffi-bindgen-kotlin-jni`、BoltFFI；同一套 JVM 单测与 Y700 实测，比 release APK 增量、全部 `.so` LOAD/RELRO 16 KB 对齐、R8 keep 行为、冷加载耗时、回调/取消语义、Swift 冒烟、构建集成复杂度与项目健康度；选定一种后删除其余，合入的 PR 只留胜者。另用 Y700 真包对比 Rust（lzma-rust2 / liblzma）与现有 Kotlin 解压的速度与逐文件一致性；量 CI 耗时。不改线上行为，不达标则重新评估。
+- [x] **S0 · go/no-go 门禁（2026-12-18，绑定定 UniFFI 0.33 + JNA 5.19.1，理由见 12 §3.8）**：`core/` workspace（Rust 1.100.1 锁定）+ `extract_archive`（先整包 size/sha256 校验再解压；严格 ustar，只收目录与普通文件，拒链接/pax/GNU 长名/穿越/重复项；只读 + 保留执行位；回调只在调用线程；取消与任何错误都删掉输出）；`:core` 模块（`core/android`）+ `amphora.android.rust-library` 约定插件；JVM 单测调真 Rust 并与 `TarXz` 逐项对照；Swift 6 冒烟（`core/swift/smoke.sh`）；`tools/check-16k.py` 进 CI；新 `core.yml`（fmt/clippy/test + `xcode-27` Swift 冒烟）。实测数据见 `TRACKING.md`。遗留：CI 耗时待首个 PR 实测；opt-level / 多线程 xz（runtime 包 25 个独立块）留 S1 按需调。
 - [ ] **S1 · 运行时通道与安装**：统一 target manifest（D21：单一 `format: 1` + 必填 `target` + 统一 `files`/`bytes`）+ `amphora-cache` 分 target 签名通道（含 `expiresAt`）+ Sans-I/O OTA 检查 + 内容绑定 `DownloadTicket` + 流式校验、防穿越解压与 N-1 回滚提交；接入 Android 并删除 Kotlin 侧重复的通道 / 安装器代码（预计约 1.2–1.5k 行）；`tools/amphora-mac` 从 `amphora-engine` 迁入 `core/` 接同一套。不碰玩家存档，不引数据库。
 - [ ] **S2 · 设置与 Fixes**：`SettingsCatalog` 数据化进共核 + D15 完整解析（平台可用性、来源原因、错误码、本地化 key）+ Fixes 完整快照语义（修「远端空列表退回内置列表」漂移）。
 - [ ] **S3+ · 注册表、存档、启动意图**：`WineRegistry`、`GameBackup` v2（处理 Android SAF 不可 seek 流、「wineserver 已停」前置凭证）、规范化启动意图（core 只产出跨端共享的 `ResolvedLaunch`）。
@@ -90,7 +90,7 @@ B4.1 留在平台层，优先；B4.2 保留但优先级较低。
 - [ ] 真实重度商业 Steam 游戏（UE5/DX11/DX12）与 32 位 `ColdClientLoader` 在 `MAP_JIT`/FEX 下端到端验证。
 - [ ] 图形：`keyedmutex64`（KosmicKrisp `VK_KHR_external_memory_fd`）、Mullion D3D11 Tessellation `exit=5`、动态 `LoadLibrary("d3d12.dll")` 路由、是否跟进 `vkd3d-proton + KosmicKrisp`、~50% VRAM 上限、云端 Fossilize `.foz` 跨进程 Metal Pipeline Archive 命中。
 - [ ] FEX / Wine 12 macOS：`FEX_DISKCACHE` 容量淘汰、`MAP_JIT`/SMC race/64 KB segmented commit、`winebus.sys` 手柄震动、`winemac.drv` CrossOver 体验补丁、`winecoreaudio` 蓝牙保护、VideoToolbox 过场硬解验证。
-- [ ] 跨平台前置：`fixes/` 分平台过滤（`target/os/arch/driver`）、着色器池容量扩容、`GameLibrary` 4 层 ID。（`amphora-cache` 分 `target` 签名通道 → 并入 core S1；绑定选型（UniFFI+JNA / UniFFI kotlin-jni / BoltFFI）→ 并入 core S0。）
+- [ ] 跨平台前置：`fixes/` 分平台过滤（`target/os/arch/driver`）、着色器池容量扩容、`GameLibrary` 4 层 ID。（`amphora-cache` 分 `target` 签名通道 → 并入 core S1；绑定选型 → core S0 已定 UniFFI+JNA。）
 
 ### C2. 平台层架构 backlog（未排期）
 - [ ] 会话主干重构：`SessionHost` 每局独立实例 + 单一状态机 + bound Service `linkToDeath` 监听 `:wine` 进程（Opus 冷评审建议）。

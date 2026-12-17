@@ -8,7 +8,12 @@
   - **构建底座已切纯 Nix Flake（`amphora-engine` `main`）**：`pins.json` 为上游版本单一真相；`plan` 阶段 `nix build --dry-run` 探测 R2 签名二进制缓存，命中走免费 `ubuntu-24.04`、重型未命中走 Blacksmith 8 vCPU（GCP 自建构建机与开机逻辑已删除）；外部 Fork PR 跳过 `plan` 强制免费 runner；macOS 由独立 `macos.yml` 在免费 `xcode-27` 构建；BuildStream 最后一版归档在 tag `archive/buildstream-last-m3.35`。决策见 [`12`](research/12-REWRITE-DESIGN.md) D19。
   - **`m3.36` / `m3.37` 均为 Nix 产物，组件与 `m3.35` 相同**（`proton-wine` `dce50f8c3e`、FEX `727948a`、DXVK `v3.1.1-240`、vkd3d-proton `v3.1-90`、Mesa 26.3.1 Turnip + Vulkan Wrapper）：`m3.36` = PR #1 合并 `5a49aa5`（CI `50034754809`，Blacksmith 16 vCPU，bot 直推 `0efbe55`，sha256 `fc5766bc…`）；`m3.37` = `5e13eb1`（B2.1–B2.3：R2 裁剪加固、Android ELF 零绝对 RPATH 门禁并把暂存树内容哈希入 `gfx`、workflow 收口）。
   - **2026-12-17 已完成并推送**：审计 Batch 1 全部、Batch 2 前半（B2.1–B2.3）、8 项历史待定决策、卫生收尾包、`amphora-engine` lint Python 3.12 修复（`50b6f5d`）；明细见 [`21`](research/21-AUDIT-AND-PENDING-TRACKER.md)。
-  - **下一步主线**：`amphora-core`（D20，本仓库 `core/`，Rust + UniFFI）从 S0 go/no-go 门禁开始；平台层剩余 B3.2 / B3.3 / B4.1 照常推进（见 21）。
+  - **`amphora-core` S0 门禁通过（2026-12-18，分支 `core-s0`，绑定 UniFFI 0.33 + JNA 5.19.1）**：
+    - **Y700 `HA262AAH` A/B（`CoreArchiveBenchmark`，`m3.37` 真包 88,353,484 B，ABBA 两轮）**：Rust 先校验后解压 4,363–4,434 ms（其中 sha256 54–58 ms），Kotlin `TarXz` 10,933–11,319 ms，**约 2.5×**；两棵树 1,803 个文件逐个比 size + sha256 + 执行位**完全一致**；库冷加载 18–25 ms（首次调用时加载，不在 App 启动路径）。
+    - **体积与对齐**：`:app` release APK 5,277,375 → 6,199,564 B（**+900 KB**，门禁 1.5 MB；`libamphora_core.so` 520 KB + `libjnidispatch.so` 166 KB，均 Stored）；`:sample` R8 release 同样 +900 KB；`tools/check-16k.py` 判 APK 全部 `.so` LOAD 与 Stored 偏移 16 KB 对齐，`libamphora_core.so` 连 RELRO 一起对齐。
+    - **本地全量门禁通过**：`spotlessCheck lint testDebugUnitTest assembleDebug :app:assembleRelease`、Maven Local 发布链（`amphora-sdk` → `amphora-core`（runtime）→ `jna@aar`）+ `:sample` R8 release、`check-sdk-api.sh`（公开 API 哈希不变）；Rust 6 项单测 + clippy `-D warnings`；JVM `CoreArchiveTest` 3 项；Swift 6 `-warnings-as-errors` 冒烟；Rust panic 在 Kotlin 侧为 `InternalException` 且进程存活（一次性探针，未入库）。
+    - **未测**：CI 耗时（待首个 PR）。
+  - **下一步主线**：core S1（见 21）；平台层剩余 B3.2 / B3.3 / B4.1 照常推进。
   - **本文尚未记录 `m3.36` / `m3.37` 的 Y700 / FTL 实机验收**；Nix 产物此前在 Y700 的验证见下方 `m3.35` 段（`smoke.sh` 9/9）。
 - **前一配方：`2026.12-m3.35`（`amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-e0989ef4`，CI `49690839274` 22 核 GCP `amphora-builder`（BuildStream 时代，现已退役）发布，bot 直推 `25ffa4b`）**：
   - **底座合入（`m3.33` → `m3.35`）**：

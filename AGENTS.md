@@ -29,7 +29,12 @@ Amphora: an engine for running Windows games, designed as an embeddable SDK. Lon
 adb -s HA262AAH install -r app/build/outputs/apk/debug/app-debug.apk   # Package: build.amphora
 tools/device/smoke.sh            # Engine regression guard (~25-45s; runtime/driver/SessionHost changes ONLY, NOT UI-only edits); `smoke.sh full` runs full 45-item suite
 tools/device/plugin-tck.sh       # 7-test Plugin Protocol v1.0 TCK (`PLUGIN_PKG=...` for external plugins)
+(cd core && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)   # core gate (.github/workflows/core.yml)
+core/swift/smoke.sh              # Swift 6 smoke test of the UniFFI bindings (macOS)
+tools/check-16k.py app/build/outputs/apk/release/app-release.apk   # 16 KB page gate (--relro for libraries we link)
 ```
+
+Any Gradle build compiles `core/` through `:core` (`core/android`), so it needs rustup; the toolchain is pinned in `core/rust-toolchain.toml`.
 
 After editing Kotlin, run `spotlessCheck` and relevant `testDebugUnitTest`. Match device verification to what actually changed:
 - **UI / app / settings / interaction-only changes**: verify the changed screen/flow directly on Y700; **do NOT run `smoke.sh` as a ritual** (it runs headless `RunActivity` engine probes and has zero coverage of app UI or interactive flows).
