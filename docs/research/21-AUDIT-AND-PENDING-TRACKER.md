@@ -15,9 +15,9 @@
 - [x] **B1.4 `depotcore` Steam Cloud 路径键归一化**：已完整修透（`SteamCloudPathMapper.normalizeKey()` 规范化 root 别名/展开 `{64BitSteamID}` 与 `{Steam3AccountID}` + `CloudSyncPlanner` 按 `brokerRelPath` 禁止同轮下载后误删且上传复用 Valve 原路径防重复副本 + `SteamCloudSyncManager` 执行期底线守卫 + `SteamCloudStateStore` 按 `steamId64` 归一化 + 跨模块回归单测）。
 
 ### Batch 2 · `amphora-engine` 构建底座、R2 缓存与 macOS 底层崩溃
-- [ ] **B2.1 R2 缓存回收与并发安全**：`ci/nix/prune-r2-cache.py` 校验 `DeleteObjects` stdout `"Errors"`、兄弟 `roots/*.json` 解析异常即中止（fail-closed）、修复跨 target 并发 prune 竞态。
-- [ ] **B2.2 Android 构建门禁补齐**：`nix/android/components.nix` `wrapper` 补 `pkgs.patchelf` + `patchShebangs`；`scripts/runtime.sh` 增最终产物零 `/nix/store` RPATH 校验；`scripts/lavapipe.sh:97` 补 `--page-size 16384`；`mkAndroidCmake` 补 `CMAKE_SYSTEM_NAME`/`PROCESSOR` 与 16 KB 链接参数；`$graphics` 指纹纳入 `scripts/*.sh`。
-- [ ] **B2.3 CI Workflow 收口**：`lavapipe.yml:58` `main` 禁 `cancel-in-progress`；`macos.yml` 补全 `paths:` 并在 PR 上运行 `.#amphora-mac` 单测；`fex.nix:77` 修复 `-DENABLE_CCACHE=False`；`open-recipe-pr.py` 改为提 PR 而非直推 `amphora/main` 且不静默吞错。
+- [x] **B2.1 R2 缓存回收与并发安全**：`ci/nix/prune-r2-cache.py` 校验 `DeleteObjects` `"Errors"`、兄弟 `roots/*.json` 异常即中止（fail-closed）、先列桶再读 root 防并发反转、保护宽限期内 `.narinfo` 引用的旧共享 NAR、宽限期拉至 24h，并补 6 条单测且接入 `lint.yml`。
+- [x] **B2.2 Android 构建门禁补齐**：`wrapper` 补 `pkgs.patchelf` + `patchShebangs` + `--page-size 16384`；`runtime.sh` 增最终 ELF 零绝对路径 RPATH 门禁并将 `$STAGE` 全量内容哈希入 `$graphics` 防同名 Release 撞车；`lavapipe.sh` 补 `--page-size 16384` 与双 `.so` 16 KB/`SONAME` 校验；`pcre2` 迁至 `mkAndroidAutotools` 并彻底删除无二号用户的 `mkAndroidCmake`。
+- [x] **B2.3 CI Workflow 收口**：`lavapipe.yml` `main` 禁 `cancel-in-progress`；`macos.yml` 补全 6 个缺失 `paths:` 并在 PR 上独立跑 `.#amphora-mac` Rust 单测；`nix/macos/fex.nix` 经 `amphora_ccache_wrap` 真正接通 ccache；`build.yml` 保留直推 `amphora/main` 但去掉 `continue-on-error: true` 吞错并统一命名。
 - [ ] **B2.4 macOS 底层 3 处 C/C++ 崩溃修复**：
   - `nix/macos/fex-unixlib.cpp:50-53`：`MadviseHandler` 改用真清零语义（修复 Darwin `MADV_DONTNEED` 不清零导致 FEX L1 悬空跳转）。
   - `patches/macos/wine/0007-winemac-dxmt-metal-view-bridge.patch`：消除 `get_win_data` NULL 返回、修复懒初始化竞态误删胜出活视图 `old`、修复持 `win_data_mutex` 调 `OnMainThread` ABBA 死锁。
