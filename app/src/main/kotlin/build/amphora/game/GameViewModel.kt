@@ -194,11 +194,15 @@ class GameViewModel(private val graph: AppGraph, private val id: String) : ViewM
     private val _cloudSyncProgress = MutableStateFlow<CloudSyncProgress?>(null)
     val cloudSyncProgress: StateFlow<CloudSyncProgress?> = _cloudSyncProgress.asStateFlow()
 
+    val runtimeState: StateFlow<RuntimeState> = sdk.runtime.state
+
     val runtimeReady: StateFlow<Boolean> =
         sdk.runtime.state
             .map { it is RuntimeState.Ready }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), sdk.runtime.current != null)
+
+    fun installRuntime() = sdk.runtime.install()
 
     private val previewEpoch = MutableStateFlow(0)
 

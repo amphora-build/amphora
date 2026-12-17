@@ -638,7 +638,7 @@ class SessionPlannerTest {
     private companion object {
         const val RUNTIME = "amphora-wine-11.0-test"
         const val PROTON_DEFENSIVE_OVERRIDES =
-            "winebth.sys=;opencl=n;dotnetfx35.exe=b;dotnetfx35setup.exe=b"
+            "winebth.sys=;opencl=n;dotnetfx35.exe=b;dotnetfx35setup.exe=b;mshtml="
         const val NOW = 1_762_655_400_000L
         val SCREEN = ScreenSize(1904, 3040)
     }

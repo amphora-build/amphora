@@ -209,7 +209,9 @@
     <string name="game_btn_resume">回到游戏</string>
     <string name="game_btn_end">结束</string>
     <string name="game_btn_play">开始游戏</string>
-    <string name="game_blocked_runtime">先在游戏库装好运行时</string>
+    <string name="game_btn_install_runtime">安装运行时</string>
+    <string name="game_runtime_working">正在安装运行时：%1$s（%2$d%%）</string>
+    <string name="game_blocked_runtime">启动前需先安装运行时</string>
     <string name="game_blocked_live">「%1$s」正在运行，先结束它</string>
     <string name="game_blocked_launching">正在启动「%1$s」</string>
     <string name="game_section_executable">可执行文件</string>

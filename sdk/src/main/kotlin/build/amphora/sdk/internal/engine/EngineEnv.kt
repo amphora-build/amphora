@@ -124,10 +124,12 @@ internal fun engineDllOverrides(runtime: InstalledRuntime, prefixDir: File? = nu
         // - winebth.sys crashes winedevice.exe when Bluetooth probes the host
         // - opencl=n avoids Wine's stub unless a game ships its own native OpenCL DLL
         // - dotnetfx35*.exe=b replaces the broken .NET 3.5 installer with Wine's stub
+        // - mshtml= suppresses Wine Gecko plaintext-HTTP installer popups (per-game fixes can override)
         put("winebth.sys", "")
         put("opencl", "n")
         put("dotnetfx35.exe", "b")
         put("dotnetfx35setup.exe", "b")
+        put("mshtml", "")
         // Wine builds `icu.dll` as a PE forwarder referencing `icuuc68.dll` / `icuin68.dll`.
         // Without those companion DLLs in the runtime, modern .NET 6+ apps load `icu.dll`
         // and abort on the missing forward target; disabling `icu` lets .NET fall back

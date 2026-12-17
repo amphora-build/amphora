@@ -125,6 +125,7 @@ import build.amphora.sdk.engine.RedistCatalog
 import build.amphora.sdk.engine.RedistInstallState
 import build.amphora.sdk.engine.RedistRecommendation
 import build.amphora.sdk.engine.RedistSource
+import build.amphora.sdk.engine.RuntimeState
 import build.amphora.sdk.library.Game
 import build.amphora.sdk.session.LaunchTarget
 import build.amphora.sdk.session.SessionState
@@ -745,7 +746,23 @@ private fun Actions(
     overflow: @Composable () -> Unit,
 ) {
     val colors = Amphora.colors
+    val context = LocalContext.current
+    val runtimeState by model.runtimeState.collectAsStateWithLifecycle()
     val live = (session as? SessionState.Live)?.session
+    val canInstallRuntime =
+        !ready && !updating && session is SessionState.Idle &&
+            (runtimeState is RuntimeState.Missing || runtimeState is RuntimeState.Failed)
+    val installRuntimeLabel =
+        when (val rs = runtimeState) {
+            is RuntimeState.Missing ->
+                when {
+                    rs.sideloaded -> stringResource(R.string.runtime_btn_install_sideload)
+                    rs.downloaded > 0L -> stringResource(R.string.runtime_btn_resume_download)
+                    else -> stringResource(R.string.game_btn_install_runtime)
+                }
+            is RuntimeState.Failed -> stringResource(R.string.game_btn_install_runtime)
+            else -> stringResource(R.string.game_btn_play)
+        }
     // Gamepad X on any of the game's buttons opens "more", as on the home spotlight.
     val rowModifier = Modifier.quickActionTarget(onOpenOverflow)
     var playBounds by remember { mutableStateOf<Rect?>(null) }
@@ -797,15 +814,25 @@ private fun Actions(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            AmphoraButton(
-                stringResource(R.string.game_btn_play),
-                { launch(LaunchTarget.Play(game), playBounds) },
-                modifier = Modifier.launchAnchor(anchors, LaunchTarget.Play(game)) { playBounds = it },
-                kind = ButtonKind.Primary,
-                size = ButtonSize.Large,
-                icon = Icons.Outlined.PlayArrow,
-                enabled = ready && session is SessionState.Idle && !updating,
-            )
+            if (canInstallRuntime) {
+                AmphoraButton(
+                    installRuntimeLabel,
+                    model::installRuntime,
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Large,
+                    icon = Icons.Outlined.Download,
+                )
+            } else {
+                AmphoraButton(
+                    stringResource(R.string.game_btn_play),
+                    { launch(LaunchTarget.Play(game), playBounds) },
+                    modifier = Modifier.launchAnchor(anchors, LaunchTarget.Play(game)) { playBounds = it },
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Large,
+                    icon = Icons.Outlined.PlayArrow,
+                    enabled = ready && session is SessionState.Idle && !updating,
+                )
+            }
             AmphoraButton(
                 settingsLabel,
                 onOpenSettings,
@@ -821,15 +848,26 @@ private fun Actions(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AmphoraButton(
-                stringResource(R.string.game_btn_play),
-                { launch(LaunchTarget.Play(game), playBounds) },
-                modifier = Modifier.weight(1f).launchAnchor(anchors, LaunchTarget.Play(game)) { playBounds = it },
-                kind = ButtonKind.Primary,
-                size = ButtonSize.Large,
-                icon = Icons.Outlined.PlayArrow,
-                enabled = ready && session is SessionState.Idle && !updating,
-            )
+            if (canInstallRuntime) {
+                AmphoraButton(
+                    installRuntimeLabel,
+                    model::installRuntime,
+                    modifier = Modifier.weight(1f),
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Large,
+                    icon = Icons.Outlined.Download,
+                )
+            } else {
+                AmphoraButton(
+                    stringResource(R.string.game_btn_play),
+                    { launch(LaunchTarget.Play(game), playBounds) },
+                    modifier = Modifier.weight(1f).launchAnchor(anchors, LaunchTarget.Play(game)) { playBounds = it },
+                    kind = ButtonKind.Primary,
+                    size = ButtonSize.Large,
+                    icon = Icons.Outlined.PlayArrow,
+                    enabled = ready && session is SessionState.Idle && !updating,
+                )
+            }
             AmphoraButton(
                 compactSettingsLabel,
                 onOpenSettings,
@@ -843,7 +881,18 @@ private fun Actions(
     val reason =
         when {
             updating -> stringResource(R.string.game_blocked_updating)
-            !ready -> stringResource(R.string.game_blocked_runtime)
+            !ready ->
+                when (val rs = runtimeState) {
+                    is RuntimeState.Working ->
+                        stringResource(
+                            R.string.game_runtime_working,
+                            stringResource(rs.phase.labelRes),
+                            (rs.fraction * 100).toInt(),
+                        )
+                    is RuntimeState.Failed -> rs.error.message(context)
+                    is RuntimeState.Missing -> stringResource(R.string.game_blocked_runtime)
+                    RuntimeState.Checking, is RuntimeState.Ready -> null
+                }
             live != null -> stringResource(R.string.game_blocked_live, live.title)
             session is SessionState.Launching -> stringResource(R.string.game_blocked_launching, session.title)
             else -> null
