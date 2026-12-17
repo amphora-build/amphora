@@ -1,0 +1,15 @@
+name: Set up Rust
+description: Installs the toolchain pinned in core/rust-toolchain.toml and caches core/target. Any Gradle build needs it (:core links amphora-core).
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Rust toolchain
+      shell: bash
+      working-directory: core
+      run: rustup toolchain install
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: core
+        # Only main writes the cache; branches read it.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

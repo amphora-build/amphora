@@ -6,7 +6,7 @@
 #
 # Families are versioned independently (ConventionHelpers.kt):
 #   - plugin-v* -> :plugin-api, :plugin-host, :plugin-tck (PLUGIN_VERSION)
-#   - sdk-v*    -> :ui, :sdk                              (SDK_VERSION)
+#   - sdk-v*    -> :ui, :core, :sdk                       (SDK_VERSION)
 name: publish
 
 on:
@@ -98,7 +98,7 @@ jobs:
             VERSION_PROP="amphora.pluginVersion"
           else
             EXPECTED=$(sed -n 's/^internal const val SDK_VERSION = "\([^"]*\)"/\1/p' "$HELPERS")
-            DEFAULT_MODULES="ui,sdk"
+            DEFAULT_MODULES="ui,core,sdk"
             VERSION_PROP="amphora.sdkVersion"
           fi
 
@@ -113,7 +113,7 @@ jobs:
           IFS=',' read -ra REQ_MODS <<< "$MODULES"
           for m in "${REQ_MODS[@]}"; do
             case "$FAMILY:$m" in
-              plugin:plugin-api | plugin:plugin-host | plugin:plugin-tck | sdk:ui | sdk:sdk) ;;
+              plugin:plugin-api | plugin:plugin-host | plugin:plugin-tck | sdk:ui | sdk:core | sdk:sdk) ;;
               *)
                 echo "Module '$m' is not valid for family '$FAMILY'" >&2
                 exit 1
@@ -143,6 +143,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - uses: ./.github/actions/setup-rust
 
       - uses: gradle/actions/setup-gradle@v5
 
@@ -235,6 +237,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - uses: ./.github/actions/setup-rust
 
       - uses: gradle/actions/setup-gradle@v5
 

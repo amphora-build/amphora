@@ -65,6 +65,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - if: steps.sync.outputs.changed == 'true'
+        uses: ./.github/actions/setup-rust
+
       - name: Run SDK RecipeTest
         if: steps.sync.outputs.changed == 'true'
         run: ./gradlew :sdk:testDebugUnitTest --rerun-tasks --tests build.amphora.sdk.engine.RecipeTest --console=plain

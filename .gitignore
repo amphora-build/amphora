@@ -15,3 +15,7 @@ tools/winetests/out/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Rust (core/)
+/core/target/
+/core/android/build/

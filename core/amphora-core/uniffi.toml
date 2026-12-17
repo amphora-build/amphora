@@ -1,0 +1,7 @@
+[bindings.kotlin]
+package_name = "build.amphora.core"
+cdylib_name = "amphora_core"
+generate_immutable_records = true
+
+[bindings.swift]
+module_name = "AmphoraCore"

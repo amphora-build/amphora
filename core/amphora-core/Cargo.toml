@@ -1,0 +1,22 @@
+[package]
+name = "amphora-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "amphora_core"
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "optimization"] }
+sha2 = "0.11.3"
+tar = { version = "=0.4.46", default-features = false }
+thiserror = "2.0.21"
+uniffi.workspace = true
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "encoder"] }
+tempfile = "3.27.0"

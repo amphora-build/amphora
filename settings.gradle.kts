@@ -26,6 +26,10 @@ rootProject.name = "amphora"
 // :app is a thin shell on its public API; :ui is the design system both use.
 // :sample is a second host on :sdk alone (no :ui), proving the SDK embeds.
 include(":ui")
+// :core packages the Rust workspace in core/ (amphora-core, D20) for Android:
+// UniFFI bindings plus libamphora_core.so. :sdk uses it as an implementation detail.
+include(":core")
+project(":core").projectDir = file("core/android")
 include(":sdk")
 include(":app")
 include(":sample")

@@ -26,6 +26,10 @@ gradlePlugin {
             id = "amphora.android.publishing"
             implementationClass = "build.amphora.buildlogic.AndroidPublishingConventionPlugin"
         }
+        register("androidRustLibrary") {
+            id = "amphora.android.rust-library"
+            implementationClass = "build.amphora.buildlogic.AndroidRustLibraryConventionPlugin"
+        }
         register("androidCompose") {
             id = "amphora.android.compose"
             implementationClass = "build.amphora.buildlogic.AndroidComposeConventionPlugin"

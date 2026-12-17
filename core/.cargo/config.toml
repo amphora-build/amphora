@@ -1,0 +1,5 @@
+# Android 15+ devices may use 16 KB pages: every LOAD segment and the end of
+# GNU_RELRO must sit on a 16 KB boundary (lld pads RELRO to the common page size).
+# The linker itself comes from the Gradle build, which knows the NDK path.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384", "-C", "link-arg=-Wl,-z,common-page-size=16384"]
