@@ -37,18 +37,16 @@
 
 ---
 
-## 二、待拍板的 8 项产品 / 工程决策
+## 二、8 项历史待定决策（2026-12-17 已全部拍板）
 
-- [ ] **D-Pending 1 · 三插件仓固定 `debug.keystore` + `vapor` Release 签名**：是否为 `depotcore`、`amphora-plugin-itch`、`amphora-plugin-vapor` 统一提交公开密码 `app/debug.keystore`（对齐 `amphora-steam`）防重装清空 `AndroidKeyStore` Steam 凭据，并补 `vapor` Release 签名配置？
-- [ ] **D-Pending 2 · `docs/multiplatform-plan` 分支与 `stash@{0}` 处置**：是否将 `stash@{0}` 中未入 `main` 的 **§6.2（macOS SIP/AMFI/Authenticated Root/FileVault 4 层矩阵与 27.2.1 实证）** 抽出为独立文档，随后删除撞号分支 `docs/multiplatform-plan`、旧本地分支与 `amphora-engine-nix` 旧 worktree？
-- [ ] **D-Pending 3 · Wine Gecko (`mshtml`) 策略 + 无运行时 UX**：Gecko 默认 `mshtml=d` 静默禁用还是做托管组件？同步修 `GameScreen.kt:807` 缺运行时无一键安装/跳转及 `SystemViewModel.kt:185` 切换后文案滞后。
-- [ ] **D-Pending 4 · Android 下一主线排序（A 体验/基准 vs B 底层 GPU/性能）**：
-  - 路线 A：iDroid P0 #6（`profile.sh` 重叠采样 + ABBA 防热降频框架）+ P2 #11（USB-C 外接屏 `Presentation` + 等距触控板）。
-  - 路线 B：Y700 `simpleperf` 取证 D3D12 KGSL `WAIT_ANY` 自旋（P1 #8）+ 跨进程 ADPF（P1 #7）+ Wave 3 PowerVR DXVK 3.2 修复。
-- [ ] **D-Pending 5 · 不插电默认帧率与 `SEVERE` 温控降帧**：非 `GAME_MODE_BATTERY` 场景下，不插电是否改默认 60 FPS；触发 `SEVERE` 温控时是否自动降帧？
-- [ ] **D-Pending 6 · macOS 对外口径三项**：① 面对已占位的 `amphoraformac.com` 公开发布时命名；② 是否正式放弃 macOS 14–15 / MoltenVK（仅 macOS 26/27+）；③ 更新 `12-REWRITE-DESIGN.md` D12 明确「按平台锁版本，待 Valve Proton 12 收敛」。
-- [ ] **D-Pending 7 · `wrapper-bionic` `exp/bcn-etc2`（`4019e2d`）去留**：彻底归档等 PanVK 上游成熟，还是保留后续再攻 `e1s`/`tokay` 最后 2 个阻塞点？
-- [ ] **D-Pending 8 · OCI Always Free（10 TB/月流量）定位**：当前 R2 仅占 ~2.48 / 10 GB，是否仅作接近 10 GB 时的溢出备选？
+- [x] **D-Pending 1 · 三插件仓固定 `debug.keystore` + `vapor` Release 签名**：**已落地**——为 `depotcore`、`amphora-plugin-itch`、`amphora-plugin-vapor` 生成并固定公开密码 `app/debug.keystore`，同步补齐 `vapor`/`depotcore` Release 签名与 `amphora.requireReleaseSigning` 校验。
+- [x] **D-Pending 2 · `docs/multiplatform-plan` 分支与 `stash@{0}` 处置**：**已落地**——抽出 SIP/AMFI 4 层矩阵与 macOS 27.2.1 实证落成 `docs/research/22-MACOS-AMFI-SIP-DEV-GUIDE.md`，已删除 `docs/multiplatform-plan`（本地+远端）、`stash@{0}`、旧本地分支与 `amphora-engine-nix` worktree。
+- [x] **D-Pending 3 · Wine Gecko (`mshtml`) 策略 + 无运行时 UX**：**已落地**——`EngineEnv.kt` 默认禁用 `mshtml=` 抑制 Wine Gecko 明文 HTTP 弹窗，`GameScreen.kt` 缺运行时时主按钮直接切换为一键「安装运行时」并展示实时进度（`msg_runtime_update_started` 核实此前已修）。
+- [x] **D-Pending 4 · Android 下一主线排序**：**已拍板**——审计 Batch 2–4 清完后，以 **10–20 款真实商业游戏压测驱动** 优先（撞到真问题再修）；iDroid 剩余 7 项与底层微调降为按需触发。
+- [x] **D-Pending 5 · 不插电默认帧率与 `SEVERE` 温控降帧**：**已拍板**——保持现状（默认跟屏幕高刷、`SEVERE` 仅 HUD 提示不强降），避免替玩家擅自锁帧。
+- [x] **D-Pending 6 · macOS 对外口径三项**：**已拍板**——仅支持 macOS 26/27+（正式放弃 macOS 14–15 / MoltenVK）+ D12 写明按平台锁版本待 Valve Proton 12 收敛（已写入 `12-REWRITE-DESIGN.md`）；面对 `amphoraformac.com` 的对外命名待公开发布前再定。
+- [x] **D-Pending 7 · `wrapper-bionic` `exp/bcn-etc2`（`4019e2d`）去留**：**已拍板**——彻底封存归档，不再继续微调闭源 Mali 驱动，等上游 PanVK 成熟接管。
+- [x] **D-Pending 8 · OCI Always Free（10 TB/月流量）定位**：**已拍板**——暂不折腾，仅作 R2 逼近 10 GB 免费上限时的溢出备选。
 
 ---
 
