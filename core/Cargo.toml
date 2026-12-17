@@ -17,4 +17,6 @@ uniffi = "=0.33.0"
 [profile.release]
 lto = true
 codegen-units = 1
-strip = "symbols"
+# Keep the symbol table: UniFFI library mode reads its metadata from it (Linux
+# strips it with "symbols"); AGP strips the Android library when packaging.
+strip = "debuginfo"

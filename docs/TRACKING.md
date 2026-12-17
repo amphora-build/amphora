@@ -10,7 +10,7 @@
   - **2026-12-17 已完成并推送**：审计 Batch 1 全部、Batch 2 前半（B2.1–B2.3）、8 项历史待定决策、卫生收尾包、`amphora-engine` lint Python 3.12 修复（`50b6f5d`）；明细见 [`21`](research/21-AUDIT-AND-PENDING-TRACKER.md)。
   - **`amphora-core` S0 门禁通过（2026-12-18，分支 `core-s0`，绑定 UniFFI 0.33 + JNA 5.19.1）**：
     - **Y700 `HA262AAH` A/B（`CoreArchiveBenchmark`，`m3.37` 真包 88,353,484 B，ABBA 两轮）**：Rust 先校验后解压 4,363–4,434 ms（其中 sha256 54–58 ms），Kotlin `TarXz` 10,933–11,319 ms，**约 2.5×**；两棵树 1,803 个文件逐个比 size + sha256 + 执行位**完全一致**；库冷加载 18–25 ms（首次调用时加载，不在 App 启动路径）。
-    - **体积与对齐**：`:app` release APK 5,277,375 → 6,199,564 B（**+900 KB**，门禁 1.5 MB；`libamphora_core.so` 520 KB + `libjnidispatch.so` 166 KB，均 Stored）；`:sample` R8 release 同样 +900 KB；`tools/check-16k.py` 判 APK 全部 `.so` LOAD 与 Stored 偏移 16 KB 对齐，`libamphora_core.so` 连 RELRO 一起对齐。
+    - **体积与对齐**：`:app` release APK 5,277,375 → 6,183,180 B（**+885 KB**，门禁 1.5 MB；`libamphora_core.so` 502 KB（AGP strip）+ `libjnidispatch.so` 166 KB，均 Stored）；`:sample` R8 release 增量相同；`tools/check-16k.py` 判 APK 全部 `.so` LOAD 与 Stored 偏移 16 KB 对齐，`libamphora_core.so` 连 RELRO 一起对齐。
     - **本地全量门禁通过**：`spotlessCheck lint testDebugUnitTest assembleDebug :app:assembleRelease`、Maven Local 发布链（`amphora-sdk` → `amphora-core`（runtime）→ `jna@aar`）+ `:sample` R8 release、`check-sdk-api.sh`（公开 API 哈希不变）；Rust 6 项单测 + clippy `-D warnings`；JVM `CoreArchiveTest` 3 项；Swift 6 `-warnings-as-errors` 冒烟；Rust panic 在 Kotlin 侧为 `InternalException` 且进程存活（一次性探针，未入库）。
     - **未测**：CI 耗时（待首个 PR）。
   - **下一步主线**：core S1（见 21）；平台层剩余 B3.2 / B3.3 / B4.1 照常推进。
