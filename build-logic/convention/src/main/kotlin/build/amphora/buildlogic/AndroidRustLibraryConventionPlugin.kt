@@ -27,8 +27,9 @@ import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import org.gradle.process.ExecOperations
 
-// NDK used to link amphora-core for Android (the runtime itself is built in amphora-engine).
-private const val NDK_VERSION = "28.2.13676358"
+// NDK that links amphora-core for Android: r29, as amphora-engine builds the runtime
+// with, and preinstalled on the GitHub ubuntu runners.
+private const val NDK_VERSION = "29.0.14206865"
 private const val ANDROID_TARGET = "aarch64-linux-android"
 private const val ANDROID_ABI = "arm64-v8a"
 private const val CRATE = "amphora-core"
