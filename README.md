@@ -37,7 +37,7 @@
 
 ### Design Principles
 
-- **Prettier-style Single Recipe**: Every build pins one reproducible, CI-verified runtime bundle (`sdk/src/main/assets/amphora/recipe.json`) built via BuildStream. Every setting lives in `SettingsCatalog` with documented defaults and rationale across four override layers (`Recipe Default < User Global < Per-Game Fix < User Per-Game`).
+- **Opinionated Single Recipe**: Every build pins one reproducible, CI-verified runtime bundle (`sdk/src/main/assets/amphora/recipe.json`) built via BuildStream. Every setting lives in `SettingsCatalog` with documented defaults and rationale across four override layers (`Recipe Default < User Global < Per-Game Fix < User Per-Game`).
 - **SteamOS Engineering Without Desktop Bloat**: Follows Proton's source and per-game caching patterns (unified `FEX_DISKCACHEPATH`, Mesa-DB + DXVK/vkd3d shader caches, loaderless **Fossilize** cross-GPU pre-warming with the open [`amphora-cache`](https://github.com/amphora-build/amphora-cache) cloud shader pool, and FEX `AppOverrides`) without dragging in `proot`, `pressure-vessel`, X11, or PulseAudio.
 - **Native Bionic & Zero Platform Collisions**: Wine runs directly on Android's Bionic libc (Android 12+ / `API 31+` SDK, 16 KB page-aligned ELF). Build-time H6 checks and runtime `/proc/<pid>/maps` verification enforce zero `libandroid.so` / `libandroid_runtime.so` leakage inside Wine processes.
 - **Uncompromising Focus**: Verified Adreno 730/735/740/750/830 via Mesa Turnip only (including KGSL `CP_REG_RMW` UBWC preservation on Adreno 740, no Qualcomm system Vulkan fallback); FEX-Emu only (no Box64 compatibility shims).

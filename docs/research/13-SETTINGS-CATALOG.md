@@ -156,7 +156,7 @@ FEX 代码缓存见 §3.7。按游戏的 FEX 修正用 FEX 自己的按应用配
 |---|---|
 | DXVK async / gplasync | Y700 Turnip 26.3.1 实机日志已证实完整支持 GPL（`VK_EXT_graphics_pipeline_library=1`、`VK_KHR_pipeline_library=1`、`VK_KHR_present_wait=1`、`Graphics pipeline libraries supported`），官方 DXVK 3.1.1 在加载期异步编译、绘制期微秒级 fast-link；`gplasync` 会在 GPL 之前截走管线并跳过 draw call 造成画面残缺且偏离 Proton tag；非 Adreno 驱动缺 GPL 时由 Fossilize 云着色器池（`-wrapper` 桶）+ 持久化 `VkPipelineCache` 无损兜底 |
 | DXVK 版本 / Wine 版本 / 驱动版本切换 | 一套配方一套组合（D1）。换版本是换 Recipe，不是设置项 |
-| GPU 驱动（Turnip / 高通系统驱动 / Wrapper） | 保持“零手动驱动下拉框”的 Prettier 哲学（D4）：Adreno 7xx/8xx 由 `VulkanDriverRouter` 自动走内置 Turnip，非高通 GPU 自动走内置 `wrapper-bionic` 并隔离 `-wrapper` 云端池；高通系统驱动早已移除（32 位内存映射与 DX8/9 固定功能管线不可用） |
+| GPU 驱动（Turnip / 高通系统驱动 / Wrapper） | 保持“零手动驱动下拉框”的零折腾默认原则（D4）：Adreno 7xx/8xx 由 `VulkanDriverRouter` 自动走内置 Turnip，非高通 GPU 自动走内置 `wrapper-bionic` 并隔离 `-wrapper` 云端池；高通系统驱动早已移除（32 位内存映射与 DX8/9 固定功能管线不可用） |
 | Box64 / 其他翻译器 | D5：只做 FEX，不留接口。Box64 的 32 位 `wowbox64.dll` 也不做（12 §3.5） |
 | DirectDraw / D3D1–7 替代转译器（d7vk / DxWrapper / cnc-ddraw） | WineD3D → Zink 已覆盖 DX1–7（Y700 Turnip 实测 64/32 位 DX7 达 5,483 / 4,762 fps），与 Proton 同为 Wine 内置路径，不额外打包 32 位 wrapper；`d3d.ddraw` 已于 2026-12-05 删除 |
 | 音频后端（PulseAudio / ALSA 切换） | 只用 Wine 原生 `wineaaudio.drv`（AAudio 回调模式），不跑常驻 daemon、不带第三方音频 `.so`，符合 D1 |

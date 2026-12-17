@@ -37,7 +37,7 @@
 
 ### 设计原则
 
-- **像 Prettier 一样的单一配方（Recipe）**：每个版本在 `sdk/src/main/assets/amphora/recipe.json` 钉住一套由 BuildStream CI 构建并校验的唯一最佳组合。所有设置收口于 `SettingsCatalog`，附带默认值理由，并按四级覆盖（配方默认 < 用户全局 < 按游戏修正 < 用户按游戏）生效。
+- **单一最佳配方（Recipe）**：每个版本在 `sdk/src/main/assets/amphora/recipe.json` 钉住一套由 BuildStream CI 构建并校验的唯一最佳组合。所有设置收口于 `SettingsCatalog`，附带默认值理由，并按四级覆盖（配方默认 < 用户全局 < 按游戏修正 < 用户按游戏）生效。
 - **贴近 SteamOS 机制，不搬桌面重量**：遵循 Proton 源码与按游戏缓存机制（统一 `FEX_DISKCACHEPATH`、Mesa-DB + DXVK/vkd3d 着色器缓存、无 Loader **Fossilize** 跨 GPU 预热与开源 [`amphora-cache`](https://github.com/amphora-build/amphora-cache) 云着色器池、FEX `AppOverrides`），不引入 `proot`、`pressure-vessel`、X11 或 PulseAudio。
 - **原生 Bionic 与零平台库碰撞**：Wine 直接运行在 Android Bionic 上（Android 12+ / `API 31+` SDK，16 KB 页对齐 ELF）。构建期 H6 SONAME 校验与运行期 `/proc/<pid>/maps` 巡检确保 Wine 进程内零 `libandroid.so` / `libandroid_runtime.so` 污染。
 - **克制收敛**：GPU 驱动仅支持已实机验证的 Adreno 730/735/740/750/830 Mesa Turnip（含 Adreno 740 KGSL `CP_REG_RMW` UBWC 修复，不回退高通系统驱动）；x86 翻译仅使用 FEX-Emu（移除 Box64 兼容包袱）。
