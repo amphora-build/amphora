@@ -93,13 +93,13 @@ Amphora 当前最大的风险，**不是代码量超过人脑阅读上限，而�
 
 严格遵守「一次只推进 1 个主题」纪律，按以下 4 个阶段串行推进：
 
-### 阶段 0：恢复事实一致性（半天～1 天，**最高优先，立刻做**）
-- [ ] **0.1 查透 `crash32` 失败根因并合入 `PR #4 (core-s0)`**
-  - 拉取 `PR #4`（run `50133014118`）及近期 `main` 的 `device-smoke` 失败日志，确认 `crash32` 属于真 SEH/debugger 异常，还是 `smoke.sh:382–408` + `run.sh:97–104` 仅抓最新日志末尾 120 行被挤出/进程退出时序问题。
-  - 修复后重跑并合入 `PR #4`，一次性消除 `AGENTS.md`、`.kiro` 旧 BuildStream skill、`TRACKING.md`（`m3.35 → m3.37`）与 `21`（`B3.1` 归属）的 70% 文档/指令分裂。
-- [ ] **0.2 清理残留漂移与本地分支对齐**
-  - 更新 `amphora-engine/README_ZH.md` 等残留 BuildStream 描述，明确 `buildstream-sdk` / `panvk-bionic` 为归档/实验资产而非当前生产依赖；
-  - 确认各开发机 `proton-wine` 对齐 `origin/amphora/exp-11.0-20261123b`（`dce50f8c3ee4`，旧历史已由 `archive/exp-11.0-20261123b-pre-reorg` 保护），删除 `amphora` 过期本地分支 `docs/multiplatform-plan`。
+### 阶段 0：恢复事实一致性（半天～1 天，**已完成，2026-12-19**）
+- [x] **0.1 查透 `crash32` 失败根因并合入 `PR #4 (core-s0)`**
+  - 经定向云端探针 `50445458816`（`crash64 crash32×3`）实锤：`crash32` SEH 与 `winedbg --auto` 本身正常，32 位 WoW64 因完整输出 `Modules:`/`Threads:`/`System information:`（~120+ 行），将 `starting debugger...` 挤出 `smoke.sh:395` 的 `run.sh log 120` 窗口（而 `crash64` 因 `winedbg` 内部崩溃仅输出 34 行，反而不触发截断）；SDK 侧 `SessionProblemDetector` 读末 512 KB 不受影响。
+  - `a45e2b5` 为 `run.sh` 增加 `log all`、`crash_test()` 改读全量日志并在失败时落盘 `/tmp/smoke-fail-<name>.log`；PR #4 重跑 `android` / `core`（Rust+Swift）/ `device-smoke`（`50446380286` **44/44 PASS, 301 s**）全绿并合入 `main`（`7434b3d`），远程 `core-s0` 与本机漂移分支已清理。
+- [x] **0.2 清理残留漂移与本地分支对齐**
+  - `amphora-engine` 推送 `b96099a` + `aa9e2da`（`README.md` / `README_ZH.md` / `docs/CACHE.md` / `docs/UPSTREAM.md` / `docs/FROM-IMAGEFS.md` 全面切换 Nix Flake，明确 `buildstream-sdk` 归档与 `panvk-bionic` 实验定位，`lint` `50446463085` 绿灯），并同步更新仓库描述与 `amphora` 双语 `README`；
+  - 确认本机 `wine-arm64ec` 已对齐 `origin/amphora/exp-11.0-20261123b`（`dce50f8c3ee4`），`amphora` 本机 `main` 已 fast-forward 至 `origin/main`（注：另一台开发机若仍保留 `docs/multiplatform-plan` 或滞后分支，拉取 `origin/main` 后自行删除即可）。
 
 ### 阶段 1：最小只读驾驶舱 + 统一测量尺子（2–3 天）
 - [ ] **1.1 只读驾驶舱 `tools/amphora.py status`**（纯 Python，复用 `tools/mcp/amphora_mcp.py`，零数据库/零服务端）

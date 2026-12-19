@@ -2,7 +2,7 @@
 
 > 只记当前状态和可复现的证据；决策和理由在 [`research/12-REWRITE-DESIGN.md`](research/12-REWRITE-DESIGN.md)。
 
-## 当前状态（2026-12-17）
+## 当前状态（2026-12-19）
 
 - **当前配方：`2026.12-m3.37`（`amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-f4240191`，`amphora-engine` `5e13eb1` 经 Nix 构建，CI `50065251145` `plan` 判定重型派生未命中 → Blacksmith 8 vCPU，`android-arm64` job 约 3m40s，bot 直推 `afae4ba`；`.tar.xz` 88,353,484 B / 1,802 文件 / 解包 615,272,008 B / sha256 `4a314e23…`）**：
   - **构建底座已切纯 Nix Flake（`amphora-engine` `main`）**：`pins.json` 为上游版本单一真相；`plan` 阶段 `nix build --dry-run` 探测 R2 签名二进制缓存，命中走免费 `ubuntu-24.04`、重型未命中走 Blacksmith 8 vCPU（GCP 自建构建机与开机逻辑已删除）；外部 Fork PR 跳过 `plan` 强制免费 runner；macOS 由独立 `macos.yml` 在免费 `xcode-27` 构建；BuildStream 最后一版归档在 tag `archive/buildstream-last-m3.35`。决策见 [`12`](research/12-REWRITE-DESIGN.md) D19。
@@ -12,7 +12,7 @@
     - **Y700 `HA262AAH` A/B（`CoreArchiveBenchmark`，`m3.37` 真包 88,353,484 B，ABBA 两轮）**：Rust 先校验后解压 4,363–4,434 ms（其中 sha256 54–58 ms），Kotlin `TarXz` 10,933–11,319 ms，**约 2.5×**；两棵树 1,803 个文件逐个比 size + sha256 + 执行位**完全一致**；库冷加载 18–25 ms（首次调用时加载，不在 App 启动路径）。
     - **体积与对齐**：`:app` release APK 5,277,375 → 6,183,180 B（**+885 KB**，门禁 1.5 MB；`libamphora_core.so` 502 KB（AGP strip）+ `libjnidispatch.so` 166 KB，均 Stored）；`:sample` R8 release 增量相同；`tools/check-16k.py` 判 APK 全部 `.so` LOAD 与 Stored 偏移 16 KB 对齐，`libamphora_core.so` 连 RELRO 一起对齐。
     - **本地全量门禁通过**：`spotlessCheck lint testDebugUnitTest assembleDebug :app:assembleRelease`、Maven Local 发布链（`amphora-sdk` → `amphora-core`（runtime）→ `jna@aar`）+ `:sample` R8 release、`check-sdk-api.sh`（公开 API 哈希不变）；Rust 6 项单测 + clippy `-D warnings`；JVM `CoreArchiveTest` 3 项；Swift 6 `-warnings-as-errors` 冒烟；Rust panic 在 Kotlin 侧为 `InternalException` 且进程存活（一次性探针，未入库）。
-    - **CI（PR #4）**：`check` / `rust` / `swift`（`xcode-27`）全绿；冷构建下 Rust 编译约 48 s（host 27.5 s + Android 20.6 s，之后各步 Gradle 判 UP-TO-DATE），`check` 全程 17m21s（`main` 近 6 次 4–13 min，差额主要是分支读不到改动模块的 Gradle 缓存），合入后再量热缓存耗时；`device-smoke` 44 项挂 2（`crash32`、`aio64-dx8` no swapchain），与 `main` 近 5 次的已知抖动相同，S0 不触及该路径。
+    - **CI 与合入（PR #4 → `7434b3d`）**：`android/check`（13m52s）、`core/rust`（1m39s）、`core/swift`（`xcode-27`，2m55s）与 `device-smoke`（run `50446380286`，**44/44 PASS，301 s**）全绿并已合入 `main`。合入前经定向探针 `50445458816` 实锤 `crash32` 历史假失败根因为 32 位 WoW64 `winedbg --auto` 完整输出 `Modules:`/`Threads:`/`System information:` 超过 120 行，把 `starting debugger...` 挤出 `run.sh log 120`；`a45e2b5` 新增 `run.sh log all` 并改为全量日志检查与失败落盘后当即转绿。
   - **下一步主线**：core S1（见 21）；平台层剩余 B3.2 / B3.3 / B4.1 照常推进。
   - **本文尚未记录 `m3.36` / `m3.37` 的 Y700 / FTL 实机验收**；Nix 产物此前在 Y700 的验证见下方 `m3.35` 段（`smoke.sh` 9/9）。
 - **前一配方：`2026.12-m3.35`（`amphora-wine-11.0-dce50f8c3ee4-fex-727948a-gfx-e0989ef4`，CI `49690839274` 22 核 GCP `amphora-builder`（BuildStream 时代，现已退役）发布，bot 直推 `25ffa4b`）**：

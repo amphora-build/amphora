@@ -204,6 +204,8 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 - [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — 纯 Nix Flake 构建（`pins.json` 单一版本真相 + R2 签名二进制缓存），由 CI 构建并发布 Android 与 Apple Silicon macOS runtime（Wine、FEX、DXVK、vkd3d-proton、Mesa Turnip 含 `CP_REG_RMW` UBWC 修复、Mesa WGL/Zink、Fossilize、GStreamer/FFmpeg、GnuTLS、Noto CJK）
 - [`amphora-build/proton-wine`](https://github.com/amphora-build/proton-wine) — Valve Proton 11 Experimental（`amphora/exp-11.0-20261123b`）及 Bionic、`wineandroid.drv`（UBWC、`VK_KHR_present_wait{,2}`、无 Loader Fossilize 层串联、原生 3D 帧时间戳与首帧回调）、`wineaaudio.drv`、`winegstreamer`/`winedmo`、Android fsync 与 `winebus/bus_android.c` 补丁
 - [`amphora-build/amphora-cache`](https://github.com/amphora-build/amphora-cache) — 开源 Cloudflare Worker + R2 众包 Fossilize 云着色器池（95 MiB 流式上传 / 256 MiB 分片池）与自动化 `fossilize-merge-db` 去重服务
+- [`amphora-build/wrapper-bionic`](https://github.com/amphora-build/wrapper-bionic) — 面向非 Adreno GPU 的独立 MIT 净室 Bionic Android Vulkan HAL Wrapper（内置于 Android runtime）
+- [`amphora-build/panvk-bionic`](https://github.com/amphora-build/panvk-bionic) — **实验资产**（Mali PanVK HAL 探索仓库，非当前生产依赖）
 - [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — **已不再使用**（BuildStream 时代的宿主 SDK / 工具链 junction；`amphora-engine` 现于 `pins.json` 直接锁定 NDK 与 `llvm-mingw`）
 - [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — **旧版，已冻结**（由 `amphora-engine` `pins.json` 取代）
 
