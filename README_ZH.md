@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Android-API%2031%2B-3DD9AC?style=flat-square&labelColor=131518" alt="Android API 31+" />
   <img src="https://img.shields.io/badge/Wine-Proton%2011%20ARM64EC-7FA6FF?style=flat-square&labelColor=131518" alt="Wine: Proton 11 ARM64EC" />
   <img src="https://img.shields.io/badge/GPU-Mesa%20Turnip%2026.3.1-F5B841?style=flat-square&labelColor=131518" alt="GPU: Mesa Turnip 26.3.1" />
-  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-BuildStream%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: BuildStream" /></a>
+  <a href="https://github.com/amphora-build/amphora-engine"><img src="https://img.shields.io/badge/Build-Nix%20Flake%20CI-B797F2?style=flat-square&labelColor=131518" alt="Build: Nix Flake" /></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ### 设计原则
 
-- **单一最佳配方（Recipe）**：每个版本在 `sdk/src/main/assets/amphora/recipe.json` 钉住一套由 BuildStream CI 构建并校验的唯一最佳组合。所有设置收口于 `SettingsCatalog`，附带默认值理由，并按四级覆盖（配方默认 < 用户全局 < 按游戏修正 < 用户按游戏）生效。
+- **单一最佳配方（Recipe）**：每个版本在 `sdk/src/main/assets/amphora/recipe.json` 钉住一套由 `amphora-engine` Nix Flake CI 构建并校验的唯一最佳组合。所有设置收口于 `SettingsCatalog`，附带默认值理由，并按四级覆盖（配方默认 < 用户全局 < 按游戏修正 < 用户按游戏）生效。
 - **贴近 SteamOS 机制，不搬桌面重量**：遵循 Proton 源码与按游戏缓存机制（统一 `FEX_DISKCACHEPATH`、Mesa-DB + DXVK/vkd3d 着色器缓存、无 Loader **Fossilize** 跨 GPU 预热与开源 [`amphora-cache`](https://github.com/amphora-build/amphora-cache) 云着色器池、FEX `AppOverrides`），不引入 `proot`、`pressure-vessel`、X11 或 PulseAudio。
 - **原生 Bionic 与零平台库碰撞**：Wine 直接运行在 Android Bionic 上（Android 12+ / `API 31+` SDK，16 KB 页对齐 ELF）。构建期 H6 SONAME 校验与运行期 `/proc/<pid>/maps` 巡检确保 Wine 进程内零 `libandroid.so` / `libandroid_runtime.so` 污染。
 - **克制收敛**：GPU 驱动仅支持已实机验证的 Adreno 730/735/740/750/830 Mesa Turnip（含 Adreno 740 KGSL `CP_REG_RMW` UBWC 修复，不回退高通系统驱动）；x86 翻译仅使用 FEX-Emu（移除 Box64 兼容包袱）。
@@ -127,7 +127,7 @@ Android App 沙箱的 seccomp 策略会直接以 `SIGSYS` 杀掉 `futex_waitv`�
 | **进程内同步** | **净室 640 KiB 无锁 Android fsync**（绕过 seccomp `futex_waitv` 封禁） | 纯 `wineserver` IPC 或受 fd 上限约束的 `esync` |
 | **音频后端** | **原生 AAudio 回调驱动**（`wineaaudio.drv`，`USAGE_GAME`） | 基于 Unix Socket 的 PulseAudio / ALSA 守护进程 |
 | **前缀存储** | **2.9 MiB 写时复制薄前缀**（模板瞬时克隆，无需重复 `wineboot`） | 每个容器完整复制一份 Wine 前缀（动辄数百 MiB） |
-| **构建可复现性** | **钉死版本的 BuildStream CI 配方**（`amphora-engine`，含 SHA-256 与 H6 检查） | 手工打包的容器 rootfs 归档与社区 WCP 补丁包 |
+| **构建可复现性** | **钉死版本的 Nix Flake CI 配方**（`amphora-engine` `pins.json`，含 SHA-256 与 H6 检查） | 手工打包的容器 rootfs 归档与社区 WCP 补丁包 |
 
 ---
 
@@ -171,7 +171,7 @@ tools/device/aio.sh 64 dx11
 ```kotlin
 val sdk = AmphoraSdk.get(applicationContext)
 
-// 读取钉死的 BuildStream 配方与设备硬件信息
+// 读取钉死的运行时配方与设备硬件信息
 val recipe = sdk.recipe
 val device = sdk.device()
 
@@ -201,11 +201,11 @@ sdk.sessions.launch(LaunchTarget.Play(game))
 
 ### 配套仓库
 
-- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — 可复现的 BuildStream 配方，由 CI 构建并发布设备端 runtime（Wine、FEX、DXVK、vkd3d-proton、Mesa Turnip 含 `CP_REG_RMW` UBWC 修复、Mesa WGL/Zink、Fossilize、GStreamer/FFmpeg、GnuTLS、Noto CJK）
+- [`amphora-build/amphora-engine`](https://github.com/amphora-build/amphora-engine) — 纯 Nix Flake 构建（`pins.json` 单一版本真相 + R2 签名二进制缓存），由 CI 构建并发布 Android 与 Apple Silicon macOS runtime（Wine、FEX、DXVK、vkd3d-proton、Mesa Turnip 含 `CP_REG_RMW` UBWC 修复、Mesa WGL/Zink、Fossilize、GStreamer/FFmpeg、GnuTLS、Noto CJK）
 - [`amphora-build/proton-wine`](https://github.com/amphora-build/proton-wine) — Valve Proton 11 Experimental（`amphora/exp-11.0-20261123b`）及 Bionic、`wineandroid.drv`（UBWC、`VK_KHR_present_wait{,2}`、无 Loader Fossilize 层串联、原生 3D 帧时间戳与首帧回调）、`wineaaudio.drv`、`winegstreamer`/`winedmo`、Android fsync 与 `winebus/bus_android.c` 补丁
 - [`amphora-build/amphora-cache`](https://github.com/amphora-build/amphora-cache) — 开源 Cloudflare Worker + R2 众包 Fossilize 云着色器池（95 MiB 流式上传 / 256 MiB 分片池）与自动化 `fossilize-merge-db` 去重服务
-- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — 宿主 SDK、Android NDK r29 与 `llvm-mingw` 交叉工具链
-- [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — 上游组件提交版本与校验和清单
+- [`amphora-build/buildstream-sdk`](https://github.com/amphora-build/buildstream-sdk) — **已不再使用**（BuildStream 时代的宿主 SDK / 工具链 junction；`amphora-engine` 现于 `pins.json` 直接锁定 NDK 与 `llvm-mingw`）
+- [`amphora-dev/content_manifest`](https://github.com/amphora-dev/content_manifest) — **旧版，已冻结**（由 `amphora-engine` `pins.json` 取代）
 
 ---
 

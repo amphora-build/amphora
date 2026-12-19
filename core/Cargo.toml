@@ -1,0 +1,22 @@
+# amphora-core (D20, 12 §3.8): cross-platform contracts and pure logic shared by
+# the Android, macOS and Linux hosts. No async runtime, no network, no global
+# mutable state; hosts call synchronous functions from their own threads.
+[workspace]
+resolver = "3"
+members = ["amphora-core", "uniffi-bindgen"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+uniffi = "=0.33.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# Keep the symbol table: UniFFI library mode reads its metadata from it (Linux
+# strips it with "symbols"); AGP strips the Android library when packaging.
+strip = "debuginfo"

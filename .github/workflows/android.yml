@@ -30,6 +30,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - uses: ./.github/actions/setup-rust
+
       - uses: gradle/actions/setup-gradle@v5
         with:
           # Only main writes the cache; branches read it.
@@ -72,11 +74,17 @@ jobs:
       - name: App release APK (R8)
         run: ./gradlew --console=plain :app:assembleRelease
 
+      # Android 15+ may run with 16 KB pages; libamphora_core is linked by us, so RELRO too.
+      - name: 16 KB page alignment
+        run: |
+          tools/check-16k.py app/build/outputs/apk/release/app-release.apk
+          tools/check-16k.py --relro core/android/build/generated/rust/jniLibs/arm64-v8a/libamphora_core.so
+
       # A second host on :sdk alone (no :ui), and the AARs + POMs it would consume (D8).
       # The second build resolves amphora-sdk from ~/.m2, proving a real consumer embeds the AAR.
       - name: SDK sample host and Maven publish
         run: |
-          ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :sdk:publishToMavenLocal :plugin-api:publishToMavenLocal :plugin-host:publishToMavenLocal :plugin-tck:publishToMavenLocal
+          ./gradlew --console=plain :sample:assembleDebug :ui:publishToMavenLocal :core:publishToMavenLocal :sdk:publishToMavenLocal :plugin-api:publishToMavenLocal :plugin-host:publishToMavenLocal :plugin-tck:publishToMavenLocal
           ./gradlew --console=plain :sample:assembleDebug -Pamphora.sample.useMavenLocal=true
           # R8-minified release against the published AAR (G1: shrink must keep the SDK whole).
           ./gradlew --console=plain :sample:assembleRelease -Pamphora.sample.useMavenLocal=true

@@ -42,6 +42,7 @@ spotless {
             "*.gradle.kts",
             "app/*.gradle.kts",
             "sdk/*.gradle.kts",
+            "core/android/*.gradle.kts",
             "ui/*.gradle.kts",
             "sample/*.gradle.kts",
             "plugin-api/*.gradle.kts",

@@ -39,6 +39,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - uses: ./.github/actions/setup-rust
+
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Validate tag, versionName, and signing secrets

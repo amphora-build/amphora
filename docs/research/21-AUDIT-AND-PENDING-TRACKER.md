@@ -2,7 +2,20 @@
 
 日期：2026-12-17  
 范围：`amphora`（`amphora-steam`）、`amphora-engine`、`amphora-cache`、`depotcore`、`wine-arm64ec`、`wrapper-bionic`、`amphora-plugin-{itch,vapor}`。  
-推进纪律：**一次只推进 1 个主题，先充分调研与对齐再改动，不跨仓并发铺摊子；每项完成后勾选并附验证证据。**
+推进纪律：**一次只推进 1 个主题，先充分调研与对齐再改动，不跨仓并发铺摊子；每项完成后勾选并附验证证据。**  
+2026-12-17 转向：D20 `amphora-core` 立即启动（见 [`12`](12-REWRITE-DESIGN.md) D19–D21 与 §3.8）。凡被 core 第一刀取代的 Kotlin / 旧原型修补项标「→ 并入 core S1」，不再在旧实现里修；留在平台层的真问题照常推进。
+
+---
+
+## 〇、`amphora-core` 切片计划（D20，主线）
+
+来源：2026-12-17 Opus 5.5 与 Codex GPT-6.3 双评审共识。位置：本仓库根 `core/`（Cargo workspace，Rust + UniFFI）。
+
+- [x] **S0 · go/no-go 门禁（2026-12-18，绑定定 UniFFI 0.33 + JNA 5.19.1，理由见 12 §3.8）**：`core/` workspace（Rust 1.100.1 锁定）+ `extract_archive`（先整包 size/sha256 校验再解压；严格 ustar，只收目录与普通文件，拒链接/pax/GNU 长名/穿越/重复项；只读 + 保留执行位；回调只在调用线程；取消与任何错误都删掉输出）；`:core` 模块（`core/android`）+ `amphora.android.rust-library` 约定插件；JVM 单测调真 Rust 并与 `TarXz` 逐项对照；Swift 6 冒烟（`core/swift/smoke.sh`）；`tools/check-16k.py` 进 CI；新 `core.yml`（fmt/clippy/test + `xcode-27` Swift 冒烟）。实测数据见 `TRACKING.md`。遗留：CI 耗时待首个 PR 实测；opt-level / 多线程 xz（runtime 包 25 个独立块）留 S1 按需调。
+- [ ] **S1 · 运行时通道与安装**：统一 target manifest（D21：单一 `format: 1` + 必填 `target` + 统一 `files`/`bytes`）+ `amphora-cache` 分 target 签名通道（含 `expiresAt`）+ Sans-I/O OTA 检查 + 内容绑定 `DownloadTicket` + 流式校验、防穿越解压与 N-1 回滚提交；接入 Android 并删除 Kotlin 侧重复的通道 / 安装器代码（预计约 1.2–1.5k 行）；`tools/amphora-mac` 从 `amphora-engine` 迁入 `core/` 接同一套。不碰玩家存档，不引数据库。
+- [ ] **S2 · 设置与 Fixes**：`SettingsCatalog` 数据化进共核 + D15 完整解析（平台可用性、来源原因、错误码、本地化 key）+ Fixes 完整快照语义（修「远端空列表退回内置列表」漂移）。
+- [ ] **S3+ · 注册表、存档、启动意图**：`WineRegistry`、`GameBackup` v2（处理 Android SAF 不可 seek 流、「wineserver 已停」前置凭证）、规范化启动意图（core 只产出跨端共享的 `ResolvedLaunch`）。
+- [ ] **早期现实门槛（铺开 SwiftUI 前）**：macOS Developer ID 签名 + 公证 + Hardened Runtime 下跑 Wine/FEX；干净 Mac 上独立 OTA 升级与回退。
 
 ---
 
@@ -18,22 +31,26 @@
 - [x] **B2.1 R2 缓存回收与并发安全**：`ci/nix/prune-r2-cache.py` 校验 `DeleteObjects` `"Errors"`、兄弟 `roots/*.json` 异常即中止（fail-closed）、先列桶再读 root 防并发反转、保护宽限期内 `.narinfo` 引用的旧共享 NAR、宽限期拉至 24h，并补 6 条单测且接入 `lint.yml`。
 - [x] **B2.2 Android 构建门禁补齐**：`wrapper` 补 `pkgs.patchelf` + `patchShebangs` + `--page-size 16384`；`runtime.sh` 增最终 ELF 零绝对路径 RPATH 门禁并将 `$STAGE` 全量内容哈希入 `$graphics` 防同名 Release 撞车；`lavapipe.sh` 补 `--page-size 16384` 与双 `.so` 16 KB/`SONAME` 校验；`pcre2` 迁至 `mkAndroidAutotools` 并彻底删除无二号用户的 `mkAndroidCmake`。
 - [x] **B2.3 CI Workflow 收口**：`lavapipe.yml` `main` 禁 `cancel-in-progress`；`macos.yml` 补全 6 个缺失 `paths:` 并在 PR 上独立跑 `.#amphora-mac` Rust 单测；`nix/macos/fex.nix` 经 `amphora_ccache_wrap` 真正接通 ccache；`build.yml` 保留直推 `amphora/main` 但去掉 `continue-on-error: true` 吞错并统一命名。
-- [ ] **B2.4 macOS 底层 3 处 C/C++ 崩溃修复**：
-  - `nix/macos/fex-unixlib.cpp:50-53`：`MadviseHandler` 改用真清零语义（修复 Darwin `MADV_DONTNEED` 不清零导致 FEX L1 悬空跳转）。
-  - `patches/macos/wine/0007-winemac-dxmt-metal-view-bridge.patch`：消除 `get_win_data` NULL 返回、修复懒初始化竞态误删胜出活视图 `old`、修复持 `win_data_mutex` 调 `OnMainThread` ABBA 死锁。
-  - `patches/macos/wine/0004-darwin-inproc-sync-fsync-wtab.patch`：修 SHM 索引 ABA 复用与 `waiters` 下溢、>4096 释放泄漏、`u64 * 100ULL` 超时溢出、`TerminateThread` `wtab` 槽泄漏。
-- [ ] **B2.5 `amphora-mac` 与 Mach-O 打包收口**：`runner.rs`/`main.rs` 存档导入导出前静默等待 `wineserver -w/-k`；`relocate-macho.py` 清理 `/private/tmp/` RPATH 并校验 `@rpath` 目标存在；`macos/runtime.nix` `runtimeName` 纳入 DXMT/Mullion/DXVK/vkd3d 哈希并统一确定性 `xz`。
+- [ ] **B2.4 / B2.5 macOS 剩余项（已收敛为 3 件小事，待用户确认后做）**：
+  - `amphora-mac` 存档导入导出前先 `wineserver -k` / `-w` 停服（`runner.rs` / `main.rs`）。
+  - `patches/macos/wine/0007-winemac-dxmt-metal-view-bridge.patch`：DXMT/Mullion 桥接 `get_win_data` 判空；并发懒初始化不得误删胜出的活画面 `old`；持 `win_data_mutex` 切主线程（`OnMainThread`）改为原子计数，消除 ABBA 死锁。
+  - `patches/macos/wine/0004-darwin-inproc-sync-fsync-wtab.patch`：超时 `u64 * 100ULL` 乘法溢出 4 行修补。
+  - **明确不做**：Darwin 同步层 4096 槽位重构（ABA / `waiters` 下溢 / 超额释放泄漏 / `TerminateThread` 槽泄漏）与 FEX `MadviseHandler` 真清零翻译——实验阶段未撞到、维护债大，待 Proton 12 对齐时再看。
+  - **→ 并入 core S1**：`macos/runtime.nix` 计数差 1、`runtimeName` 纳入 DXMT/Mullion/DXVK/vkd3d 哈希、确定性 `xz`（随统一 target manifest 一起收敛）。
+  - 未重新排期：`relocate-macho.py` 清理 `/private/tmp/` RPATH 并校验 `@rpath` 目标存在（属 engine 打包层，留原计划）。
 
 ### Batch 3 · `amphora-steam` Android SDK / App 健壮性
-- [ ] **B3.1 Runtime OTA 并发与下载校验**：`RuntimeManager.kt` 修复 `applyUpdate()` 锁判定、`install()` 锁边界、取消 `NonCancellable`、与 `checkForUpdates()` TOCTOU 及 `rollback()` 顺序；`Downloader.kt` 强制写入字节上限并校验 HTTP 206 `Content-Range`。
+B3.2、B3.3 是留在平台层的真问题，优先；B3.4 保留但优先级较低。
+- [ ] **B3.1 Runtime OTA 并发与下载校验（→ 并入 core S1，不再在 Kotlin 里修）**：`RuntimeManager.kt` 修复 `applyUpdate()` 锁判定、`install()` 锁边界、取消 `NonCancellable`、与 `checkForUpdates()` TOCTOU 及 `rollback()` 顺序；`Downloader.kt` 强制写入字节上限并校验 HTTP 206 `Content-Range`。
 - [ ] **B3.2 前缀恢复与游戏修复链**：`PrefixBuilder.kt` `recoverStagingFiles()` 防止冲突永久锁死前缀；`syncCloudSavesNow()` / `installRedist()` 持 `reserveSaves()`；`GameFixSync` 增加单调 `channelSeq` 防降级；`GameFixActions.resolveExeRewrite()` 修复裸文件名目录拼接。
 - [ ] **B3.3 会话生命周期与诊断脱敏**：`SessionController.end()` / `WineProcesses.sweep()` 对 `SIGSTOP` 进程先发 `SIGCONT` 防丢注册表落盘；`SessionHost.begin()` 锁前失败防卡死 `:wine`；`SessionController.kt` `finalize` 幂等防重复落盘；`DiagnosticBundleBuilder` 脱敏 `session.log`/`report.md` 并补全敏感正则。
 - [ ] **B3.4 插件宿主安全隔离与 CI 修复**：`CloudSaveFileBroker.kt` 补 `ReentrantReadWriteLock`、`rename()` 符号链接/受保护目录校验、`list()` `NOFOLLOW_LINKS`；`SandboxPath.kt` 改先真实路径解析再防穿越；补全 `PluginHost` 吊销与锁边界；`sync-upstream-fixes.yml:66` 升级 JDK 21。
 
 ### Batch 4 · `depotcore` 并发可靠性 + 跨仓 D21 统一
+B4.1 留在平台层，优先；B4.2 保留但优先级较低。
 - [ ] **B4.1 `depotcore` 下载器防死锁与资源隔离**：`SteamDepotDownloader.kt` 修复跨任务共享 `writeSemaphore`/`verifyExecutor`/`chunkExecutor` 在 `changed.await()` 导致的死锁，封堵终态后 zombie `verifyExecutor` 写盘/回调。
 - [ ] **B4.2 `depotcore` 云存档与会话加固**：Steam Cloud 改为流式传输防 OOM 并补 429/5xx 重试；`AmphoraInstallCoordinator.attach()` 去 TOCTOU；`SteamSessionManager` 隔离单调用中断与 `LOGON_STALL_MS`；`JavaSteamDepotSource` 修 429 风暴与 `CancellationException` 误重试；修 delta 更新多 depot 覆盖优先级；`sharedVault()` 改为真单例；`amphora-cache` 补 `Cache-Control: no-cache`、`merge-inbox.py` 禁无私钥静默降级、Worker 校验 `?sha=` 返回 `409`。
-- [ ] **B4.3 跨仓 D21 统一 `amphora-runtime.json`**：统一为单一 `format: 1` + 必填 `target`（`android-arm64-bionic` / `macos-arm64-darwin`）+ 统一 `files`/`bytes` 计数（同步修复 `nix/macos/runtime.nix` 计数字段差 1，更新 `RuntimeInstaller.kt` 与 `amphora-mac/manifest.rs`）。
+- [ ] **B4.3 跨仓 D21 统一 `amphora-runtime.json`（→ 并入 core S1，manifest 解析只在 core 里一份）**：统一为单一 `format: 1` + 必填 `target`（`android-arm64-bionic` / `macos-arm64-darwin`）+ 统一 `files`/`bytes` 计数（同步修复 `nix/macos/runtime.nix` 计数字段差 1，更新 `RuntimeInstaller.kt` 与 `amphora-mac/manifest.rs`）。
 
 ---
 
@@ -73,7 +90,10 @@
 - [ ] 真实重度商业 Steam 游戏（UE5/DX11/DX12）与 32 位 `ColdClientLoader` 在 `MAP_JIT`/FEX 下端到端验证。
 - [ ] 图形：`keyedmutex64`（KosmicKrisp `VK_KHR_external_memory_fd`）、Mullion D3D11 Tessellation `exit=5`、动态 `LoadLibrary("d3d12.dll")` 路由、是否跟进 `vkd3d-proton + KosmicKrisp`、~50% VRAM 上限、云端 Fossilize `.foz` 跨进程 Metal Pipeline Archive 命中。
 - [ ] FEX / Wine 12 macOS：`FEX_DISKCACHE` 容量淘汰、`MAP_JIT`/SMC race/64 KB segmented commit、`winebus.sys` 手柄震动、`winemac.drv` CrossOver 体验补丁、`winecoreaudio` 蓝牙保护、VideoToolbox 过场硬解验证。
-- [ ] 跨平台前置：`fixes/` 分平台过滤（`target/os/arch/driver`）、`amphora-cache` 分 `target` 签名通道与池容量扩容、`GameLibrary` 4 层 ID、Android `BoltFFI` vs 标准 `UniFFI` 半天 POC。
+- [ ] 跨平台前置：`fixes/` 分平台过滤（`target/os/arch/driver`）、着色器池容量扩容、`GameLibrary` 4 层 ID。（`amphora-cache` 分 `target` 签名通道 → 并入 core S1；绑定选型 → core S0 已定 UniFFI+JNA。）
+
+### C2. 平台层架构 backlog（未排期）
+- [ ] 会话主干重构：`SessionHost` 每局独立实例 + 单一状态机 + bound Service `linkToDeath` 监听 `:wine` 进程（Opus 冷评审建议）。
 
 ### D. Android 体验与兼容长尾（按真实游戏需求触发）
 - [ ] 触屏 KBM 浮层二期（自定义单键 / `1–6` 编队条、`toggleSwitch` 锁定键、无操作自动淡出）。
@@ -83,7 +103,7 @@
 
 ## 四、明确延后（Phase 2–3 / 上游门控，现阶段不投入）
 
-- macOS 原生 SwiftUI App、正式 Cargo `amphora-core` 抽离、Apple Developer ID + `cross-architecture-support` 官方申请（待 macOS CLI 跑稳商业游戏）。
+- macOS 原生 SwiftUI App、Apple Developer ID + `cross-architecture-support` 官方申请（待 macOS CLI 跑稳商业游戏）。正式 Cargo `amphora-core` 抽离**已启动**，见 D20 与第〇节切片计划。
 - Linux GTK4/Libadwaita App、`amphorad`、桌面端 UDS 插件协议、跨平台 HUD Vulkan Layer、`UserSnapshot` Merkle 同步（Phase 2–3）。
 - Android + macOS Wine 统一收敛到 Valve Proton 12（待 ~2027-04 上游发布）。
 - 实体 Mac mini 自托管 GPU 冒烟机（暂由 M4 Pro 手测 + `xcode-27` CI 承担）。

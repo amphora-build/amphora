@@ -7,6 +7,9 @@ plugins {
 
 android {
     namespace = "build.amphora.sdk"
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 }
 
 tasks.withType<Test>().configureEach {
@@ -17,9 +20,15 @@ dependencies {
     // The public API is StateFlow and suspend functions: hosts compile against coroutines.
     api(libs.kotlinx.coroutines.android)
     implementation(project(":ui"))
+    implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.tukaani.xz)
+    // The host build of libamphora_core and desktop JNA, so JVM tests call real Rust.
+    testRuntimeOnly(project(path = ":core", configuration = "hostNative"))
+
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
