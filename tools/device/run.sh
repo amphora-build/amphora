@@ -24,7 +24,7 @@
 #                              wait for a line in the system log since the last start
 #   run.sh wait-exit [seconds] wait until the session is gone by itself (its program ended)
 #   run.sh cat <file>          print a file in the app's data directory
-#   run.sh log [lines]         tail of the newest session log (without the environment)
+#   run.sh log [lines|all]     tail (or full body with "all") of the newest session log (without the environment)
 #   run.sh shot <file.png>     screenshot
 #   run.sh drawn <file.png>    whether a screenshot shows AIO's cube: it must be of the
 #                              session's desktop, with AIO's window on it, and something
@@ -99,7 +99,12 @@ case "${1:-}" in
   wait-exit)
     poll "${2:-15}" "! pidof $PKG:wine >/dev/null" ;;
   cat) sh "run-as $PKG cat '${2:?file}'" ;;
-  log) sh "run-as $PKG sh -c 'cd files/amphora/logs; f=\$(ls | tail -1); echo \$f; grep -v \"amphora: env\" \$f | tail -${2:-40}'" ;;
+  log)
+    if [ "${2:-40}" = "all" ]; then
+      sh "run-as $PKG sh -c 'cd files/amphora/logs; f=\$(ls | tail -1); echo \"\$f\"; grep -v \"amphora: env\" \"\$f\"'"
+    else
+      sh "run-as $PKG sh -c 'cd files/amphora/logs; f=\$(ls | tail -1); echo \"\$f\"; grep -v \"amphora: env\" \"\$f\" | tail -n ${2:-40}'"
+    fi ;;
   shot) adb -s "$S" exec-out screencap -p > "${2:?file.png}" ;;
   drawn)
     # Fast native decode via sips (macOS) or Pillow when available; pure-Python PNG fallback

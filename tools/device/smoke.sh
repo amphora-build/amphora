@@ -392,17 +392,23 @@ crash_test() {
     report "$name" "$t0" fail "winedbg hung (>15s after crash)"; "$RUN" end; return
   fi
   armed_line="$("$RUN" cat cache/smoke.log 2>/dev/null | tr -d '\r' | tail -n 1)"
-  log_text="$("$RUN" log 120)"
+  # Inspect the full session log (not tail -120): 32-bit WoW64 winedbg --auto
+  # prints full Modules/Threads/System information sections (~120+ lines),
+  # which previously pushed "starting debugger..." past a 120-line tail window.
+  log_text="$("$RUN" log all)"
   "$RUN" end
   if [ -n "$expect_target" ] && ! printf '%s\n' "$armed_line" | grep -Fq "target=$expect_target"; then
+    printf '%s\n' "$log_text" > "/tmp/smoke-fail-${name}.log"
     report "$name" "$t0" fail "unexpected crash target (${armed_line:-empty}, expected target=$expect_target)"
     return
   fi
   if printf '%s\n' "$log_text" | grep -q 'err:seh:call_seh_handlers no unwind progress'; then
+    printf '%s\n' "$log_text" > "/tmp/smoke-fail-${name}.log"
     report "$name" "$t0" fail "hit ARM64EC unwind guard (missing ExtraRFETable / .pdata regression)"
   elif printf '%s\n' "$log_text" | grep -q 'starting debugger\.\.\.'; then
     report "$name" "$t0" ok "logged crash + winedbg exited cleanly (${expect_target:-guest})"
   else
+    printf '%s\n' "$log_text" > "/tmp/smoke-fail-${name}.log"
     report "$name" "$t0" fail "missing crash/unwind marker in default WINEDEBUG log"
   fi
 }
