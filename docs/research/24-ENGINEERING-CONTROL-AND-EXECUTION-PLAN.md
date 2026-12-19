@@ -1,0 +1,125 @@
+# 24 · Vibe Coding 项目掌控体系与分阶段推进计划
+
+日期：2026-12-19  
+来源：2026-12-18–19 跨仓现状盘点 + Devin（`gpt-6-3-astra-high`, `complex-seeker`）全仓只读诊断 + 主控独立源码复核。  
+核查基线：`amphora` `main`（`f986f8d`）/ `origin/core-s0`（PR #4 `c6a28d3`）、`amphora-engine`（`50b6f5d`，Release pin `5e13eb1`）、`amphora-cache`（`f41357d`）、`proton-wine`（远端 `dce50f8c3ee4`）、`wrapper-bionic`（`b83b056`，与 pin `df05ac7` 树等价）、`amphora-plugin-itch`（`f5ccdb3`）、`depotcore`（`b4c11d6`）。  
+关联文档：[`12-REWRITE-DESIGN.md`](12-REWRITE-DESIGN.md)、[`21-AUDIT-AND-PENDING-TRACKER.md`](21-AUDIT-AND-PENDING-TRACKER.md)、[`23-ANDROID-RUNTIME-OPTIMIZATION-AUDIT.md`](23-ANDROID-RUNTIME-OPTIMIZATION-AUDIT.md)。  
+文档生命周期：`ACTIVE`（跨机接力与工程治理执行基线）。
+
+---
+
+## 一、核心结论：Vibe Coding 下什么才叫「掌握整个项目」
+
+Amphora 当前最大的风险，**不是代码量超过人脑阅读上限，而是项目产生事实的速度已经超过了维持事实一致性的能力**——版本身份、Agent 指令、分支文档、性能测量尺子与 CI 信号都在发生漂移。
+
+单人创始人 + 多 AI Agent 协同下的「掌握」，不是记住 100% 实现代码，而是做到三件事：
+1. **一条命令知道自己正在开发、发布和测试哪个 Amphora**；
+2. **每一个重要技术结论都能追溯到对应代码版本、原始证据和可推翻它的实验**；
+3. **每一个重大 PR 都必须让创始人增加一条能独立预测系统行为的因果知识**。
+
+总原则：**人维护因果模型与决策，Git 维护历史，代码维护契约，机器维护当前事实，真机提供最终裁决。** 不再让 Markdown 手工同时承担这五个职责。
+
+### 创始人精力分配（L1–L4 掌握分层）
+
+| 层级 | 定义 | Amphora 对应领域 |
+|---|---|---|
+| **L4 实现级** | 不依赖 AI 也能拍板设计与核心边界 | 产品定位与 SDK 边界、跨平台控制面与数据契约（`amphora-core`） |
+| **L3 调试级** | 能设计实验、隔离变量、独立定根因 | 性能测量与瓶颈归因、构建/发布/运行时身份、会话/前缀/存档恢复、Wine Android WSI 送显链 |
+| **L2 因果级** | 懂边界/配置/变量隔离，热点按需升 L3 | FEX 翻译器内部、DXVK / vkd3d 内部、Mesa 编译器与 GPU 微架构 |
+| **L1 导航级** | 知道存在与位置即可 | Nix、Cloudflare Worker、Gradle 的具体语法细节 |
+
+---
+
+## 二、已源码复核的 5 个现状失控病灶
+
+1. **五层版本身份脱节，没有单一可指认的「当前 Amphora」**
+   - `本地源码 HEAD ≠ Engine 构建 pin（pins.json） ≠ APK 内置 recipe.json ≠ CDN 已发布 ≠ 真机 Active OTA`（`RuntimeChannelSync.kt:264–282` 启动时会解析已激活 OTA override）。
+   - 核查现场：旧本机 `proton-wine` 曾滞留重排前 `+108/-43`（与实际 pin `dce50f8c3ee4` 差 19 个文件、2,067 行；旧基线保留在 tag `archive/exp-11.0-20261123b-pre-reorg`）；`wrapper-bionic` HEAD `b83b056` 与 pin `df05ac7` 的 Git tree 实际等价。
+2. **多套互相矛盾的「最高指令」同时在线**
+   - `amphora` `main` 上的 `AGENTS.md`（L8–17）仍写 `D1–D18` 与 `BuildStream`，`.kiro/skills/buildstream-runtime-release/SKILL.md` 与 `.kiro/agents/recipe-auditor.json` 仍会被 Agent 自动加载旧体系；`amphora-engine/README_ZH.md` 也仍写 BuildStream。
+   - **关键定位**：其中约 **70% 的分裂卡在尚未合入的 `PR #4 (core-s0)`**（`e1dad59` 已在 `core-s0` 更新了 `AGENTS.md`、删除了旧 BuildStream skill 并更新了 `TRACKING.md` / `21`）。
+3. **多分支形成平行现实，存在多 Agent 互相抵消风险**
+   - `main` 上的 `docs/TRACKING.md` 仍停在 `m3.35`，`21-AUDIT-AND-PENDING-TRACKER.md` 的 `B3.1` 写着在 Kotlin 修 OTA；而 `origin/core-s0` 上已更新为 `m3.37` 且 `B3.1 → 并入 core S1，不再在 Kotlin 里修`。同时在两个分支开会话会产出互相作废的 PR。
+4. **项目自带 3 套互相打架的帧时间尺子（已源码与模拟数据实锤）**
+   - `tools/device/profile.sh:281`：过滤 `0.5 < d < 500.0`（丢弃 `≥500 ms` 长帧，且仅单次读取 128 帧窗口）；
+   - `tools/mcp/amphora_mcp.py:401–405`：过滤 `< 2_000_000_000`（丢弃 `≥2000 ms`）；
+   - `FramePacingTracker.kt`：稳态统计排除 `>500 ms`，但独立记录 stall。
+   - **实测反差**：同一份 `16ms×6 → 800ms 卡顿 → 16ms×6` 的 SurfaceFlinger 输入，`profile.sh` 输出 **62.5 FPS / `jank(>25ms)=0`**，而 MCP 输出 **13.1 FPS / 1% Low 1.25 FPS**。工具本身在向 Agent 输出互相矛盾的结论。
+5. **门禁可信度退化与跨仓覆盖盲区**
+   - 最近 6 次 `main` 的云端 `device-smoke` 挂了 5 次（4 次 `crash32`、1 次 `aio32-dx9 no swapchain`），`PR #4` 同样仅 `device-smoke` 失败（`Android`/`Rust`/`Swift` 全绿），导致红灯易被习惯性视作“已知抖动”而失去阻断力；
+   - `tools/device/cloud-smoke.sh:264–285` 将 Turnip 换成了 Lavapipe 并移除了 Wrapper，因此云端 44/44 PASS ≠ 真机 Turnip/Wrapper/性能正常；
+   - 插件依赖当前跨仓并存多个版本（Host `0.3.0` / `amphora-plugin-itch` `0.2.0` / `depotcore` `0.3.0-alpha.3`），仅跑主仓 API 快照无法证明真实消费者兼容。
+
+---
+
+## 三、最佳掌控方案（轻量、反腐烂、不造大管理系统）
+
+> 决策拍板（2026-12-19）：**直接删除独立的 `amphora-reports` Web 原型站**（已删，释放 652 MB），不再额外维护前端/Worker 报告系统；坚持 CLI + 结构化 JSON + 精简 Markdown。
+
+### 1. 人脑长期只守 3 张稳定图（绝不手写会过期的动态版本号）
+
+- **图 A · 产品运行因果图**：`游戏来源（本地 / itch / depotcore）→ App / PluginHost → SDK（Recipe·Fixes·Settings / Runtime·Prefix·Backup / SessionPlanner / SessionHost）→ Wine ARM64EC·WoW64（+ FEX / NTDLL·fsync / Audio·HID·Network）→ DXVK·vkd3d·Zink → Wine Vulkan·Android WSI → Turnip·Wrapper → AHB·SurfaceControl → SurfaceFlinger/HWC`。核心价值是按症状切第一刀（启动即退 / 黑屏 / 高 FPS 但卡顿 / 更新后变慢 / 仅 Steam 异常 / 仅 Mali 异常）。
+- **图 B · 交付身份链图**：`上游源码与补丁 → pins.json → Nix Derivation → runtime.env → GitHub Release → recipe.json → APK bundled / amphora-cache Signed Channel → cached → staged → active → Session 实际加载`。回答「改的那行底层代码到底有没有真跑在设备上」。
+- **图 C · 状态所有权图**（防删数据与并发冲突）：明确每个状态（Runtime 内容身份、Active Runtime、前缀、用户存档、Steam Cloud、设置生效值、Shader/FEX 缓存、会话生命周期）的**唯一拥有者、合法写者、失败恢复手段**，随时回答两件事：**① 丢了能否重建，还是用户永久损失？② 会不会被两个执行者并发写？**
+
+### 2. 把「理解与把关」直接焊进日常 PR（取消单独开学习课）
+
+1. **开工前 6 行世界坐标**：所有 Agent 启动任务前先报 `TASK / BASE / RUNTIME / SCOPE / CONTRACT / CONFLICT / PROOF`，确认没有进错分支或撞车旧路线。
+2. **架构 4 问（替代逐行 Review）**：
+   - ① **什么证据能证明这个改动根本没解决它声称解决的问题？**（首要防伪优化）
+   - ② 改变了哪条契约 / 数据流 / 状态所有权？
+   - ③ 引入了什么新的静默失败模式？
+   - ④ 一个月后若路线证伪，如何干净删除？
+3. **双模型独立反证（不共享错误前提）**：模型 A 定位并实现；模型 B **只看症状、基线与复现条件（不喂 A 的根因结论）** 独立审计或设计反例；创始人按证据裁决。
+4. **验收前 3 分钟「预测-验证」**：重大 PR 验收前，创始人先写「预期变什么 / 绝不能变什么 / 失败从哪看」。结果符合预测且证据扎实就不必逐行读代码；**一旦预测落空，立刻深挖——掌控力长在预测落空的瞬间**。
+5. **合并前 6 行 PR 结案摘要**：`WHY / BOUNDARY / CHANGE / PROOF / LIMIT / REMOVE`（性能改动追加 `FALSIFY`）。
+
+### 3. 门禁分层与多 Agent 并发红线
+
+- **门禁按三类治理（保护契约意图，不冻结当前实现）**：
+  - *确定性正确性（硬阻断）*：16 KB 对齐、ARM64EC unwind、签名、ABI、存档事务一致性；
+  - *运行行为（先可靠再阻断）*：`crash32`、`fsyncstress`、实际出画、插件跨仓 TCK；
+  - *性能判断（固定基线 + 配对重复性）*：TTFF、P99、长帧、功耗（ABBA 仅用于声明性能改善或高风险热路径，判据看配对差异、噪声与长帧，不迷信单轮最快值）。
+- **多 Agent 并发红线**：限制同时改变同一核心假设的写者数量——核心架构迁移同一契约只允许 1 个主实现、Y700 真机同一时间只允许 1 个实验控制者；调研、反证、单测与独立 worktree UI 可并行。
+- **文档按生命周期管理**：
+  - `ACTIVE`（随代码保持准确）：`AGENTS.md`、`12`（决策基线）、`13`（设置契约）、`17`（插件协议）、`21`（唯一可执行任务队列）、`24`（本文）；
+  - `PLAYBOOK`：`22`（macOS SIP/AMFI 手册）；
+  - `REFERENCE / AUDIT / HYPOTHESIS`（冻结快照，标明 SHA，不强求常新）：`14–16`、`18–20`、`23`；
+  - `TRACKING.md`：历史 200 KB 按里程碑归档，首页只保留机械生成基线 + 当前唯一主任务 + 最多 5 项关键问题。
+
+---
+
+## 四、分阶段执行计划（另一台电脑直接从阶段 0 接手）
+
+严格遵守「一次只推进 1 个主题」纪律，按以下 4 个阶段串行推进：
+
+### 阶段 0：恢复事实一致性（半天～1 天，**最高优先，立刻做**）
+- [ ] **0.1 查透 `crash32` 失败根因并合入 `PR #4 (core-s0)`**
+  - 拉取 `PR #4`（run `50133014118`）及近期 `main` 的 `device-smoke` 失败日志，确认 `crash32` 属于真 SEH/debugger 异常，还是 `smoke.sh:382–408` + `run.sh:97–104` 仅抓最新日志末尾 120 行被挤出/进程退出时序问题。
+  - 修复后重跑并合入 `PR #4`，一次性消除 `AGENTS.md`、`.kiro` 旧 BuildStream skill、`TRACKING.md`（`m3.35 → m3.37`）与 `21`（`B3.1` 归属）的 70% 文档/指令分裂。
+- [ ] **0.2 清理残留漂移与本地分支对齐**
+  - 更新 `amphora-engine/README_ZH.md` 等残留 BuildStream 描述，明确 `buildstream-sdk` / `panvk-bionic` 为归档/实验资产而非当前生产依赖；
+  - 确认各开发机 `proton-wine` 对齐 `origin/amphora/exp-11.0-20261123b`（`dce50f8c3ee4`，旧历史已由 `archive/exp-11.0-20261123b-pre-reorg` 保护），删除 `amphora` 过期本地分支 `docs/multiplatform-plan`。
+
+### 阶段 1：最小只读驾驶舱 + 统一测量尺子（2–3 天）
+- [ ] **1.1 只读驾驶舱 `tools/amphora.py status`**（纯 Python，复用 `tools/mcp/amphora_mcp.py`，零数据库/零服务端）
+  - 一条命令输出：5 层发布身份链、各仓 `git status` / `rev-list` / `^{tree}` 等价检查、活动 PR 与检查状态、近期 CI 可信度（如 `device-smoke` 近 6 次绿灯率）、文档/指令漂移告警（升级 `inspect_tracking_evidence` 去掉硬编码 `2026` 年并接入检查）；绝不自动切分支或 reset。
+- [ ] **1.2 统一帧时间尺子（不造第四套口径）**
+  - 抽取共用 SurfaceFlinger 解析器供 `tools/device/profile.sh` 与 `tools/mcp/amphora_mcp.py` 共享：**周期重叠采样突破 128 帧窗口 + 停止静默过滤 `≥500 ms` 长帧 + 拆出 `ready → shown` 与 `>50 / >100 / >500 ms` 卡顿时间戳**；
+  - 与 `FramePacingTracker.kt` 用同一套 golden 时间戳测试向量（覆盖 500 ms / 800 ms / 2 s / 切后台 / 重复时间戳 / 环形缓冲断点）做单测对齐；
+  - 让 `smoke.sh` / `profile.sh` / `ftl-matrix.sh` 结束时顺手输出结构化 Run Record JSON（含源码 SHA / runtime / 设备 / 页大小 / 缓存冷热 / 指标），并精简 `TRACKING.md` 首页（历史按里程碑归档）。
+- [ ] **1.3 轻导航与跨仓插件契约闭环**
+  - 在 `docs/` 收口 1 页不写动态数字的稳定入口（3 张稳定图 + D1–D21 索引 + `research/` 生命周期表）；
+  - 补全插件协议变动时的跨仓消费者构建校验（`amphora-plugin-itch` / `depotcore` 覆盖 `amphora.pluginApiVersion` 编译验证）。
+
+### 阶段 2：主线 1 — 用 `amphora-core` S1 做实战掌控训练
+- [ ] 推进 `21` 定义的 **S1（运行时通道与安装）**：统一跨端 `amphora-runtime.json`（D21：`format: 1` + 必填 `target`）+ `amphora-cache` 分 target 签名通道（含 `expiresAt`）+ Sans-I/O OTA 检查 + 内容绑定 `DownloadTicket` + 流式校验解压与 N-1 回滚。
+- [ ] 接入 Android 并**删除 Kotlin 侧约 1.2–1.5k 行重复通道/安装器代码**（归零 `B3.1` / `B4.3`），同时将 `tools/amphora-mac` 从 `amphora-engine` 迁入 `core/` 共用同一套；待 S1 接入正式路径后再按需评估双线程有界 `xz` 解压。
+- [ ] **掌控交付门槛**：创始人亲定状态机与状态所有权（死守“最终 commit 身份 == 刚校验安装身份”，消除 `RuntimeManager.kt:178–275` 重读 cached manifest 风险），引入第二模型独立设计中断/并发/回滚反例，验收走「预测-验证」。
+
+### 阶段 3：主线 2 — 按 [Doc 23](23-ANDROID-RUNTIME-OPTIMIZATION-AUDIT.md) 推进底层硬核性能与稳定性
+每项先立基线与推翻条件，再用阶段 1 的准尺子做 ABBA 验收：
+- [ ] **3.1 快赢 + 同步核心**：`FossilizeReplayer.kt:126–129` 精准失效（按 GPU + HAL 构建 + pipeline cache UUID + 池摘要解耦，同步更新仅保护契约意图的单测）+ `FexCacheManager.kt:41–45` 去启动全树 `measureTree()` IO + 关闭 `win32u/vulkan.c:4814–4903` 懒加载递归隐患 + **`fsync_wtab` 热路径量化剖析与分层非空摘要评估**（先测调用频次与空桶率，严守 Dekker 序，合并闭环戴森球 `GameMain.End()` futex 死锁）。
+- [ ] **3.2 重型 3A 生死线**：Turnip / DXVK / vkd3d / FEX 统一内存归因治理（含旗舰大内存机评估 FEX L2 lookup cache）+ Android WSI 每帧额外 `present_done` submit 与 6 张 swapchain 队列深度量化 + 10–20 款真实商业游戏 Y700/FTL 压测 + **真正 16 KB host page 内核实测**。
+- [ ] **3.3 三个限时小实验（到点即决）**：Turnip 编译矩阵（2–3 天）、跨进程 ADPF 四组对照（3–5 天，重写帧开始/CPU/GPU 打点口径）、KGSL `signaller_worker` 可达性探针（1–2 天）。
+- [ ] **3.4 平台层剩余缺陷与中期深水区**：串行清完 `B3.2` / `B3.3` / `B4.1` / `B2.4–B2.5`；推进 FEX SMC / `remap_anon_exec` 联合剖析、`EVMD` 游戏级精细 TSO、DiskCache 命中率实测/Code Maps、`amphora-engine/docs/UPSTREAM.md` 5 个补丁包上游化与 macOS CLI 商业游戏验证。
