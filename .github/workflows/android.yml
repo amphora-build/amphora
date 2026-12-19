@@ -48,6 +48,7 @@ jobs:
 
       - name: Python unit tests
         run: |
+          python3 -m unittest discover -s tools -p 'test_*.py'
           python3 -m unittest discover -s tools/mcp -p 'test_*.py'
           python3 -m unittest discover -s tools/device -p 'test_*.py'
 

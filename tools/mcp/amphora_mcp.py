@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import statistics
 import struct
 import subprocess
 import sys
@@ -33,6 +32,11 @@ SERVER_NAME = "amphora-inspector"
 SERVER_VERSION = "0.1.0"
 SUPPORTED_PROTOCOLS = ("2025-03-26", "2024-11-05")
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_DEVICE_TOOLS_DIR = str(REPO_ROOT / "tools/device")
+if _DEVICE_TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _DEVICE_TOOLS_DIR)
+import frame_pacing as _frame_pacing  # noqa: E402
 
 PE_MACHINES = {
     0x014C: "x86 (32-bit WoW64)",
@@ -378,46 +382,36 @@ def tool_analyze_telemetry_capture(args: dict[str, Any]) -> dict[str, Any]:
     inline_rotator = bool(re.search(r"SDE\s*\|\s*Rot-inl", text))
     force_client_false = "forceClientComposition=false" in text
 
-    # Parse SurfaceFlinger --latency timestamps
+    # Parse SurfaceFlinger --latency timestamps via shared unified frame_pacing analyzer
     latency_idx = next((i for i, l in enumerate(lines) if "--- SURFACEFLINGER LATENCY ---" in l), None)
     fps_stats: dict[str, Any] = {}
     if latency_idx is not None:
-        refresh_ns: int | None = None
-        present_ts: list[int] = []
+        latency_block: list[str] = []
         for l in lines[latency_idx + 1 :]:
             if l.startswith("--- "):
                 break
-            s = l.strip()
-            if not s or s.startswith("LATENCY_LAYER:"):
-                continue
-            if s.isdigit() and refresh_ns is None:
-                refresh_ns = int(s)
-                continue
-            cols = s.split()
-            if len(cols) == 3 and all(c.isdigit() for c in cols):
-                ts = int(cols[1])
-                if 0 < ts < 9223372036854775807:
-                    present_ts.append(ts)
-        deltas_ms = [
-            (b - a) / 1e6
-            for a, b in zip(present_ts, present_ts[1:])
-            if 0 < (b - a) < 2_000_000_000
-        ]
-        if deltas_ms:
-            sorted_ms = sorted(deltas_ms)
-            avg_ms = statistics.mean(deltas_ms)
-            p95_ms = sorted_ms[min(len(sorted_ms) - 1, int(len(sorted_ms) * 0.95))]
-            p99_ms = sorted_ms[min(len(sorted_ms) - 1, int(len(sorted_ms) * 0.99))]
-            worst_1pct_count = max(1, len(sorted_ms) // 100)
-            low_1pct_ms = statistics.mean(sorted_ms[-worst_1pct_count:])
+            latency_block.append(l)
+        unified = _frame_pacing.analyze_surfaceflinger_snapshots(["\n".join(latency_block)])
+        if unified["frames"] > 0 or unified["stalls_500ms"] > 0:
             fps_stats = {
-                "frame_samples": len(deltas_ms),
-                "display_refresh_hz": round(1e9 / refresh_ns, 2) if refresh_ns else None,
-                "avg_fps": round(1000.0 / avg_ms, 2),
-                "avg_frame_ms": round(avg_ms, 2),
-                "p95_frame_ms": round(p95_ms, 2),
-                "p99_frame_ms": round(p99_ms, 2),
-                "low_1pct_fps": round(1000.0 / low_1pct_ms, 2),
+                "frame_samples": unified["frames"],
+                "display_refresh_hz": unified["display_refresh_hz"],
+                "avg_fps": unified["avg_fps"],
+                "avg_frame_ms": round(unified["avg_frame_ms"], 2) if unified["avg_frame_ms"] is not None else None,
+                "p50_frame_ms": round(unified["p50_ms"], 2) if unified["p50_ms"] is not None else None,
+                "p95_frame_ms": round(unified["p95_ms"], 2) if unified["p95_ms"] is not None else None,
+                "p99_frame_ms": round(unified["p99_ms"], 2) if unified["p99_ms"] is not None else None,
+                "jitter_p95_ms": round(unified["jitter_p95_ms"], 2) if unified["jitter_p95_ms"] is not None else None,
+                "low_1pct_fps": unified["low_1pct_fps"],
+                "stutters_50ms": unified["stutters_50ms"],
+                "stutters_100ms": unified["stutters_100ms"],
+                "stalls_500ms": unified["stalls_500ms"],
+                "max_stall_ms": unified["max_stall_ms"],
+                "ready_to_shown_p50_ms": unified["ready_to_shown_p50_ms"],
+                "ready_to_shown_p95_ms": unified["ready_to_shown_p95_ms"],
+                "ready_to_shown_p99_ms": unified["ready_to_shown_p99_ms"],
+                "ring_breaks": unified["ring_breaks"],
+                "stutter_events": unified["stutter_events"],
             }
 
     # Parse Adreno KGSL GPU metrics
@@ -534,7 +528,7 @@ def tool_inspect_tracking_evidence(_args: dict[str, Any]) -> dict[str, Any]:
         ".kiro/steering/architecture-decisions.md",
         ".kiro/steering/device-testing-workflow.md",
     ]
-    recipe_pat = re.compile(r"2026\.\d{2}-m\d+(?:\.\d+)?")
+    recipe_pat = re.compile(r"\b\d{4}\.\d{2}-m\d+(?:\.\d+)?\b")
     file_versions: dict[str, list[str]] = {}
     drifted_files: list[str] = []
 

@@ -129,8 +129,44 @@ class AmphoraMcpTest(unittest.TestCase):
         self.assertTrue(res["hwc"]["ubwc_compressed"])
         self.assertTrue(res["hwc"]["inline_sde_rotator"])
         self.assertAlmostEqual(res["frame_pacing"]["avg_fps"], 120.0, delta=0.2)
+        self.assertEqual(res["frame_pacing"]["stalls_500ms"], 0)
         self.assertEqual(res["gpu_kgsl"]["busy_pct"], 56)
         self.assertEqual(res["audio_active_tracks"][0]["underruns"], 0)
+
+    def test_analyze_telemetry_reports_800ms_stall_without_distorting_steady_fps(self) -> None:
+        stall_latency = "\n".join(
+            [
+                "LATENCY_LAYER: wine-vulkan#1001",
+                "16666667",
+                "1000000000\t1000000000\t998000000",
+                "1016000000\t1016000000\t1014000000",
+                "1032000000\t1032000000\t1030000000",
+                "1832000000\t1832000000\t1830000000",
+                "1848000000\t1848000000\t1846000000",
+                "1864000000\t1864000000\t1862000000",
+            ]
+        )
+        start = SAMPLE_TELEMETRY.index("--- SURFACEFLINGER LATENCY ---\n")
+        end = SAMPLE_TELEMETRY.index("--- ADRENO 830 KGSL GPU")
+        capture = (
+            SAMPLE_TELEMETRY[:start]
+            + "--- SURFACEFLINGER LATENCY ---\n"
+            + stall_latency
+            + "\n"
+            + SAMPLE_TELEMETRY[end:]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "stall.txt"
+            p.write_text(capture, encoding="utf-8")
+            res = mcp.tool_analyze_telemetry_capture({"path": str(p)})
+        fp = res["frame_pacing"]
+        self.assertEqual(fp["frame_samples"], 4)
+        self.assertAlmostEqual(fp["avg_fps"], 62.5, delta=0.1)
+        self.assertEqual(fp["stutters_50ms"], 1)
+        self.assertEqual(fp["stutters_100ms"], 1)
+        self.assertEqual(fp["stalls_500ms"], 1)
+        self.assertAlmostEqual(fp["max_stall_ms"], 800.0, delta=0.1)
+        self.assertAlmostEqual(fp["ready_to_shown_p50_ms"], 2.0, delta=0.05)
 
     def test_analyze_telemetry_flags_thermal_spike(self) -> None:
         hot_capture = SAMPLE_TELEMETRY.replace("cpu-1-1-0=82000", "cpu-1-1-0=104600")

@@ -1,0 +1,127 @@
+{
+  "description": "Shared golden frame-pacing vectors verified by both Python (frame_pacing.py) and Kotlin (FramePacingTracker.kt).",
+  "maxGapNs": 500000000,
+  "cases": [
+    {
+      "name": "steady_60fps",
+      "runs": [
+        [1000000000, 1016000000, 1032000000, 1048000000, 1064000000, 1080000000, 1096000000]
+      ],
+      "expected": {
+        "frames": 6,
+        "avgFps": 62.5,
+        "low1Fps": 62.5,
+        "p50Ms": 16.0,
+        "p95Ms": 16.0,
+        "p99Ms": 16.0,
+        "jitterP95Ms": 0.0,
+        "stutters50ms": 0,
+        "stutters100ms": 0,
+        "stalls500ms": 0,
+        "maxStallMs": 0.0
+      }
+    },
+    {
+      "name": "stall_800ms_between_16ms",
+      "runs": [
+        [
+          1000000000, 1016000000, 1032000000, 1048000000, 1064000000, 1080000000, 1096000000,
+          1896000000, 1912000000, 1928000000, 1944000000, 1960000000, 1976000000, 1992000000
+        ]
+      ],
+      "expected": {
+        "frames": 12,
+        "avgFps": 62.5,
+        "low1Fps": 62.5,
+        "p50Ms": 16.0,
+        "p95Ms": 16.0,
+        "p99Ms": 16.0,
+        "jitterP95Ms": 0.0,
+        "stutters50ms": 1,
+        "stutters100ms": 1,
+        "stalls500ms": 1,
+        "maxStallMs": 800.0
+      }
+    },
+    {
+      "name": "exact_500ms_boundary",
+      "runs": [
+        [1000000000, 1016000000, 1032000000, 1532000000, 1548000000, 1564000000]
+      ],
+      "expected": {
+        "frames": 5,
+        "avgFps": 8.87,
+        "low1Fps": 2.0,
+        "p50Ms": 16.0,
+        "p95Ms": 500.0,
+        "p99Ms": 500.0,
+        "jitterP95Ms": 484.0,
+        "stutters50ms": 1,
+        "stutters100ms": 1,
+        "stalls500ms": 1,
+        "maxStallMs": 500.0
+      }
+    },
+    {
+      "name": "pause_2s_background_and_mixed_stutters",
+      "runs": [
+        [
+          1000000000, 1016000000, 1076000000, 1196000000, 1212000000,
+          3212000000, 3228000000, 3244000000
+        ]
+      ],
+      "expected": {
+        "frames": 6,
+        "avgFps": 24.59,
+        "low1Fps": 8.33,
+        "p50Ms": 16.0,
+        "p95Ms": 120.0,
+        "p99Ms": 120.0,
+        "jitterP95Ms": 104.0,
+        "stutters50ms": 3,
+        "stutters100ms": 2,
+        "stalls500ms": 1,
+        "maxStallMs": 2000.0
+      }
+    },
+    {
+      "name": "duplicate_and_out_of_order_timestamps",
+      "runs": [
+        [1000000000, 1010000000, 1010000000, 1005000000, 1020000000, 1030000000]
+      ],
+      "expected": {
+        "frames": 3,
+        "avgFps": 100.0,
+        "low1Fps": 100.0,
+        "p50Ms": 10.0,
+        "p95Ms": 10.0,
+        "p99Ms": 10.0,
+        "jitterP95Ms": 0.0,
+        "stutters50ms": 0,
+        "stutters100ms": 0,
+        "stalls500ms": 0,
+        "maxStallMs": 0.0
+      }
+    },
+    {
+      "name": "ring_buffer_continuity_break",
+      "runs": [
+        [1000000000, 1010000000, 1020000000, 1030000000],
+        [2500000000, 2510000000, 2520000000, 2530000000]
+      ],
+      "expected": {
+        "frames": 6,
+        "avgFps": 100.0,
+        "low1Fps": 100.0,
+        "p50Ms": 10.0,
+        "p95Ms": 10.0,
+        "p99Ms": 10.0,
+        "jitterP95Ms": 0.0,
+        "stutters50ms": 0,
+        "stutters100ms": 0,
+        "stalls500ms": 0,
+        "maxStallMs": 0.0
+      }
+    }
+  ]
+}

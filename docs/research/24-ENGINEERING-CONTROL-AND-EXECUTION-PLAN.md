@@ -101,14 +101,14 @@ Amphora 当前最大的风险，**不是代码量超过人脑阅读上限，而�
   - `amphora-engine` 推送 `b96099a` + `aa9e2da`（`README.md` / `README_ZH.md` / `docs/CACHE.md` / `docs/UPSTREAM.md` / `docs/FROM-IMAGEFS.md` 全面切换 Nix Flake，明确 `buildstream-sdk` 归档与 `panvk-bionic` 实验定位，`lint` `50446463085` 绿灯），并同步更新仓库描述与 `amphora` 双语 `README`；
   - 确认本机 `wine-arm64ec` 已对齐 `origin/amphora/exp-11.0-20261123b`（`dce50f8c3ee4`），`amphora` 本机 `main` 已 fast-forward 至 `origin/main`（注：另一台开发机若仍保留 `docs/multiplatform-plan` 或滞后分支，拉取 `origin/main` 后自行删除即可）。
 
-### 阶段 1：最小只读驾驶舱 + 统一测量尺子（2–3 天）
-- [ ] **1.1 只读驾驶舱 `tools/amphora.py status`**（纯 Python，复用 `tools/mcp/amphora_mcp.py`，零数据库/零服务端）
-  - 一条命令输出：5 层发布身份链、各仓 `git status` / `rev-list` / `^{tree}` 等价检查、活动 PR 与检查状态、近期 CI 可信度（如 `device-smoke` 近 6 次绿灯率）、文档/指令漂移告警（升级 `inspect_tracking_evidence` 去掉硬编码 `2026` 年并接入检查）；绝不自动切分支或 reset。
-- [ ] **1.2 统一帧时间尺子（不造第四套口径）**
-  - 抽取共用 SurfaceFlinger 解析器供 `tools/device/profile.sh` 与 `tools/mcp/amphora_mcp.py` 共享：**周期重叠采样突破 128 帧窗口 + 停止静默过滤 `≥500 ms` 长帧 + 拆出 `ready → shown` 与 `>50 / >100 / >500 ms` 卡顿时间戳**；
-  - 与 `FramePacingTracker.kt` 用同一套 golden 时间戳测试向量（覆盖 500 ms / 800 ms / 2 s / 切后台 / 重复时间戳 / 环形缓冲断点）做单测对齐；
-  - 让 `smoke.sh` / `profile.sh` / `ftl-matrix.sh` 结束时顺手输出结构化 Run Record JSON（含源码 SHA / runtime / 设备 / 页大小 / 缓存冷热 / 指标），并精简 `TRACKING.md` 首页（历史按里程碑归档）。
-- [ ] **1.3 轻导航与跨仓插件契约闭环**
+### 阶段 1：最小只读驾驶舱 + 统一测量尺子（核心两项已完成，2026-12-19；其余轻文档/杂活按需延后）
+- [x] **1.1 只读驾驶舱 `tools/amphora.py status`**（纯 Python，复用 `tools/mcp/amphora_mcp.py`，零数据库/零服务端）
+  - 已落地 `tools/amphora.py status`（支持 `--offline` / `--no-adb` / `--json` / `--strict`）：并发查 5 层发布身份链、各仓 `git status` / `rev-list` / `^{tree}` 等价检查、活动 PR、近期 `device-smoke` 绿灯率、目录/指令漂移（同步升级 `inspect_tracking_evidence` 去掉硬编码 `2026` 年），配 `tools/test_amphora.py` 接入 CI。
+- [x] **1.2 统一帧时间尺子（不造第四套口径）**
+  - 已抽取共享模块 `tools/device/frame_pacing.py` 供 `tools/device/profile.sh`（0.5s 周期重叠采样突破 128 帧窗口 + 环形缓冲断点识别 + `ready -> shown` + `50/100/500 ms` 卡顿计数与时间戳）与 `tools/mcp/amphora_mcp.py` 共用；
+  - 用同一份 `tools/device/frame_pacing_golden.json` 黄金测试向量在 Python（`test_frame_pacing.py`）与 Kotlin（`FramePacingTrackerTest.kt`）双端锁死数值一致；
+  - 其余 Run Record JSON 落盘与 `TRACKING.md` 首页瘦身按需延后，不阻塞主线。
+- [ ] **1.3 轻导航与跨仓插件契约闭环**（按需延后，暂不阻塞主线）
   - 在 `docs/` 收口 1 页不写动态数字的稳定入口（3 张稳定图 + D1–D21 索引 + `research/` 生命周期表）；
   - 补全插件协议变动时的跨仓消费者构建校验（`amphora-plugin-itch` / `depotcore` 覆盖 `amphora.pluginApiVersion` 编译验证）。
 

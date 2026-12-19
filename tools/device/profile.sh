@@ -12,6 +12,7 @@
 # Environment: ANDROID_SERIAL (default: HA262AAH), PKG (default: build.amphora)
 set -uo pipefail
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 S="${ANDROID_SERIAL:-HA262AAH}"
 PKG="${PKG:-build.amphora}"
 
@@ -258,41 +259,8 @@ cmd_latency() {
     echo "profile.sh latency: no active Amphora SurfaceFlinger layer found (start a session first or pass layer name)" >&2
     exit 1
   fi
-  echo "Sampling SurfaceFlinger layer: $layer (${seconds}s)..."
-  adb_sh "dumpsys SurfaceFlinger --latency-clear '$layer'" >/dev/null 2>&1 || true
-  sleep "$seconds"
-  adb_sh "dumpsys SurfaceFlinger --latency '$layer'" | python3 -c '
-import math, sys
-lines = [l.strip() for l in sys.stdin if l.strip()]
-if len(lines) < 3:
-    print("No compositor frame timestamps collected (is the game actively presenting?)")
-    sys.exit(1)
-refresh_ns = int(lines[0])
-present_ts = []
-for line in lines[1:]:
-    parts = line.split()
-    if len(parts) < 3:
-        continue
-    ts = int(parts[1])
-    if ts > 0 and ts != (1 << 63) - 1:
-        present_ts.append(ts)
-present_ts.sort()
-deltas = [(present_ts[i] - present_ts[i - 1]) / 1e6 for i in range(1, len(present_ts))]
-deltas = [d for d in deltas if 0.5 < d < 500.0]
-if len(deltas) < 5:
-    print(f"Too few contiguous frames ({len(deltas)})")
-    sys.exit(1)
-s = sorted(deltas)
-n = len(s)
-def pct(p):
-    return s[min(n - 1, max(0, math.ceil(p * n) - 1))]
-avg_ms = sum(s) / n
-worst = max(1, n // 100)
-low1 = 1000.0 * worst / sum(s[n - worst:])
-jank = sum(1 for d in s if d > 25.0)
-print(f"refresh={1e9 / refresh_ns:.1f}Hz frames={n} avgFps={1000.0 / avg_ms:.1f} low1Fps={low1:.1f} "
-      f"p50={pct(0.50):.2f}ms p95={pct(0.95):.2f}ms p99={pct(0.99):.2f}ms jank(>25ms)={jank}")
-'
+  echo "Sampling SurfaceFlinger layer: $layer (${seconds}s, overlapping 0.5s polls)..."
+  python3 "$HERE/frame_pacing.py" sample --serial "$S" --layer "$layer" --seconds "$seconds"
 }
 
 summarize_crash_context() {

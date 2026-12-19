@@ -1,5 +1,13 @@
 package build.amphora.sdk.internal.session
 
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -228,5 +236,48 @@ class FramePacingTrackerTest {
         tracker.recordPresent(900_000_000L)
         assertNull(tracker.summary())
         assertEquals(3L, tracker.totalPresents)
+    }
+
+    @Test
+    fun `matches shared python golden pacing vectors`() {
+        val candidates =
+            listOf(
+                File("tools/device/frame_pacing_golden.json"),
+                File("../tools/device/frame_pacing_golden.json"),
+            )
+        val goldenFile = candidates.firstOrNull { it.isFile }
+            ?: error("Missing shared fixture tools/device/frame_pacing_golden.json (cwd=${File(".").absolutePath})")
+        val root = Json.parseToJsonElement(goldenFile.readText()).jsonObject
+        val maxGapNs = root["maxGapNs"]!!.jsonPrimitive.long
+        for (caseEl in root["cases"]!!.jsonArray) {
+            val c = caseEl.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val tracker = FramePacingTracker(warmupFrames = 0, maxGapNs = maxGapNs)
+            val runs = c["runs"]!!.jsonArray
+            for ((idx, runEl) in runs.withIndex()) {
+                if (idx > 0) tracker.breakContinuity()
+                for (tsEl in runEl.jsonArray) {
+                    tracker.recordPresent(tsEl.jsonPrimitive.long)
+                }
+            }
+            val s = tracker.summary(minFrames = 1) ?: error("No summary for golden case $name")
+            val exp = c["expected"]!!.jsonObject
+            assertEquals("$name frames", exp["frames"]!!.jsonPrimitive.int, s.frames)
+            assertEquals("$name avgFps", exp["avgFps"]!!.jsonPrimitive.double.toFloat(), s.avgFps, 0.02f)
+            assertEquals("$name low1Fps", exp["low1Fps"]!!.jsonPrimitive.double.toFloat(), s.onePercentLowFps, 0.02f)
+            assertEquals("$name p50Ms", exp["p50Ms"]!!.jsonPrimitive.double.toFloat(), s.p50Ms, 0.01f)
+            assertEquals("$name p95Ms", exp["p95Ms"]!!.jsonPrimitive.double.toFloat(), s.p95Ms, 0.01f)
+            assertEquals("$name p99Ms", exp["p99Ms"]!!.jsonPrimitive.double.toFloat(), s.p99Ms, 0.01f)
+            assertEquals(
+                "$name jitterP95Ms",
+                exp["jitterP95Ms"]!!.jsonPrimitive.double.toFloat(),
+                s.jitterP95Ms!!,
+                0.01f,
+            )
+            assertEquals("$name stutters50ms", exp["stutters50ms"]!!.jsonPrimitive.int, s.stutters50ms)
+            assertEquals("$name stutters100ms", exp["stutters100ms"]!!.jsonPrimitive.int, s.stutters100ms)
+            assertEquals("$name stalls500ms", exp["stalls500ms"]!!.jsonPrimitive.int, s.stalls500ms)
+            assertEquals("$name maxStallMs", exp["maxStallMs"]!!.jsonPrimitive.double.toFloat(), s.maxStallMs, 0.01f)
+        }
     }
 }
